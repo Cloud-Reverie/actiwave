@@ -11,6 +11,7 @@ import { Select } from "@/components/select";
 import { SideSheet } from "@/components/side-sheet";
 import { discount, points } from "@/lib/usage-format";
 import { PlansPage, useRunner } from "../shared";
+import { Tabs } from "@/components/tabs";
 
 export default function AdminPoolTypesPage() {
   const types = useAdminPoolTypes();
@@ -297,14 +298,16 @@ function PoolTypeSheet({ type, onClose }: { type: PoolType | null; onClose: () =
       </div>
       <div className="ai-field">
         <span className="ai-field-label">限定模型</span>
-        <span className="ai-seg" role="group" aria-label="限定模型">
-          <button type="button" aria-pressed={limit === null} onClick={() => setLimit(null)}>
-            不限（随技能配置）
-          </button>
-          <button type="button" aria-pressed={limit !== null} onClick={() => setLimit(limit ?? [])}>
-            仅限指定模型
-          </button>
-        </span>
+        <Tabs
+          className="ai-seg"
+          label="限定模型"
+          value={limit === null ? "any" : "only"}
+          onChange={(v) => setLimit(v === "any" ? null : (limit ?? []))}
+          items={[
+            { value: "any", label: "不限（随技能配置）" },
+            { value: "only", label: "仅限指定模型" },
+          ]}
+        />
         {limit !== null && (
           <div className="plan-skill-list">
             {modelOptions.map((m) => (

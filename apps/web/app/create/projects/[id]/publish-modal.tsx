@@ -28,6 +28,7 @@ import { unassignedReachable } from "./graph/chapter-view";
 import { LanguageSettings, PublishLanguageNote } from "./language-settings";
 import { EN, displayTranslation, langName, publishedLanguages, useLocalization } from "@/lib/localization";
 import { l10nKey } from "@actiwave/dsl";
+import { Tabs } from "@/components/tabs";
 
 const VISIBILITY_LABELS: Record<ProjectDetail["visibility"], string> = {
   private: "私有（仅作者）",
@@ -305,18 +306,17 @@ export function PublishPanel({
                   {showEn && hiddenLangs.includes(EN) ? "英文版还没对玩家开放，这里只是预览；玩家暂时看不到" : "主题在下次发布后对玩家生效"}
                 </small>
                 {hasEn ? (
-                  <span className="style-segment publish-preview-lang" role="group" aria-label="预览语言">
-                    {(
-                      [
-                        ["zh", "中文"],
-                        ["en", "English"],
-                      ] as const
-                    ).map(([l, label]) => (
-                      <button key={l} type="button" aria-pressed={previewLang === l} className={previewLang === l ? "active" : ""} onClick={() => setPreviewLang(l)}>
-                        {label}
-                      </button>
-                    ))}
-                  </span>
+                  <Tabs
+                    className="publish-preview-lang"
+                    size="sm"
+                    label="预览语言"
+                    value={previewLang}
+                    onChange={setPreviewLang}
+                    items={[
+                      { value: "zh", label: "中文" },
+                      { value: "en", label: "English" },
+                    ]}
+                  />
                 ) : null}
               </figcaption>
             </figure>

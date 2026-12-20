@@ -19,6 +19,7 @@ import { Modal } from "@/components/modal";
 import { ProjectNavigation } from "@/components/project-navigation";
 import { WorkEyebrow } from "@/components/work-eyebrow";
 import { shotPageHref } from "../graph/shot/[shotId]/canvas-url";
+import { Tabs } from "@/components/tabs";
 
 type Filter = "all" | "no-frame" | "pick" | "review" | "video-busy" | "video-done" | "failed";
 type BatchKind = "frame" | "video";
@@ -218,21 +219,7 @@ export default function FrameWallPage({ params }: { params: Promise<{ id: string
       <ProjectNavigation id={id} active="frames" />
 
       <div className="frame-wall-toolbar">
-        <div className="frame-wall-filters" role="tablist" aria-label="按状态筛选">
-          {FILTERS.map((f) => (
-            <button
-              key={f.key}
-              type="button"
-              role="tab"
-              aria-selected={filter === f.key}
-              className={`frame-wall-filter${filter === f.key ? " active" : ""}`}
-              onClick={() => setFilter(f.key)}
-            >
-              {f.label}
-              <span className="frame-wall-count">{counts[f.key]}</span>
-            </button>
-          ))}
-        </div>
+        <Tabs label="按状态筛选" value={filter} onChange={setFilter} items={FILTERS.map((f) => ({ value: f.key, label: f.label, count: counts[f.key] }))} />
         <div className="frame-wall-actions">
           <label className="frame-wall-pickall">
             <input type="checkbox" checked={allVisiblePicked} onChange={toggleAll} disabled={visible.length === 0} />

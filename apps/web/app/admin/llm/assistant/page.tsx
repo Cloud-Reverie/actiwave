@@ -13,6 +13,7 @@ import { ListShell } from "@/components/list-view";
 import { stamp } from "@/lib/usage-format";
 import { useRunner } from "../plans/shared";
 import { ASSISTANT_TITLE, AssistantTabs } from "./tabs";
+import { Tabs } from "@/components/tabs";
 
 type NumberKey = {
   [K in keyof AssistantSettings]: AssistantSettings[K] extends number ? K : never;
@@ -189,13 +190,7 @@ function SettingsEditor({ data }: { data: AssistantAdminSettings }) {
         <div className="asst-grid">{TURN.map(field)}</div>
         <div className="ai-field">
           <span className="ai-field-label">思考深度</span>
-          <span className="ai-seg" role="group" aria-label="思考深度">
-            {EFFORT.map((e) => (
-              <button key={e.value} type="button" aria-pressed={effort === e.value} onClick={() => setEffort(e.value)}>
-                {e.label}
-              </button>
-            ))}
-          </span>
+          <Tabs className="ai-seg" label="思考深度" value={effort} onChange={setEffort} items={EFFORT.map((e) => ({ value: e.value, label: e.label }))} />
           <span className="ai-field-hint">渠道支持时传给模型;越深越慢、越贵。默认 {EFFORT.find((e) => e.value === data.defaults.effort)?.label}</span>
         </div>
       </section>

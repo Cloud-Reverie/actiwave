@@ -1476,37 +1476,9 @@ a.isl-btn {
   transform: translate(-50%, -50%);
 }
 
-/* 小控件：分段、步进、勾选 */
+/* 小控件：分段(Tabs 组件,样式在 tabs.css)、步进、勾选 */
 .shc-seg {
-  display: inline-flex;
-  border: 1px solid var(--line);
-  border-radius: var(--r-sm);
-  overflow: hidden;
   align-self: flex-start;
-}
-.shc-seg button {
-  border: 0;
-  background: var(--bg-island);
-  color: var(--ink);
-  font: inherit;
-  font-size: 13px;
-  padding: 5px 12px;
-  cursor: pointer;
-}
-.shc-seg button + button {
-  border-left: 1px solid var(--line);
-}
-.shc-seg button[aria-pressed="true"] {
-  background: color-mix(in srgb, var(--action) 12%, var(--bg-island));
-  color: var(--action);
-  font-weight: 600;
-}
-/* 已下线的模型:正被选着时列出,灰色、不能再点 */
-.shc-seg button.offline,
-.shc-seg button.offline[aria-pressed="true"] {
-  background: var(--bg-island);
-  color: var(--ink-faint);
-  cursor: default;
 }
 .shc-modal .shc-stepper {
   align-items: flex-start;

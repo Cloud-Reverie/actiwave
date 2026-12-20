@@ -9,6 +9,7 @@ import type { LocalizationUnitView, ProjectDetail } from "@actiwave/api";
 import { langName, voiceBlock } from "@/lib/localization";
 import type { TranslationDesk } from "@/lib/translation-desk";
 import { UnitRow } from "./translation-unit-row";
+import { Tabs } from "@/components/tabs";
 
 const storeKey = (projectId: string) => `actiwave.editLang.${projectId}`;
 
@@ -48,6 +49,9 @@ export function useEditLang(projectId: string, languages: ProjectDetail["languag
   return { source, targets, lang: picked && targets.includes(picked) ? picked : null, setLang };
 }
 
+/** 「原文」在分段控件里的值(语言代码不会是它) */
+const SOURCE = "__source";
+
 /** 页头的「编辑语言」分段控件;作品没加别的语言时不显示。blocked = 不能切到译文的原因(如草稿没存) */
 export function EditLangSwitch({ edit, blocked }: { edit: EditLang; blocked?: string | null }) {
   if (!edit.targets.length) return null;
@@ -55,25 +59,22 @@ export function EditLangSwitch({ edit, blocked }: { edit: EditLang; blocked?: st
   return (
     <div className="edit-lang">
       <span className="edit-lang-label">编辑语言</span>
-      <div className="canvas-view-switch" role="group" aria-label="编辑语言">
-        {options.map((l) => {
+      <Tabs
+        className="canvas-view-switch"
+        label="编辑语言"
+        value={edit.lang ?? SOURCE}
+        onChange={(v) => edit.setLang(v === SOURCE ? null : v)}
+        items={options.map((l) => {
           const on = l === edit.lang;
           const disabled = l !== null && !on && Boolean(blocked);
-          return (
-            <button
-              key={l ?? "source"}
-              type="button"
-              className={on ? "active" : ""}
-              aria-pressed={on}
-              disabled={disabled}
-              title={disabled ? (blocked ?? undefined) : l ? `在原位置改${langName(l)}译文，结构类字段只读` : "改原文与结构"}
-              onClick={() => edit.setLang(l)}
-            >
-              {l ? langName(l) : `${langName(edit.source)}（原文）`}
-            </button>
-          );
+          return {
+            value: l ?? SOURCE,
+            label: l ? langName(l) : `${langName(edit.source)}（原文）`,
+            disabled,
+            title: disabled ? (blocked ?? undefined) : l ? `在原位置改${langName(l)}译文，结构类字段只读` : "改原文与结构",
+          };
         })}
-      </div>
+      />
     </div>
   );
 }

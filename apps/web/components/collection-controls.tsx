@@ -7,6 +7,7 @@ import {
   viewKey,
   type CollectionPreferences,
 } from "@/lib/collection-preferences";
+import { Tabs } from "@/components/tabs";
 export function useCollectionPreferences(scope: string) {
   const [view, setView] = useState<CollectionPreferences>(
     defaultCollectionPreferences,
@@ -58,39 +59,31 @@ export function CollectionControls({
   return (
     <div className="collection-controls">
       {view.mode === "cards" && (
-        <div className="card-size-switch" role="group" aria-label="卡片规格">
-          {(["lg", "md", "sm"] as const).map((s, i) => (
-            <button
-              key={s}
-              type="button"
-              aria-pressed={view.size === s}
-              className={view.size === s ? "active" : ""}
-              onClick={() => onChange({ size: s })}
-            >
-              {["大", "中", "小"][i]}
-            </button>
-          ))}
-        </div>
+        <Tabs
+          className="card-size-switch"
+          label="卡片规格"
+          size="sm"
+          value={view.size}
+          onChange={(size) => onChange({ size })}
+          items={[
+            { value: "lg", label: "大" },
+            { value: "md", label: "中" },
+            { value: "sm", label: "小" },
+          ]}
+        />
       )}
       {allowList && (
-        <div className="card-size-switch" role="group" aria-label="显示方式">
-          <button
-            type="button"
-            aria-pressed={view.mode === "cards"}
-            className={view.mode === "cards" ? "active" : ""}
-            onClick={() => onChange({ mode: "cards" })}
-          >
-            卡片
-          </button>
-          <button
-            type="button"
-            aria-pressed={view.mode === "list"}
-            className={view.mode === "list" ? "active" : ""}
-            onClick={() => onChange({ mode: "list" })}
-          >
-            列表
-          </button>
-        </div>
+        <Tabs
+          className="card-size-switch"
+          label="显示方式"
+          size="sm"
+          value={view.mode}
+          onChange={(mode) => onChange({ mode })}
+          items={[
+            { value: "cards", label: "卡片" },
+            { value: "list", label: "列表" },
+          ]}
+        />
       )}
     </div>
   );

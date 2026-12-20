@@ -14,6 +14,7 @@ import { IMAGE_NODE_COUNT_MAX, type BoardNode, type BoardSrc } from "@actiwave/d
 import { Select } from "@/components/select";
 import { Columns, LowList, useEditorEnv, type LowRow } from "./editor-kit";
 import { PromptEditor } from "./editor-prompt";
+import { Tabs } from "@/components/tabs";
 
 /** 出图尺寸固定(和首帧一样) */
 const IMAGE_SIZE = "1536 × 1024";
@@ -27,6 +28,9 @@ function useBoardNode<K extends BoardNode["kind"]>(nodeId: string, kind: K): Ext
 }
 
 const busyStatus = (s: string) => s === "pending" || s === "generating";
+
+/** 「默认模型」在分段控件里的值(模型标识不会是它) */
+const DEFAULT_MODEL = "__default";
 
 export function ImageAiEditor({ nodeId }: { nodeId: string }) {
   const env = useEditorEnv();
@@ -106,18 +110,17 @@ export function ImageAiEditor({ nodeId }: { nodeId: string }) {
       label: "每轮张数",
       value: `${node.count ?? DEFAULT_COUNT} 张`,
       editor: (
-        <div className="shc-seg" role="group" aria-label="每轮张数">
-          {Array.from({ length: IMAGE_NODE_COUNT_MAX }, (_, i) => i + 1).map((n) => (
-            <button
-              key={n}
-              type="button"
-              aria-pressed={(node.count ?? DEFAULT_COUNT) === n}
-              onClick={() => env.change((view) => [setOp(view, t, "count", n === DEFAULT_COUNT ? undefined : n)], `node:${nodeId}/count`)}
-            >
-              {n} 张
-            </button>
-          ))}
-        </div>
+        <Tabs
+          className="shc-seg"
+          size="sm"
+          label="每轮张数"
+          value={String(node.count ?? DEFAULT_COUNT)}
+          onChange={(v) => {
+            const n = Number(v);
+            env.change((view) => [setOp(view, t, "count", n === DEFAULT_COUNT ? undefined : n)], `node:${nodeId}/count`);
+          }}
+          items={Array.from({ length: IMAGE_NODE_COUNT_MAX }, (_, i) => ({ value: String(i + 1), label: `${i + 1} 张` }))}
+        />
       ),
     },
     {
@@ -154,24 +157,19 @@ export function ImageAiEditor({ nodeId }: { nodeId: string }) {
       value: modelValue,
       editor: (
         <div className="shc-field">
-          <div className="shc-seg" role="group" aria-label="图片模型">
-            <button type="button" aria-pressed={!node.modelKey} onClick={() => setModel(undefined)}>
-              {defaultModel ? `默认 · ${defaultModel.label} · 每张 ${formatPts(defaultModel.perImageMpt)}` : "默认"}
-            </button>
-            {(imageModels ?? [])
-              .filter((m) => !m.isDefault && (!m.offline || node.modelKey === m.key))
-              .map((m) =>
-                m.offline ? (
-                  <button key={m.key} type="button" aria-pressed disabled className="offline">
-                    {m.label}（已下线）
-                  </button>
-                ) : (
-                  <button key={m.key} type="button" aria-pressed={node.modelKey === m.key} onClick={() => setModel(m.key)}>
-                    {m.label} · 每张 {formatPts(m.perImageMpt)}
-                  </button>
-                ),
-              )}
-          </div>
+          <Tabs
+            className="shc-seg"
+            size="sm"
+            label="图片模型"
+            value={node.modelKey ?? DEFAULT_MODEL}
+            onChange={(v) => setModel(v === DEFAULT_MODEL ? undefined : v)}
+            items={[
+              { value: DEFAULT_MODEL, label: defaultModel ? `默认 · ${defaultModel.label} · 每张 ${formatPts(defaultModel.perImageMpt)}` : "默认" },
+              ...(imageModels ?? [])
+                .filter((m) => !m.isDefault && (!m.offline || node.modelKey === m.key))
+                .map((m) => (m.offline ? { value: m.key, label: `${m.label}（已下线）`, disabled: true } : { value: m.key, label: `${m.label} · 每张 ${formatPts(m.perImageMpt)}` })),
+            ]}
+          />
           <p className="shc-hint-text">
             {imageModels === undefined
               ? "模型列表暂时读不到。"

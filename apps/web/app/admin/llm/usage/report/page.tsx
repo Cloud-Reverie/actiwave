@@ -13,6 +13,7 @@ import { ORIGIN_LABEL, count, percent, points, stamp, utcDay, yuan } from "@/lib
 import { CostChart, CostLegend, ticksOf } from "../cost-chart";
 import { GroupTable } from "../group-table";
 import { Kpi, UsagePage } from "../usage-shell";
+import { Tabs } from "@/components/tabs";
 
 const GROUP_LABEL: Record<UsageGroup, string> = { skill: "技能", model: "模型", channel: "渠道", pool: "额度池", payer: "创作者", project: "作品" };
 const BUCKETS = [
@@ -87,13 +88,7 @@ export default function AdminUsageReportPage() {
           到
           <input type="date" value={to} min={from} max={today} onChange={(e) => e.target.value && setTo(e.target.value)} aria-label="结束日期" />
         </label>
-        <span className="ai-seg" role="group" aria-label="粒度">
-          {BUCKETS.map(([v, label]) => (
-            <button key={v} type="button" aria-pressed={bucket === v} onClick={() => setBucket(v)}>
-              {label}
-            </button>
-          ))}
-        </span>
+        <Tabs size="sm" label="粒度" value={bucket} onChange={setBucket} items={BUCKETS.map(([v, label]) => ({ value: v, label }))} />
         <span className="usage-filter-sep" aria-hidden />
         <span className="ai-field-hint">分组</span>
         <Select

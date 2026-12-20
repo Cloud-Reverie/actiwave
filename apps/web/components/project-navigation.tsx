@@ -1,4 +1,5 @@
-import Link from "next/link";
+import { Tabs } from "@/components/tabs";
+
 export function ProjectNavigation({
   id,
   active,
@@ -18,17 +19,12 @@ export function ProjectNavigation({
     ["publish", "发布", `${base}/publish`],
   ];
   return (
-    <nav className="project-tabs" aria-label="作品模块">
-      {links.map(([key, label, href]) => (
-        <Link
-          key={key}
-          href={href!}
-          className={key === active ? "active" : ""}
-          aria-current={key === active ? "page" : undefined}
-        >
-          {label}
-        </Link>
-      ))}
-    </nav>
+    <Tabs
+      className="project-tabs"
+      variant="line"
+      label="作品模块"
+      value={active}
+      items={links.map(([key, label, href]) => ({ value: key!, label: label!, href: href! }))}
+    />
   );
 }

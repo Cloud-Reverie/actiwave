@@ -5,10 +5,10 @@
  * 改动记录表、提交时的忙碌与报错、成本(额度用满时)的估算。
  */
 import type { ConfigChange } from "@actiwave/api";
-import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { ListShell } from "@/components/list-view";
 import { stamp } from "@/lib/usage-format";
+import { Tabs } from "@/components/tabs";
 
 export type PlansTab = "plans" | "pools" | "gifts" | "new-user";
 
@@ -25,13 +25,7 @@ export function PlansTabs({ active }: { active: PlansTab }) {
   return (
     <>
       <p className="admin-page-hint">额度池定义适用范围（技能与模型）；套餐定义发放规则（包含的额度池、额度计划、周期与折扣）。修改即时生效。</p>
-      <nav className="usage-tabs" aria-label={PLANS_TITLE}>
-        {TABS.map((t) => (
-          <Link key={t.key} href={t.href} className={t.key === active ? "active" : undefined} aria-current={t.key === active ? "page" : undefined}>
-            {t.label}
-          </Link>
-        ))}
-      </nav>
+      <Tabs className="usage-tabs" variant="line" label={PLANS_TITLE} value={active} items={TABS.map((t) => ({ value: t.key, label: t.label, href: t.href }))} />
     </>
   );
 }

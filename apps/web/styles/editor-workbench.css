@@ -51,23 +51,6 @@
 .codex-toolbar > .card-size-switch:first-child {
   margin-right: auto;
 }
-.card-size-switch a {
-  padding: 6px 10px;
-  font-size: 12px;
-  text-decoration: none;
-  border-radius: 6px;
-  color: var(--ink-dim);
-}
-.card-size-switch a.active {
-  background: var(--paper);
-  color: var(--wave);
-  box-shadow: var(--shadow-card);
-}
-.card-size-switch small {
-  margin-left: 6px;
-  color: var(--ink-faint);
-  font-size: 10px;
-}
 .entity-workspace {
   display: grid;
   grid-template-columns: 200px minmax(0, 1fr);

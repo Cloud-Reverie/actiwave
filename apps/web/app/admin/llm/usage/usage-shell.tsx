@@ -5,9 +5,9 @@
  * 待核对的页签带笔数。
  */
 import { useAdminPendingCalls } from "@actiwave/api/react";
-import Link from "next/link";
 import type { ReactNode } from "react";
 import { ListShell } from "@/components/list-view";
+import { Tabs } from "@/components/tabs";
 
 export type UsageTab = "overview" | "report" | "ledger" | "pending" | "bills" | "fuse";
 
@@ -28,14 +28,13 @@ export function UsageTabs({ active }: { active: UsageTab }) {
   return (
     <>
       <p className="admin-page-hint">所有数据来自同一本账：每次调用记录一行，并按日汇总。日期按 UTC 划分，渠道对账按北京时间分月。</p>
-      <nav className="usage-tabs" aria-label="用量与对账">
-        {TABS.map((t) => (
-          <Link key={t.key} href={t.href} className={t.key === active ? "active" : undefined} aria-current={t.key === active ? "page" : undefined}>
-            {t.label}
-            {t.key === "pending" && n > 0 ? ` · ${n}` : ""}
-          </Link>
-        ))}
-      </nav>
+      <Tabs
+        className="usage-tabs"
+        variant="line"
+        label="用量与对账"
+        value={active}
+        items={TABS.map((t) => ({ value: t.key, label: t.label, href: t.href, ...(t.key === "pending" && n > 0 ? { count: n, attention: true } : {}) }))}
+      />
     </>
   );
 }

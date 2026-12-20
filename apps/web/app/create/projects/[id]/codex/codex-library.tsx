@@ -19,6 +19,7 @@ import {
 } from "@/components/collection-controls";
 import { ContentCard } from "@/components/content-card";
 import { slotLabel } from "@/lib/slot-label";
+import { Tabs } from "@/components/tabs";
 const labels = {
   character: "人物",
   scene: "场景",
@@ -122,40 +123,30 @@ export function CodexLibrary({
         </SideSheet>
       ) : null}
       <div className="codex-toolbar">
-        <nav className="card-size-switch" aria-label="设定分类">
-          {Object.entries(labels).map(([t, l]) => (
-            <Link
-              key={t}
-              href={url(t)}
-              className={t === activeType ? "active" : ""}
-            >
-              {l}
-              <small>{entities.filter((e) => e.type === t).length}</small>
-            </Link>
-          ))}
-        </nav>
+        <Tabs
+          className="card-size-switch"
+          label="设定分类"
+          size="sm"
+          value={activeType}
+          items={Object.entries(labels).map(([t, l]) => ({ value: t, label: l, count: entities.filter((e) => e.type === t).length, href: url(t) }))}
+        />
         <input
           aria-label="搜索当前分类设定"
           placeholder={`搜索${labels[activeType]}…`}
           value={q}
           onChange={(e) => setQ(e.target.value)}
         />
-        <div className="card-size-switch" role="group" aria-label="设定视图">
-          <button
-            className={mode === "detail" ? "active" : ""}
-            type="button"
-            onClick={() => setMode("detail")}
-          >
-            详情
-          </button>
-          <button
-            className={mode === "cards" ? "active" : ""}
-            type="button"
-            onClick={() => setMode("cards")}
-          >
-            卡片
-          </button>
-        </div>
+        <Tabs
+          className="card-size-switch"
+          label="设定视图"
+          size="sm"
+          value={mode}
+          onChange={setMode}
+          items={[
+            { value: "detail", label: "详情" },
+            { value: "cards", label: "卡片" },
+          ]}
+        />
         {mode === "cards" && (
           <CollectionControls
             view={view}

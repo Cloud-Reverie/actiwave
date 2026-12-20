@@ -11,6 +11,7 @@ import { Loading } from "@/components/loading";
 import { ProjectNavigation } from "@/components/project-navigation";
 import { WorkEyebrow } from "@/components/work-eyebrow";
 import { usePathReport } from "@/lib/path-report";
+import { Tabs } from "@/components/tabs";
 
 const OUTCOME_LABEL: Record<PathOutcome, string> = {
   ending: "结局",
@@ -219,16 +220,14 @@ export default function PathTablePage({ params }: { params: Promise<{ id: string
         <section className="paths-table-wrap">
           <div className="paths-table-head">
             <h2>全部选法</h2>
-            <div className="frame-wall-filters" role="tablist" aria-label="按去向筛选">
-              {(["all", "ending", "loop", "stuck", "dead_end", "too_long", "error"] as const)
+            <Tabs
+              label="按去向筛选"
+              value={filter}
+              onChange={setFilter}
+              items={(["all", "ending", "loop", "stuck", "dead_end", "too_long", "error"] as const)
                 .filter((k) => k === "all" || counts[k])
-                .map((k) => (
-                  <button key={k} type="button" role="tab" aria-selected={filter === k} className={`frame-wall-filter ${filter === k ? "active" : ""}`} onClick={() => setFilter(k)}>
-                    {k === "all" ? "全部" : OUTCOME_LABEL[k]}
-                    <span className="frame-wall-count">{k === "all" ? report.paths.length : counts[k]}</span>
-                  </button>
-                ))}
-            </div>
+                .map((k) => ({ value: k, label: k === "all" ? "全部" : OUTCOME_LABEL[k], count: k === "all" ? report.paths.length : counts[k] }))}
+            />
           </div>
           <div className="paths-table-scroll">
             <table className="paths-table">

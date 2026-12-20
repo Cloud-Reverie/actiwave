@@ -17,6 +17,7 @@ import { BEAT_STATUS_LABEL, type BeatMedia } from "./beat-media";
 import { Columns, ConflictBox, Field, FieldIssues, LowList, Section, TextBox, TranslationSection, conflictOf, setField, useEditorEnv, type LowRow } from "./editor-kit";
 import { PromptEditor } from "./editor-prompt";
 import { LINE_VOICE_LABEL } from "./use-voice-jobs";
+import { Tabs } from "@/components/tabs";
 
 const TRANSITION_LABEL: Record<BeatTransition, string> = {
   fade: "淡入淡出",
@@ -84,13 +85,14 @@ export function BeatEditor({ beatId }: { beatId: string }) {
       conflict: clash("transition"),
       editor: (
         <Field label="进入这一拍时的画面过渡" target={t} field="transition">
-          <div className="shc-seg" role="group" aria-label="过渡">
-            {BeatTransition.options.map((v) => (
-              <button key={v} type="button" aria-pressed={(beat.transition ?? "fade") === v} onClick={() => setField(env, t, "transition", v === "fade" ? undefined : v)}>
-                {TRANSITION_LABEL[v]}
-              </button>
-            ))}
-          </div>
+          <Tabs
+            className="shc-seg"
+            size="sm"
+            label="过渡"
+            value={beat.transition ?? "fade"}
+            onChange={(v) => setField(env, t, "transition", v === "fade" ? undefined : v)}
+            items={BeatTransition.options.map((v) => ({ value: v, label: TRANSITION_LABEL[v] }))}
+          />
         </Field>
       ),
     },

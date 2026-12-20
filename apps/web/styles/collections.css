@@ -77,27 +77,6 @@
   gap: 10px;
   flex-wrap: wrap;
 }
-.card-size-switch {
-  display: flex;
-  padding: 3px;
-  background: var(--bg-island-2);
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  gap: 3px;
-}
-.card-size-switch button {
-  padding: 5px 11px;
-  background: transparent;
-  color: var(--ink-dim);
-  border: 0;
-  border-radius: 6px;
-  box-shadow: none;
-}
-.card-size-switch button.active {
-  color: var(--wave-bright);
-  background: var(--bg-island);
-  box-shadow: var(--shadow-card);
-}
 .card-grid,
 .works-grid {
   --card-width: 300px;

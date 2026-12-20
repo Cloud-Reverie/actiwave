@@ -31,8 +31,9 @@
   .codex-library > .project-tabs {
     margin: 0 var(--page-x);
   }
-  .project-tabs a {
-    padding: 6px 2px;
+  .project-tabs > .tabs-item {
+    height: 30px;
+    padding: 0 8px;
     font-size: 11px;
   }
   .codex-toolbar {
@@ -51,11 +52,6 @@
   }
   .codex-toolbar > .card-size-switch:first-child {
     width: auto;
-  }
-  .codex-toolbar .card-size-switch a,
-  .codex-toolbar .card-size-switch button {
-    font-size: 10px;
-    padding: 4px 7px;
   }
   .entity-workspace {
     padding-bottom: 8px;

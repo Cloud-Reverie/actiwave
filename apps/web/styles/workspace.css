@@ -645,29 +645,6 @@ a.admin-menu-item.active {
   line-height: 18px;
 }
 
-/* 卡片规格切换(toolbar 内按钮组) */
-.card-size-switch {
-  display: inline-flex;
-  border: 1px solid var(--line-strong);
-  border-radius: 8px;
-  overflow: hidden;
-}
-.card-size-switch button {
-  padding: 5px 10px;
-  font-size: 12.5px;
-  color: var(--ink-dim);
-  background: var(--bg-island);
-  border: none;
-  cursor: pointer;
-}
-.card-size-switch button + button {
-  border-left: 1px solid var(--line);
-}
-.card-size-switch button.active {
-  background: var(--wave);
-  color: var(--on-wave);
-}
-
 .form-card {
   width: 100%;
   min-width: 0;
