@@ -6,6 +6,7 @@
  */
 import { PERSONAS, PERSONA_IDS, type AssistantMode, type AssistantThread, type Persona, type PersonaId } from "@actiwave/api";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import type { AssistantPlacement } from "@/lib/assistant-dock";
 import { blocks, MEMO_LINE_MAX, MEMO_MAX_LINES, memoLines, memoProblem, toolsLine, type Inline, type ToolRow } from "@/lib/assistant-view";
 
 /** 占位头像:人设的单字(正式头像第一期起换) */
@@ -198,15 +199,23 @@ export function SettingsMenu({
   mode,
   busy,
   memoCount,
+  placement,
   onMode,
   onMemo,
+  onPlacement,
 }: {
   mode: AssistantMode;
   busy: boolean;
   memoCount: number;
+  placement: AssistantPlacement;
   onMode: (mode: AssistantMode) => void;
   onMemo: () => void;
+  onPlacement: (placement: AssistantPlacement) => void;
 }) {
+  const places: { id: AssistantPlacement; title: string; text: string }[] = [
+    { id: "header", title: "放在顶栏", text: "面板在右侧一列展开。" },
+    { id: "float", title: "浮在页面上", text: "点图标在旁边展开,按住能拖到左边或右边;拖回顶栏就放回去。" },
+  ];
   const options: { id: AssistantMode; title: string; text: string }[] = [
     { id: "preview", title: "先给我看", text: "改动放在卡片上,你看过点「应用」才写进作品。" },
     {
@@ -227,6 +236,24 @@ export function SettingsMenu({
           disabled={busy}
           className={`asst-mode${mode === o.id ? " current" : ""}`}
           onClick={() => onMode(o.id)}
+        >
+          <span className="asst-mode-radio" aria-hidden />
+          <span className="asst-mode-text">
+            <strong>{o.title}</strong>
+            <span>{o.text}</span>
+          </span>
+        </button>
+      ))}
+      <div className="asst-pop-sep" />
+      <p className="asst-pop-head">小秘书的图标</p>
+      {places.map((o) => (
+        <button
+          key={o.id}
+          type="button"
+          role="menuitemradio"
+          aria-checked={placement === o.id}
+          className={`asst-mode${placement === o.id ? " current" : ""}`}
+          onClick={() => onPlacement(o.id)}
         >
           <span className="asst-mode-radio" aria-hidden />
           <span className="asst-mode-text">

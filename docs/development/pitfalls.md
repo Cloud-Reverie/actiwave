@@ -1,6 +1,6 @@
 # 技术坑清单
 
-> 随代码版本化的坑单。**ID 即身份**:分配后不变、不复用,新条目取下一个号(当前最大 P-139),写进对应分类并在索引加一行。代码注释与文档一律按 ID 引用(如 `P-06`)。
+> 随代码版本化的坑单。**ID 即身份**:分配后不变、不复用,新条目取下一个号(当前最大 P-140),写进对应分类并在索引加一行。代码注释与文档一律按 ID 引用(如 `P-06`)。
 >
 > 守卫写在诱惑现场(代码注释);决策叙事进 [ADR](../adr/README.md);本机环境与运维凭据不入库,放工作区 memory/。
 
@@ -143,6 +143,7 @@
 | P-82 | Web UI 与 React Flow | 全局 `label` 规则是纵向 flex:复选框行会变成「框在上、字在下」并居中 | 现行 |
 | P-132 | Web UI 与 React Flow | next-view-transitions 在每次 popstate 都开转场、等路径变了才收尾:只改查询串的后退(关 ?edit= 弹层)让页面停在截图上几秒,然后报 DOM update timeout | 已绕开:SearchOnlyPopstateGuard(2026-12-17) |
 | P-133 | Web UI 与 React Flow | 受控 React Flow 节点不回写 dimensions 变更时,节点永远没有 measured,`useNodesInitialized()` 一直是 false,首屏 fitView 不跑 | 现行 |
+| P-140 | Web UI 与 React Flow | 自己用指针事件做拖动、到了移动阈值才 `setPointerCapture`:指针一快就已经离开按钮,或者浏览器先对指针下面的链接起了原生拖放,随后发 `pointercancel`,拖动被吞掉 | 现行 |
 | P-134 | Docker、部署与生产运维 | `stat -c '%Hd %Ld'` 要 coreutils 9;生产的 Rocky 9 是 8.32,原样输出 `?d`,按 /proc/locks 认锁永远判成没人占 | 已修复:设备号从 `%d` 按 glibc 的 major()/minor() 拆(2026-12-18) |
 | P-135 | Docker、部署与生产运维 | `set -o pipefail` 下 `tail -c +N 文件 \| head -c M` 跟一个还在变长的日志:head 读够就关管道,tail 报 Broken pipe,整个脚本提前退出 | 已修复:先 `head -c 总长 文件` 再 `tail -c +N`(2026-12-18) |
 
@@ -729,6 +730,11 @@ Compose服务定义的/backups:ro不能假定由run -v同目标覆盖为可写�
 - 症状:新分镜页的节点由排布算出、每次渲染重建,`onNodesChange` 只处理拖动;首屏「整图入屏」放在 `useNodesInitialized()` 之后,结果一直不执行,画布停在默认视口。
 - 根因:React Flow v12 量出来的尺寸以 dimensions 变更交给 `onNodesChange`,受控模式下由调用方写回节点的 `measured`;不写回,节点就一直没有 measured。
 - 对策:尺寸由排布定死的节点直接在数据里给 `measured: { width, height }`(和 width/height、style 一致);要靠 React Flow 量尺寸的受控节点必须用 `applyNodeChanges` 写回 dimensions 变更。
+
+#### P-140 · 自己做的指针拖动被浏览器的原生拖放抢走(2026-12-20,ADR-086)
+- 现象:小秘书的顶栏入口(以及浮动图标)按住往下拖,慢慢拖能变成浮动图标;拖得快、或者在分镜页、侧边栏上方拖时,图标跟到一半就不动了,松手什么也没发生。
+- 根因:最初在指针移动超过 6px 后才 `setPointerCapture`。指针一快,捕获前已经离开按钮,后面的 `pointermove` 发给了别的元素;指针下面如果是链接(侧边栏的 `admin-menu-item`)或图片,Chrome 会先起原生拖放(`dragstart`),随后对我们的指针发 `pointercancel` 和 `lostpointercapture`。
+- 对策:`pointerdown` 时立刻 `setPointerCapture` 并 `preventDefault()`(挡掉原生拖放和选字,点击照样触发),按钮上加 `touch-action: none`;过了阈值才算拖动,拖动之后的那次 click 在捕获阶段吞掉(`components/assistant/assistant-float.tsx` 的 `usePointerDrag`)。以后自己写拖动都照这个顺序。
 
 ### 播放器与导出
 

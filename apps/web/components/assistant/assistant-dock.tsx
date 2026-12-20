@@ -31,6 +31,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { assistantDock, isDockShortcut, useAssistantDock } from "@/lib/assistant-dock";
+import { panelRect } from "@/lib/assistant-float";
 import {
   actionCardsOf,
   actionStateOf,
@@ -53,6 +54,7 @@ import {
 } from "@/lib/assistant-view";
 import { points } from "@/lib/usage-format";
 import { ActionCard, ChangesetCard, QuestionCard } from "./assistant-cards";
+import { AssistantBubble, useFloatViewport, useIsPhone } from "./assistant-float";
 import { HistoryView, MemoView, PersonaAvatar, PersonaMenu, RichText, SettingsMenu, Spinner, ToolList, useDismiss } from "./assistant-parts";
 
 const threadStoreKey = (projectId: string) => `actiwave.assistant.thread:${projectId}`;
@@ -76,12 +78,17 @@ const SUGGESTIONS = ["这部作品有几个结局,分别怎么到达?", "帮我�
 
 const errorText = (err: unknown) => (err instanceof ApiError || err instanceof Error ? err.message : "出错了,请重试");
 
-/** 作品页里的小秘书:没开放(总开关关、没配模型)时什么都不显示 */
+/**
+ * 作品页里的小秘书:没开放(总开关关、没配模型)时什么都不显示。
+ * 图标在顶栏时面板占右侧一列;图标浮在页面上时面板在图标旁边展开,盖在页面上(手机两种都是底部抽屉)。
+ */
 export function AssistantHost({ projectId }: { projectId: string }) {
   const status = useAssistantStatus();
   const enabled = !!status.data?.enabled;
   const dock = useAssistantDock();
-  const shown = enabled && dock.open;
+  const floating = dock.placement === "float";
+  const shown = enabled && dock.open && !floating;
+  const phone = useIsPhone();
 
   useEffect(() => {
     assistantDock.setShown(shown);
@@ -99,10 +106,28 @@ export function AssistantHost({ projectId }: { projectId: string }) {
   }, [enabled]);
 
   if (!enabled || !status.data) return null;
-  return <AssistantPanel key={projectId} projectId={projectId} open={dock.open} persona={status.data.persona} mode={status.data.mode} />;
+  return (
+    <>
+      <AssistantPanel key={projectId} projectId={projectId} open={dock.open} persona={status.data.persona} mode={status.data.mode} floating={floating} />
+      {/* 手机上抽屉拉起来时把图标藏起来,免得浮在抽屉上 */}
+      {floating && <AssistantBubble persona={PERSONAS[status.data.persona]} hidden={phone && dock.open} />}
+    </>
+  );
 }
 
-function AssistantPanel({ projectId, open, persona: personaId, mode }: { projectId: string; open: boolean; persona: PersonaId; mode: AssistantMode }) {
+function AssistantPanel({
+  projectId,
+  open,
+  persona: personaId,
+  mode,
+  floating,
+}: {
+  projectId: string;
+  open: boolean;
+  persona: PersonaId;
+  mode: AssistantMode;
+  floating: boolean;
+}) {
   const qc = useQueryClient();
   const pathname = usePathname();
   const project = useCreatorProject(projectId);
@@ -160,6 +185,12 @@ function AssistantPanel({ projectId, open, persona: personaId, mode }: { project
   };
 
   const panelRef = useRef<HTMLElement>(null);
+  // 浮层面板的位置跟着浮动图标(手机上仍是底部抽屉,位置交给样式)
+  const floatVp = useFloatViewport();
+  const phone = useIsPhone();
+  const dockState = useAssistantDock();
+  const floatRect = floating && floatVp && !phone ? panelRect(dockState.float, floatVp) : null;
+  const floatStyle = floatRect ? { left: floatRect.x, top: floatRect.y, width: floatRect.w, height: floatRect.h } : undefined;
   const inputRef = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     if (open && view === "chat") inputRef.current?.focus({ preventScroll: true });
@@ -178,7 +209,13 @@ function AssistantPanel({ projectId, open, persona: personaId, mode }: { project
   return (
     <>
       {open && <button type="button" className="asst-scrim" aria-label="收起小秘书" tabIndex={-1} onClick={() => assistantDock.setOpen(false)} />}
-      <aside ref={panelRef} className={`assistant-dock${full ? " full" : ""}`} hidden={!open} aria-label="小秘书">
+      <aside
+        ref={panelRef}
+        className={`assistant-dock${full ? " full" : ""}${floating ? " floating" : ""}`}
+        style={floatStyle}
+        hidden={!open}
+        aria-label="小秘书"
+      >
         <span className="asst-sheet-handle" aria-hidden onClick={() => setFull((v) => !v)} />
         <header className="asst-head">
           <div className="asst-who" ref={personaRef}>
@@ -233,6 +270,11 @@ function AssistantPanel({ projectId, open, persona: personaId, mode }: { project
                   mode={mode}
                   busy={patchPrefs.isPending}
                   memoCount={memoLines(memo).length}
+                  placement={floating ? "float" : "header"}
+                  onPlacement={(place) => {
+                    setSettingsOpen(false);
+                    assistantDock.place(place);
+                  }}
                   onMode={(m) => patchPrefs.mutate({ mode: m })}
                   onMemo={() => {
                     setSettingsOpen(false);
