@@ -7,32 +7,6 @@
   gap: 12px;
   margin: 16px 0 8px;
 }
-.frame-wall-filters {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.frame-wall-filter {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-pill);
-  background: var(--bg-island);
-  color: var(--ink-dim);
-  font-size: 13px;
-  cursor: pointer;
-}
-.frame-wall-filter.active {
-  border-color: var(--wave);
-  color: var(--wave);
-  background: color-mix(in srgb, var(--wave) 8%, var(--bg-island));
-}
-.frame-wall-count {
-  font-size: 11px;
-  color: var(--ink-faint);
-}
 .frame-wall-actions {
   display: flex;
   flex-wrap: wrap;

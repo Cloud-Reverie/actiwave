@@ -11,6 +11,7 @@ import { ListView } from "@/components/list-view";
 import { Modal } from "@/components/modal";
 import { STATE_LABEL, STATE_TONE, stamp, waited, yuan } from "@/lib/usage-format";
 import { Kpi, USAGE_TITLE, UsageTabs } from "../usage-shell";
+import { Tabs } from "@/components/tabs";
 
 export default function AdminPendingPage() {
   const { data, isLoading, error } = useAdminPendingCalls();
@@ -176,13 +177,7 @@ function ReconcileDialog({ call, onClose }: { call: PendingCall; onClose: () => 
         </dl>
         <div className="ai-field">
           <span className="ai-field-label">核对结果</span>
-          <span className="ai-seg usage-seg-wrap" role="group" aria-label="核对结果">
-            {OUTCOMES.map(([v, label]) => (
-              <button key={v} type="button" aria-pressed={outcome === v} onClick={() => setOutcome(v)}>
-                {label}
-              </button>
-            ))}
-          </span>
+          <Tabs className="ai-seg" label="核对结果" value={outcome} onChange={setOutcome} items={OUTCOMES.map(([v, label]) => ({ value: v, label }))} />
         </div>
         {outcome !== "released" && (
           <label className="ai-field">

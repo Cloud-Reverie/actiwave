@@ -935,32 +935,9 @@
   background: var(--bg-island-2);
   color: var(--ink-dim);
 }
+/* 后台表单里的分段切换(Tabs 组件,样式在 tabs.css):竖排的字段里不撑满 */
 .ai-seg {
-  display: inline-flex;
-  border: 1px solid var(--line-strong);
-  border-radius: 8px;
-  overflow: hidden;
   align-self: flex-start;
-}
-.ai-seg button {
-  border: none;
-  background: var(--bg-island);
-  padding: 6px 12px;
-  font: inherit;
-  font-size: 13px;
-  color: var(--ink-dim);
-  cursor: pointer;
-}
-.ai-seg button + button {
-  border-left: 1px solid var(--line-strong);
-}
-.ai-seg button[aria-pressed="true"] {
-  background: var(--wave);
-  color: var(--on-wave);
-}
-.ai-seg button:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
 }
 .ai-box {
   border: 1px solid var(--line);
@@ -1251,27 +1228,8 @@
 /* 用量与对账(ADR-084):页签、指标卡、走势图、提醒、分组表、筛选条、核对弹窗 */
 .usage-tabs {
   display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
+  max-width: none;
   margin: 10px 0 4px;
-  border-bottom: 1px solid var(--line);
-}
-.usage-tabs a {
-  padding: 8px 12px;
-  margin-bottom: -1px;
-  border-bottom: 2px solid transparent;
-  color: var(--ink-dim);
-  font-size: 13.5px;
-  text-decoration: none;
-  white-space: nowrap;
-}
-.usage-tabs a:hover {
-  color: var(--ink);
-}
-.usage-tabs a.active {
-  color: var(--wave-deep);
-  border-bottom-color: var(--wave);
-  font-weight: 600;
 }
 .usage-page {
   display: flex;
@@ -1598,9 +1556,6 @@
   display: flex;
   flex-direction: column;
   gap: 14px;
-}
-.usage-seg-wrap {
-  flex-wrap: wrap;
 }
 .usage-summary {
   margin: 0;

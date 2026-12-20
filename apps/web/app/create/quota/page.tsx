@@ -12,6 +12,7 @@ import { ListShell, ListView } from "@/components/list-view";
 import { Select } from "@/components/select";
 import { localStamp, pickOrder, poolScope, poolUse, poolWhen } from "@/lib/credits-format";
 import { CREATOR_STATE_LABEL, CREATOR_STATE_TONE, discount, points, stamp } from "@/lib/usage-format";
+import { Tabs } from "@/components/tabs";
 
 type Row = MyUsage["items"][number];
 type UsageType = NonNullable<MyUsageQuery["type"]>;
@@ -140,21 +141,16 @@ export default function MyQuotaPage() {
 
   const toolbar = (
     <>
-      <span className="ai-seg" role="group" aria-label="类型">
-        {TYPES.map(([v, label]) => (
-          <button
-            key={v}
-            type="button"
-            aria-pressed={type === v}
-            onClick={() => {
-              setType(v);
-              setPage(1);
-            }}
-          >
-            {label}
-          </button>
-        ))}
-      </span>
+      <Tabs
+        size="sm"
+        label="类型"
+        value={type}
+        onChange={(v) => {
+          setType(v);
+          setPage(1);
+        }}
+        items={TYPES.map(([v, label]) => ({ value: v, label }))}
+      />
       <Select
         size="sm"
         ariaLabel="时间范围"

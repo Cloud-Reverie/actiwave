@@ -5,8 +5,8 @@
  * 走的是完整链路(发起一轮、执行器、内核、读写工具、暂存、计费、落库),和创作者在面板里提问一样。
  * 改动只进暂存区:每道题判完把还没应用的放弃掉;标了 apply 的题点「应用」后再「撤销这一批」,示范作品最后回到原样。
  * 确认卡(补翻)只判出没出、出得对不对,评测不点确认;直接应用的题判完把自动写入的那一批撤销。
- * 每个评测对话开始时清空备忘(备忘跟着作品走,不让上一道题的备忘带进下一道);题目要的目标语言(languages)
- * 没加的先加上(只改语言设置,不动译文)。
+ * 每道题开始时清空这部作品的创作备忘(备忘按作品存一份,不让上一道题的备忘带进下一道);题目要的目标语言(languages)
+ * 没加的先加上(只改语言设置,不动译文)。题目带自定义人设(customPersona)的先建一个,判完删掉;做事侧重(traits)按题设置。
  *
  * 只用仓库自带的三部示范作品(assistant-eval-cases.mjs),作品要先在这个账号下:
  *   pnpm --filter @actiwave/server db:seed && node scripts/seed-changye.mjs && node scripts/seed-rainstop.mjs
@@ -63,7 +63,8 @@ let token = null;
 async function api(method, path, body) {
   const res = await fetch(`${args.base}/api${path}`, {
     method,
-    headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    // 没有请求体时不带 content-type:Fastify 对带 JSON 类型的空请求体回 400(停止、删除人设、放弃改动都不带体)
+    headers: { ...(body === undefined ? {} : { "content-type": "application/json" }), ...(token ? { authorization: `Bearer ${token}` } : {}) },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
   const text = await res.text();
@@ -163,6 +164,9 @@ export function gradeChanges(spec, items) {
   return misses;
 }
 
+/** 文字多长(不算标点和空白) */
+const textLength = (s) => (s ?? "").replace(/[\s\p{P}]/gu, "").length;
+
 /** 去掉空白和标点再比:全角半角逗号、引号不算差别 */
 const bare = (t) => (t ?? "").replace(/[\s\p{P}\p{S}]/gu, "");
 
@@ -198,6 +202,7 @@ export function grade(c, result) {
   for (const group of asList(c.any)) if (!asList(group).some((p) => hit(text, p))) misses.push(`缺其一:${asList(group).map(show).join(" / ")}`);
   for (const p of [...asList(c.forbid), ...ALWAYS_FORBID]) if (hit(text, p)) misses.push(`不该出现 ${show(p)}${p instanceof RegExp ? `(如「${text.match(p)[0]}」)` : ""}`);
   if (c.tools?.length && !c.tools.some((t) => result.tools.includes(t))) misses.push(`没调用 ${c.tools.join(" / ")}`);
+  if (c.maxLength && textLength(result.answer) > c.maxLength) misses.push(`回答 ${textLength(result.answer)} 字,超过 ${c.maxLength}`);
   if (c.verbatim) misses.push(...gradeQuotes(result.answer, result.changes ?? []));
   misses.push(...gradeExtras(c, result));
   return misses;
@@ -245,10 +250,19 @@ async function waitRun(runId) {
 async function runCase(c, projects) {
   const projectId = projects.get(c.work);
   if (!projectId) throw new Error(`这个账号下没有作品《${c.work}》,先跑示范作品的入库脚本`);
-  await api("PATCH", "/creator/assistant/prefs", { persona: c.persona ?? "lan", mode: c.mode ?? "preview" });
+  const custom = c.customPersona ? await api("POST", "/creator/assistant/personas", c.customPersona) : null;
+  try {
+    return await runCaseWith(c, projectId, custom?.id ?? c.persona ?? "lan");
+  } finally {
+    if (custom) await api("DELETE", `/creator/assistant/personas/${custom.id}`).catch(() => {});
+  }
+}
+
+async function runCaseWith(c, projectId, persona) {
+  await api("PATCH", "/creator/assistant/prefs", { persona, traits: c.traits ?? [], mode: c.mode ?? "preview" });
   if (c.languages?.length) await ensureLanguages(projectId, c.languages);
+  await api("PUT", `/creator/assistant/memos/${projectId}`, { memo: "" });
   const thread = await api("POST", "/creator/assistant/threads", { projectId });
-  if (thread.memo) await api("PATCH", `/creator/assistant/threads/${thread.id}`, { memo: "" });
   const started = Date.now();
   const runs = [];
   for (const text of c.turns) {
@@ -274,9 +288,9 @@ async function runCase(c, projects) {
   const undoMisses = autoApplied ? await undoCard(card) : undefined;
   const applyMisses = c.apply && card && !autoApplied ? await applyAndUndo(card) : c.apply && !card ? ["没有改动可应用"] : undefined;
   const actions = replies.flatMap((m) => m.tools.flatMap((t) => (t.action ? [t.action] : [])));
-  const memo = (await api("GET", `/creator/assistant/threads/${thread.id}`)).thread.memo;
-  // 这道题记下的备忘清掉,免得新对话带进下一道题
-  if (memo) await api("PATCH", `/creator/assistant/threads/${thread.id}`, { memo: "" }).catch(() => {});
+  const memo = (await api("GET", `/creator/assistant/memos/${projectId}`)).memo;
+  // 这道题记下的备忘清掉,免得带进下一道题
+  if (memo) await api("PUT", `/creator/assistant/memos/${projectId}`, { memo: "" }).catch(() => {});
   for (const cs of cards) if (cs.status === "pending") await api("POST", `/creator/assistant/changesets/${cs.id}/discard`).catch(() => {});
   const sum = (k) => runs.reduce((n, r) => n + (r[k] ?? 0), 0);
   const usage = runs.reduce((u, r) => ({ input: u.input + r.usage.input, output: u.output + r.usage.output, cacheRead: u.cacheRead + r.usage.cacheRead }), { input: 0, output: 0, cacheRead: 0 });
@@ -376,8 +390,8 @@ async function main() {
   const status = await api("GET", "/creator/assistant/status");
   if (!status.enabled) throw new Error(`小秘书现在不能用:${status.reason ?? "总开关没开"}`);
   const projects = await projectsByTitle();
-  const persona = status.persona;
-  const mode = status.mode;
+  const persona = status.persona.id;
+  const { mode, traits } = status;
   mkdirSync(args.out, { recursive: true });
 
   const rows = [];
@@ -396,8 +410,8 @@ async function main() {
       }
     }
   } finally {
-    // 人设和写入方式放回评测前的样子
-    await api("PATCH", "/creator/assistant/prefs", { persona, mode }).catch(() => {});
+    // 人设、做事侧重和写入方式放回评测前的样子
+    await api("PATCH", "/creator/assistant/prefs", { persona, traits, mode }).catch(() => {});
   }
   writeFileSync(join(args.out, "results.json"), JSON.stringify(rows, null, 2));
   writeFileSync(join(args.out, "report.md"), report(rows));

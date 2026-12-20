@@ -5,7 +5,6 @@
  * 面板打开时高亮;收起后她还在干活显示转圈;有结果等你看显示小圆点。手机只留头像。
  * 按住往下拖出顶栏就变成浮动图标(assistant-float);浮动图标被拖着时,这里显示「放回顶栏」的空位。
  */
-import { PERSONAS } from "@actiwave/api";
 import { useAssistantStatus } from "@actiwave/api/react";
 import { useEffect, useState } from "react";
 import { assistantDock, useAssistantDock } from "@/lib/assistant-dock";
@@ -17,10 +16,10 @@ export function AssistantEntry() {
   const dock = useAssistantDock();
   const [mac, setMac] = useState(true);
   useEffect(() => setMac(/Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)), []);
-  const persona = status.data ? PERSONAS[status.data.persona] : undefined;
+  const persona = status.data?.persona;
   const drag = useEntryDrag(persona);
   if (!status.data?.enabled || !persona) return null;
-  if (dock.placement === "float") {
+  if (dock.placement !== "header") {
     return dock.dragging ? (
       <span className="asst-entry asst-entry-slot" aria-hidden>
         放回顶栏
@@ -34,8 +33,8 @@ export function AssistantEntry() {
         type="button"
         className={`asst-entry${dock.open ? " open" : ""}${drag.dragging ? " lifting" : ""}`}
         aria-pressed={dock.open}
-        aria-label={`小秘书(${key})${dock.busy && !dock.open ? ",正在回答" : ""}${dock.waiting && !dock.open ? ",有新回答" : ""}`}
-        title={`${dock.open ? "收起" : "打开"}小秘书(${key})· 按住往下拖,可以变成浮在页面上的图标`}
+        aria-label={`小秘书（${key}）${dock.busy && !dock.open ? "，正在回答" : ""}${dock.waiting && !dock.open ? "，有新回答" : ""}`}
+        title={`${dock.open ? "收起" : "打开"}小秘书（${key}）· 按住向下拖动，可转为浮动图标`}
         style={drag.handlers.style}
         onPointerDown={drag.handlers.onPointerDown}
         onPointerMove={drag.handlers.onPointerMove}

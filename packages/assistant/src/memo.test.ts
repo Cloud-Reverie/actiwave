@@ -28,7 +28,7 @@ describe("创作备忘", () => {
     expect(out.summary).toBe("备忘:记下 全篇用第二人称");
     expect(memoBlock("")).toBeUndefined();
     expect(memoBlock("全篇用第二人称")).toContain("1. 全篇用第二人称");
-    expect(memoChangedNote("")).toBe("用户清空了这部作品的创作备忘。");
+    expect(memoChangedNote("")).toBe("这部作品的创作备忘被清空了。");
     expect(toJsonSchema(memoSaveSpec.input)).toMatchObject({ type: "object" });
   });
 

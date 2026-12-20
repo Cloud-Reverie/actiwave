@@ -28,6 +28,7 @@ const run = (extra: Partial<AssistantRun> = {}): AssistantRun => ({
   steps: 0,
   modelKey: null,
   persona: "lan",
+  personaName: "小澜",
   action: null,
   chatMpt: 0,
   creationMpt: 0,
@@ -234,14 +235,14 @@ describe("改动卡片", () => {
     expect(changeLabel(change("x", { where: "夜里点灯", field: "标题" }))).toBe("标题");
   });
 
-  it("右上角的状态:待应用、冲突、已应用、撤销到一半、已撤销、已放弃", () => {
+  it("右上角的状态:待确认、冲突、已应用、撤销到一半、已撤销、未应用(和小秘书区的叫法一致)", () => {
     const at = () => "03:24";
-    expect(cardStatus(changeset(), at)).toEqual({ label: "待应用", tone: "pending" });
+    expect(cardStatus(changeset(), at)).toEqual({ label: "待确认", tone: "pending" });
     expect(cardStatus(changeset({ items: [change("c1", { state: "conflict" }), change("c2")] }), at)).toEqual({ label: "1 项冲突", tone: "danger" });
     expect(cardStatus(changeset({ status: "applied", appliedAt: "2026-12-19T10:00:00.000Z" }), at)).toEqual({ label: "已应用 03:24", tone: "applied" });
     expect(cardStatus(changeset({ status: "applied", items: [change("c1", { state: "undone" }), change("c2", { state: "undo_conflict" })] }), at)).toEqual({ label: "已撤销 1 项", tone: "muted" });
     expect(cardStatus(changeset({ status: "undone" }), at).label).toBe("已撤销");
-    expect(cardStatus(changeset({ status: "discarded" }), at).label).toBe("已放弃");
+    expect(cardStatus(changeset({ status: "discarded" }), at).label).toBe("未应用");
   });
 
   it("进度里改过的单独计数;提问不进进度,单独出卡片", () => {

@@ -30,7 +30,7 @@ import type {
 import { api } from "@actiwave/api/client";
 import {
   assistantThreadKey,
-  assistantThreadsKey,
+  assistantThreadsRoot,
   useAssistantApplyChangeset,
   useAssistantDiscardChangeset,
   useAssistantStatus,
@@ -59,7 +59,7 @@ import {
 import { points } from "@/lib/usage-format";
 import { hasUnsavedDrafts } from "@/lib/unsaved-changes";
 
-const errorText = (err: unknown) => (err instanceof ApiError || err instanceof Error ? err.message : "出错了,请重试");
+const errorText = (err: unknown) => (err instanceof ApiError || err instanceof Error ? err.message : "操作失败，请重试。");
 const clock = (iso: string) => {
   const d = new Date(iso);
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
@@ -216,7 +216,7 @@ function GroupHead({ g, href, open, onToggle, right }: { g: ChangeGroupView; hre
       <span className="asst-spacer" />
       {right ?? (
         <Link className="asst-link" href={href}>
-          去编辑器查看
+          在编辑器中查看
           <Glyph name="out" />
         </Link>
       )}
@@ -297,11 +297,11 @@ function ConflictItem({ item, oldTag }: { item: AssistantChange; oldTag: "原" |
         <span className="asst-dim">{changeLabel(item)}</span>
       </div>
       {item.state === "rejected" || item.state === "missing" ? (
-        <p className="asst-diff-note">{item.reason ?? "这一处已经不在了"}</p>
+        <p className="asst-diff-note">{item.reason ?? "该处内容已不存在。"}</p>
       ) : (
         <>
           {old !== null && <DiffRow tag={oldTag} text={old} kind="plain-old" />}
-          <DiffRow tag="今" text={item.current ?? "(已清空)"} kind="new" />
+          <DiffRow tag="今" text={item.current ?? "（已清空）"} kind="new" />
         </>
       )}
     </div>
@@ -372,7 +372,7 @@ export function ChangesetCard({
   if (cs.status === "pending" && blocked.length) {
     body = (
       <div className="asst-card-pad">
-        <Notice>应用前发现 {blocked.length} 项已经被改过,这一批先没有写入。</Notice>
+        <Notice>应用前检测到 {blocked.length} 项已被修改，本批未写入。</Notice>
         {blocked.map((item) => (
           <ConflictItem key={item.id} item={item} oldTag="原" />
         ))}
@@ -384,12 +384,12 @@ export function ChangesetCard({
           放弃
         </button>
         <span className="asst-spacer" />
-        <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => onSend("冲突的那几处按最新内容重做一下")}>
+        <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => onSend("请按最新内容重做有冲突的几处。")}>
           按最新内容重做
         </button>
         {ready > 0 && (
           <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => doApply(true)}>
-            {blocked.length > 1 ? "跳过它们" : "跳过它"},应用其余 {ready} 项
+            跳过冲突项，应用其余 {ready} 项
           </button>
         )}
       </>
@@ -400,7 +400,7 @@ export function ChangesetCard({
       <>
         {removals > 0 && (
           <div className="asst-card-pad asst-card-lead">
-            <Notice>这一批要删掉 {removals} 样东西(标了「删除」),应用前看一眼;应用之后也能撤销。</Notice>
+            <Notice>本批将删除 {removals} 项内容（标有「删除」），请在应用前确认；应用后仍可撤销。</Notice>
           </div>
         )}
         <PendingGroups groups={groups} href={href} />
@@ -411,7 +411,7 @@ export function ChangesetCard({
         {cs.issues.length ? (
           <span className="asst-issues" title={cs.issues.join("\n")}>
             <Glyph name="alert" />
-            带出 {cs.issues.length} 个问题
+            发现 {cs.issues.length} 个问题
           </span>
         ) : (
           <span className="asst-ok">
@@ -424,7 +424,7 @@ export function ChangesetCard({
           放弃
         </button>
         <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={onRefine}>
-          再改改
+          继续修改
         </button>
         <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => doApply()}>
           {unsaved ? "仍然应用" : "应用"}
@@ -435,22 +435,22 @@ export function ChangesetCard({
     const done = cs.items.filter((i) => i.state === "undone").length;
     body = (
       <div className="asst-card-pad">
-        {done > 0 && <p className="asst-card-text">{done} 项已还原成应用前的内容。</p>}
-        <Notice>还有 {undoBlocked.length} 项在应用之后被改过,先没有动,等你决定。</Notice>
+        {done > 0 && <p className="asst-card-text">{done} 项已还原为应用前的内容。</p>}
+        <Notice>另有 {undoBlocked.length} 项在应用后被修改过，暂未还原，请选择处理方式。</Notice>
         {undoBlocked.map((item) => (
           <div key={item.id} className="asst-undo-item">
             <ConflictItem item={item} oldTag="前" />
             <div className="asst-undo-actions">
               <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => doUndo({ [item.id]: "restore" })}>
-                还原成应用前的
+                还原为应用前内容
               </button>
               <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => doUndo({ [item.id]: "keep" })}>
-                保留现在的
+                保留当前内容
               </button>
             </div>
           </div>
         ))}
-        <p className="asst-card-hint">「前」是这一批应用前的内容,「今」是现在的样子。撤销只还原这一批改过的地方,不会碰你在别处做的修改。</p>
+        <p className="asst-card-hint">「前」为本批应用前的内容，「今」为当前内容。撤销仅还原本批修改的部分，不影响你在其他位置所做的修改。</p>
       </div>
     );
   } else if (cs.status === "applied") {
@@ -459,19 +459,19 @@ export function ChangesetCard({
     body = (
       <>
         <SummaryRows groups={groupChanges(cs.items.filter((i) => i.state !== "skipped"))} href={href} />
-        {skipped > 0 && <p className="asst-card-note">{skipped} 项因为和最新内容对不上,跳过了,没有写入。</p>}
+        {skipped > 0 && <p className="asst-card-note">{skipped} 项与最新内容不一致，已跳过，未写入。</p>}
       </>
     );
     foot = (
       <>
         <span className="asst-card-foot-text">
-          {locked ? (locked.reason ?? "系统升级后不能再撤销") : `${cs.auto ? "按「直接应用」写入了作品" : "已写入作品"}${cs.undoable ? " · 可以撤销" : ""}`}
+          {locked ? (locked.reason ?? "系统升级后无法撤销") : `${cs.auto ? "已按「直接应用」写入作品" : "已写入作品"}${cs.undoable ? " · 可撤销" : ""}`}
         </span>
         <span className="asst-spacer" />
         {cs.undoable && (
           <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => doUndo()}>
             <Glyph name="undo" />
-            撤销这一批
+            撤销本批
           </button>
         )}
       </>
@@ -481,12 +481,12 @@ export function ChangesetCard({
     body = (
       <>
         <SummaryRows groups={groups} href={href} />
-        <p className="asst-card-note">已还原成应用前的内容{kept ? `,其中 ${kept} 项保留了后来的修改` : ""}。</p>
+        <p className="asst-card-note">已还原为应用前的内容{kept ? `，其中 ${kept} 项保留了之后的修改` : ""}。</p>
       </>
     );
   } else {
     const reason = cs.items.find((i) => i.reason)?.reason;
-    body = <p className="asst-card-note">这一批修改没有写进作品{reason ? `:${reason}` : "。"}</p>;
+    body = <p className="asst-card-note">本批修改未写入作品{reason ? `：${reason}` : "。"}</p>;
   }
 
   return (
@@ -498,15 +498,15 @@ export function ChangesetCard({
         <span className={`asst-pill ${status.tone}`}>{status.label}</span>
       </header>
       {body}
-      {unsaved && <p className="asst-card-warn">页面上还有没保存的修改。先保存(或等自动保存完成)再操作,免得互相覆盖;确定要继续就再点一次。</p>}
+      {unsaved && <p className="asst-card-warn">页面上有未保存的修改。请先保存（或等待自动保存完成）再操作，以免相互覆盖；确定继续请再次点击。</p>}
       {error && (
         <p className="asst-card-warn" role="alert">
           {error}
         </p>
       )}
-      {running && cs.status === "pending" && <p className="asst-card-hint">小秘书还在改,这一轮结束后再应用。</p>}
+      {running && cs.status === "pending" && <p className="asst-card-hint">小秘书仍在修改，请在本轮结束后应用。</p>}
       {!running && direct && cs.status === "pending" && !blocked.length && (
-        <p className="asst-card-hint">「直接应用」只自动写入全是文字修改的一批;这一批不是,看过再点「应用」。</p>
+        <p className="asst-card-hint">「直接应用」仅自动写入纯文字修改的批次；本批包含其他修改，请确认后点击「应用」。</p>
       )}
       {foot && <footer className="asst-card-foot">{foot}</footer>}
     </section>
@@ -536,7 +536,7 @@ function useActionMutations(threadId: string, projectId: string, callId: string)
   const qc = useQueryClient();
   const [error, setError] = useState<string | null>(null);
   const refresh = () =>
-    Promise.all([qc.invalidateQueries({ queryKey: assistantThreadKey(threadId) }), qc.invalidateQueries({ queryKey: assistantThreadsKey(projectId) })]);
+    Promise.all([qc.invalidateQueries({ queryKey: assistantThreadKey(threadId) }), qc.invalidateQueries({ queryKey: assistantThreadsRoot })]);
   const confirm = useMutation({
     mutationFn: (answers: MediaAnswers | undefined) => api.assistantConfirmAction(threadId, callId, answers ? { answers } : {}),
     onSuccess: (run: AssistantRun) => {
@@ -579,7 +579,7 @@ function TranslateActionCard({ card, p, state, latest, threadId, projectId, runn
     body = (
       <div className="asst-card-pad">
         <p className="asst-card-text">
-          把还没有{p.langName}译文的文字交给作品翻译补翻,译好直接写进作品的{p.langName}版本。
+          将尚无{p.langName}译文的文字交由作品翻译补翻，译文直接写入作品的{p.langName}版本。
         </p>
         <dl className="asst-kv">
           <dt>要译</dt>
@@ -587,16 +587,16 @@ function TranslateActionCard({ card, p, state, latest, threadId, projectId, runn
             {p.count.toLocaleString("en-US")} 条 · 原文 {p.chars.toLocaleString("en-US")} 字
           </dd>
           <dt>分批</dt>
-          <dd>{p.batches} 批(一批调一次模型)</dd>
+          <dd>{p.batches} 批（每批调用一次模型）</dd>
           <dt>预估</dt>
           <dd>
             <strong>约 {points(p.estimateMpt)}</strong>
           </dd>
           <dt>扣点</dt>
-          <dd>{p.pool ? `${p.pool.name} · 现有 ${points(p.pool.balanceMpt)}` : "没有能用的额度池"}</dd>
+          <dd>{p.pool ? `${p.pool.name} · 现有 ${points(p.pool.balanceMpt)}` : "无可用额度池"}</dd>
         </dl>
-        {p.short && phase === "awaiting" && <Notice>额度可能不够付这次的预估。确认后点数用完就会停下,已译的会留着。</Notice>}
-        {phase === "awaiting" && <p className="asst-card-hint">实际花费按译出的字数算,可能和预估有出入。译完可以去翻译页逐条看、改。</p>}
+        {p.short && phase === "awaiting" && <Notice>额度可能不足以支付本次预估。确认后点数用尽即停止，已完成的译文会保留。</Notice>}
+        {phase === "awaiting" && <p className="asst-card-hint">实际花费按译出字数计算，可能与预估不同。完成后可在翻译页逐条查看和修改。</p>}
       </div>
     );
     if (phase === "awaiting") {
@@ -604,7 +604,7 @@ function TranslateActionCard({ card, p, state, latest, threadId, projectId, runn
         <>
           <span className="asst-spacer" />
           <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => (setError(null), decline.mutate())}>
-            不用了
+            暂不需要
           </button>
           <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => (setError(null), confirm.mutate(undefined))}>
             确认补翻 {p.count.toLocaleString("en-US")} 条
@@ -614,7 +614,7 @@ function TranslateActionCard({ card, p, state, latest, threadId, projectId, runn
     } else {
       foot = (
         <span className="asst-card-foot-text">
-          {phase === "declined" ? "你没有确认,这次没有补翻。" : "这张卡已经过期了。要补翻的话,跟小秘书再说一声。"}
+          {phase === "declined" ? "未确认，本次未补翻。" : "此卡片已过期。如需补翻，请再次告知小秘书。"}
         </span>
       );
     }
@@ -630,7 +630,7 @@ function TranslateActionCard({ card, p, state, latest, threadId, projectId, runn
           </div>
         )}
         <p className="asst-card-text">{state ? actionResultText(state, p.langName, (mpt) => points(mpt)) : null}</p>
-        {phase === "running" && <p className="asst-card-hint">一批一批地译,每批存好才接着下一批。</p>}
+        {phase === "running" && <p className="asst-card-hint">按批次翻译，每批保存后再进行下一批。</p>}
       </div>
     );
     foot =
@@ -639,7 +639,7 @@ function TranslateActionCard({ card, p, state, latest, threadId, projectId, runn
           <span className="asst-card-foot-text">预估 {points(p.estimateMpt)}</span>
           <span className="asst-spacer" />
           <Link className="asst-link" href={translateHref}>
-            去翻译页查看
+            在翻译页查看
             <Glyph name="out" />
           </Link>
         </>
@@ -647,7 +647,7 @@ function TranslateActionCard({ card, p, state, latest, threadId, projectId, runn
   }
 
   return (
-    <section className={`asst-card${phase === "expired" || phase === "declined" ? " faded" : ""}`} aria-label="需要你确认">
+    <section className={`asst-card${phase === "expired" || phase === "declined" ? " faded" : ""}`} aria-label="待确认">
       <header className="asst-card-head">
         <Glyph name="l10n" />
         <strong>补翻 · {p.langName}</strong>
@@ -660,7 +660,7 @@ function TranslateActionCard({ card, p, state, latest, threadId, projectId, runn
           {error}
         </p>
       )}
-      {running && phase === "awaiting" && <p className="asst-card-hint">小秘书这一轮说完后就能确认。</p>}
+      {running && phase === "awaiting" && <p className="asst-card-hint">小秘书本轮回复结束后即可确认。</p>}
       {foot && <footer className="asst-card-foot">{foot}</footer>}
     </section>
   );
@@ -669,14 +669,14 @@ function TranslateActionCard({ card, p, state, latest, threadId, projectId, runn
 
 /** 卡上要用户选的三类:问法、两个选项(第一个是缺省) */
 const MEDIA_ASKS: Record<"noImage" | "unusable" | "prefer", { question: (n: number) => string; options: Array<[string, string]> }> = {
-  prefer: { question: (n) => `${n} 拍首尾帧和参考图都接了,这次用哪边?`, options: [["frames", "用首尾帧"], ["refs", "用参考图"]] },
-  unusable: { question: (n) => `${n} 拍接了当前模型用不上的图:`, options: [["skip", "这几拍先跳过"], ["drop", "不带那张图,照常生成"]] },
-  noImage: { question: (n) => `${n} 拍一张图都没接:`, options: [["skip", "这几拍先跳过"], ["go", "只按提示词直接生成"]] },
+  prefer: { question: (n) => `${n} 拍同时接了首尾帧和参考图，本次使用哪一种？`, options: [["frames", "使用首尾帧"], ["refs", "使用参考图"]] },
+  unusable: { question: (n) => `${n} 拍接了当前模型无法使用的图片：`, options: [["skip", "暂时跳过这几拍"], ["drop", "不使用该图片，照常生成"]] },
+  noImage: { question: (n) => `${n} 拍未接任何图片：`, options: [["skip", "暂时跳过这几拍"], ["go", "仅按提示词生成"]] },
 };
 const MEDIA_LEAD: Record<MediaKind, string> = {
-  frame: "按分镜页上的设置给这些拍出首帧图,出好后在分镜页各拍的首帧节点上挑用哪张。",
-  video: "按分镜页上的模型、分辨率和接的图生成视频;没指定成片的拍会播最新生成的这段。",
-  voice: "按设定里的音色给这些台词配音,配好后自动写回台词(那时台词改过的不写)。",
+  frame: "按分镜页的设置为这些拍生成首帧图，完成后在分镜页各拍的首帧节点中选择使用哪一张。",
+  video: "按分镜页设置的模型、分辨率和所接图片生成视频；未指定成片的拍将播放最新生成的视频。",
+  voice: "按设定中的音色为这些台词配音，完成后自动写回台词（期间被修改的台词不写回）。",
 };
 /** 卡上先列几项,多了收起来 */
 const MEDIA_ROWS = 6;
@@ -740,7 +740,7 @@ function MediaActionCard({ card, p, state, latest, threadId, projectId, running 
         </ul>
         {p.items.length > MEDIA_ROWS && (
           <button type="button" className="asst-link asst-media-more" onClick={() => setAll(!all)}>
-            {all ? "收起" : `还有 ${p.items.length - MEDIA_ROWS} 项,全部展开`}
+            {all ? "收起" : `还有 ${p.items.length - MEDIA_ROWS} 项，全部展开`}
           </button>
         )}
         {phase === "awaiting" &&
@@ -777,11 +777,11 @@ function MediaActionCard({ card, p, state, latest, threadId, projectId, running 
             <strong>约 {points(totals.estimateMpt)}</strong>
           </dd>
           <dt>扣点</dt>
-          <dd>{p.pool ? `${p.pool.name} · 现有 ${points(p.pool.balanceMpt)}` : "没有能用的额度池"}</dd>
+          <dd>{p.pool ? `${p.pool.name} · 现有 ${points(p.pool.balanceMpt)}` : "无可用额度池"}</dd>
         </dl>
-        {p.pending && phase === "awaiting" && <Notice>这几镜还有小秘书改了但没应用的内容:先在改动卡片上应用,再确认生成。</Notice>}
-        {p.short && phase === "awaiting" && <Notice>额度可能不够付这次的预估;不够时整批不受理,也不扣点数。</Notice>}
-        {phase === "awaiting" && <p className="asst-card-hint">实际花费按生成结果结算,可能和预估有出入。生成在后台进行,关掉面板也会继续。</p>}
+        {p.pending && phase === "awaiting" && <Notice>这几镜有小秘书修改但尚未应用的内容：请先在改动卡片中应用，再确认生成。</Notice>}
+        {p.short && phase === "awaiting" && <Notice>额度可能不足以支付本次预估；不足时整批不受理，也不扣除点数。</Notice>}
+        {phase === "awaiting" && <p className="asst-card-hint">实际花费按生成结果结算，可能与预估不同。生成在后台进行，关闭面板后仍会继续。</p>}
       </div>
     );
     if (phase === "awaiting") {
@@ -789,7 +789,7 @@ function MediaActionCard({ card, p, state, latest, threadId, projectId, running 
         <>
           <span className="asst-spacer" />
           <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => (setError(null), decline.mutate())}>
-            不用了
+            暂不需要
           </button>
           <button
             type="button"
@@ -797,14 +797,14 @@ function MediaActionCard({ card, p, state, latest, threadId, projectId, running 
             disabled={busy || needPrefer || totals.count === 0}
             onClick={() => (setError(null), confirm.mutate(answers))}
           >
-            {needPrefer ? "先选用哪边" : totals.count === 0 ? `没有要生成的${unit}` : `确认生成 ${totals.count} ${unit}`}
+            {needPrefer ? "请先选择使用哪一种" : totals.count === 0 ? `没有需要生成的${unit}` : `确认生成 ${totals.count} ${unit}`}
           </button>
         </>
       );
     } else {
       foot = (
         <span className="asst-card-foot-text">
-          {phase === "declined" ? "你没有确认,这次没有生成。" : "这张卡已经过期了。要生成的话,跟小秘书再说一声。"}
+          {phase === "declined" ? "未确认，本次未生成。" : "此卡片已过期。如需生成，请再次告知小秘书。"}
         </span>
       );
     }
@@ -829,7 +829,7 @@ function MediaActionCard({ card, p, state, latest, threadId, projectId, running 
           <span className="asst-spacer" />
           {p.shots.length === 1 && (
             <Link className="asst-link" href={shotHref(p.shots[0]!.id)}>
-              去分镜页看
+              在分镜页查看
               <Glyph name="out" />
             </Link>
           )}
@@ -838,7 +838,7 @@ function MediaActionCard({ card, p, state, latest, threadId, projectId, running 
   }
 
   return (
-    <section className={`asst-card${phase === "expired" || phase === "declined" ? " faded" : ""}`} aria-label="需要你确认">
+    <section className={`asst-card${phase === "expired" || phase === "declined" ? " faded" : ""}`} aria-label="待确认">
       <header className="asst-card-head">
         <Glyph name="shot" />
         <strong>
@@ -853,7 +853,7 @@ function MediaActionCard({ card, p, state, latest, threadId, projectId, running 
           {error}
         </p>
       )}
-      {running && phase === "awaiting" && <p className="asst-card-hint">小秘书这一轮说完后就能确认。</p>}
+      {running && phase === "awaiting" && <p className="asst-card-hint">小秘书本轮回复结束后即可确认。</p>}
       {foot && <footer className="asst-card-foot">{foot}</footer>}
     </section>
   );
@@ -862,11 +862,11 @@ function MediaActionCard({ card, p, state, latest, threadId, projectId, running 
 /** 提问卡片:点一个选项就当作回答;已经回答过(或不是最后一问)只显示 */
 export function QuestionCard({ ask, active, busy, onAnswer }: { ask: AssistantAsk; active: boolean; busy: boolean; onAnswer: (text: string) => void }) {
   return (
-    <section className="asst-card" aria-label="需要你定">
+    <section className="asst-card" aria-label="需要你决定">
       <header className="asst-card-head">
-        <strong>需要你定</strong>
+        <strong>需要你决定</strong>
         <span className="asst-spacer" />
-        <span className={`asst-pill ${active ? "info" : "muted"}`}>{active ? "等你回答" : "已回答"}</span>
+        <span className={`asst-pill ${active ? "info" : "muted"}`}>{active ? "待回答" : "已回答"}</span>
       </header>
       <div className="asst-card-pad">
         <p className="asst-question">{ask.question}</p>
@@ -876,7 +876,7 @@ export function QuestionCard({ ask, active, busy, onAnswer }: { ask: AssistantAs
             <span>{o}</span>
           </button>
         ))}
-        {active && <p className="asst-card-hint">也可以直接在下面打字回答。</p>}
+        {active && <p className="asst-card-hint">也可直接在下方输入回答。</p>}
       </div>
     </section>
   );

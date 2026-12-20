@@ -33,6 +33,7 @@ import { useTranslationDesk } from "@/lib/translation-desk";
 import { UnitRow } from "@/components/translation-unit-row";
 import { MediaSection } from "./media-section";
 import { VoiceSection } from "./voice-section";
+import { Tabs } from "@/components/tabs";
 
 type Filter = "all" | RowState | "issues" | "novoice";
 
@@ -78,13 +79,7 @@ export default function TranslatePage({ params }: { params: Promise<{ id: string
       {lang ? (
         <>
           {targets.length > 1 ? (
-            <div className="frame-wall-filters tr-langs" role="tablist" aria-label="语言">
-              {targets.map((t) => (
-                <button key={t.lang} type="button" role="tab" aria-selected={t.lang === lang} className={`frame-wall-filter ${t.lang === lang ? "active" : ""}`} onClick={() => setPicked(t.lang)}>
-                  {langName(t.lang)}
-                </button>
-              ))}
-            </div>
+            <Tabs className="tr-langs" label="语言" value={lang} onChange={setPicked} items={targets.map((t) => ({ value: t.lang, label: langName(t.lang) }))} />
           ) : null}
           <LanguageBoard key={lang} id={id} project={project} lang={lang} />
         </>
@@ -295,14 +290,12 @@ function LanguageBoard({ id, project, lang }: { id: string; project: ProjectDeta
       ) : null}
 
       <div className="tr-filters">
-        <div className="frame-wall-filters" role="tablist" aria-label="按状态筛选">
-          {FILTERS.filter(([k]) => k === "all" || counts[k]).map(([k, text]) => (
-            <button key={k} type="button" role="tab" aria-selected={filter === k} className={`frame-wall-filter ${filter === k ? "active" : ""}`} onClick={() => setFilter(k)}>
-              {text}
-              <span className="frame-wall-count">{counts[k]}</span>
-            </button>
-          ))}
-        </div>
+        <Tabs
+          label="按状态筛选"
+          value={filter}
+          onChange={setFilter}
+          items={FILTERS.filter(([k]) => k === "all" || counts[k]).map(([k, text]) => ({ value: k, label: text, count: counts[k] }))}
+        />
         <input className="tr-search" type="search" placeholder="搜原文或译文" value={q} onChange={(e) => setQ(e.target.value)} aria-label="搜索" />
         {aiInView > 0 ? (
           <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => void confirmAll()}>

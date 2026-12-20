@@ -11,6 +11,25 @@ import {
   AssistantThreadDetailSchema,
   AssistantThreadSchema,
   AssistantUndoResultSchema,
+  AssistantChangeListSchema,
+  AssistantCustomPersonaSchema,
+  AssistantMemoViewSchema,
+  AssistantPersonaPreviewSchema,
+  AssistantPersonasSchema,
+  AssistantThreadListSchema,
+  AssistantUsageViewSchema,
+  type AssistantChangeList,
+  type AssistantChangeListQuery,
+  type AssistantCustomPersona,
+  type AssistantMemoView,
+  type AssistantPersonaPreview,
+  type AssistantPersonas,
+  type AssistantPersonaSave,
+  type AssistantThreadList,
+  type AssistantThreadListQuery,
+  type AssistantUsageQuery,
+  type AssistantUsageView,
+  type CustomPersonaInput,
   type AssistantAdminSettings,
   type AssistantAuditPage,
   type AssistantAuditQuery,
@@ -1222,15 +1241,35 @@ export const api = {
     request("GET", "/api/creator/assistant/status").then((d) => AssistantStatusSchema.parse(d)),
   assistantPatchPrefs: (patch: AssistantPrefsPatch): Promise<AssistantStatus> =>
     request("PATCH", "/api/creator/assistant/prefs", patch).then((d) => AssistantStatusSchema.parse(d)),
-  assistantThreads: (projectId: string): Promise<{ items: AssistantThread[] }> =>
-    request("GET", `/api/creator/assistant/threads?${searchOf({ projectId })}`).then((d) =>
-      z.object({ items: z.array(AssistantThreadSchema) }).parse(d),
-    ),
+  /** 对话列表:给了作品只看这部作品的,不给就是所有作品的;默认进行中的 */
+  assistantThreads: (q: AssistantThreadListQuery = {}): Promise<AssistantThreadList> =>
+    request("GET", `/api/creator/assistant/threads?${searchOf(q)}`).then((d) => AssistantThreadListSchema.parse(d)),
+  assistantChanges: (q: AssistantChangeListQuery = {}): Promise<AssistantChangeList> =>
+    request("GET", `/api/creator/assistant/changesets?${searchOf(q)}`).then((d) => AssistantChangeListSchema.parse(d)),
+  assistantMemos: (): Promise<{ items: AssistantMemoView[] }> =>
+    request("GET", "/api/creator/assistant/memos").then((d) => z.object({ items: z.array(AssistantMemoViewSchema) }).parse(d)),
+  assistantMemo: (projectId: string): Promise<AssistantMemoView> =>
+    request("GET", `/api/creator/assistant/memos/${encodeURIComponent(projectId)}`).then((d) => AssistantMemoViewSchema.parse(d)),
+  assistantPutMemo: (projectId: string, memo: string): Promise<AssistantMemoView> =>
+    request("PUT", `/api/creator/assistant/memos/${encodeURIComponent(projectId)}`, { memo }).then((d) => AssistantMemoViewSchema.parse(d)),
+  assistantUsage: (q: AssistantUsageQuery = {}): Promise<AssistantUsageView> =>
+    request("GET", `/api/creator/assistant/usage?${searchOf(q)}`).then((d) => AssistantUsageViewSchema.parse(d)),
+  assistantPersonas: (): Promise<AssistantPersonas> =>
+    request("GET", "/api/creator/assistant/personas").then((d) => AssistantPersonasSchema.parse(d)),
+  assistantCreatePersona: (body: AssistantPersonaSave): Promise<AssistantCustomPersona> =>
+    request("POST", "/api/creator/assistant/personas", body).then((d) => AssistantCustomPersonaSchema.parse(d)),
+  assistantUpdatePersona: (id: string, body: AssistantPersonaSave): Promise<AssistantCustomPersona> =>
+    request("PATCH", `/api/creator/assistant/personas/${encodeURIComponent(id)}`, body).then((d) => AssistantCustomPersonaSchema.parse(d)),
+  assistantDeletePersona: (id: string): Promise<{ ok: boolean }> =>
+    request("DELETE", `/api/creator/assistant/personas/${encodeURIComponent(id)}`).then((d) => z.object({ ok: z.boolean() }).parse(d)),
+  /** 试一句:按填的人设生成一句示例汇报(花一点点数) */
+  assistantPreviewPersona: (body: CustomPersonaInput): Promise<AssistantPersonaPreview> =>
+    request("POST", "/api/creator/assistant/personas/preview", body).then((d) => AssistantPersonaPreviewSchema.parse(d)),
   assistantCreateThread: (projectId: string): Promise<AssistantThread> =>
     request("POST", "/api/creator/assistant/threads", { projectId }).then((d) => AssistantThreadSchema.parse(d)),
   assistantThread: (id: string): Promise<AssistantThreadDetail> =>
     request("GET", `/api/creator/assistant/threads/${encodeURIComponent(id)}`).then((d) => AssistantThreadDetailSchema.parse(d)),
-  assistantPatchThread: (id: string, patch: { title?: string; status?: "active" | "archived"; memo?: string }): Promise<AssistantThread> =>
+  assistantPatchThread: (id: string, patch: { title?: string; status?: "active" | "archived" }): Promise<AssistantThread> =>
     request("PATCH", `/api/creator/assistant/threads/${encodeURIComponent(id)}`, patch).then((d) => AssistantThreadSchema.parse(d)),
   /** 发起一轮:text 是这句话;不给 text 表示从上次中断处接着跑 */
   assistantCreateRun: (threadId: string, body: AssistantRunCreate): Promise<AssistantRun> =>

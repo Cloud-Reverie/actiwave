@@ -129,7 +129,7 @@ describe("开关、状态与设置", () => {
     await db.delete(cAssistantControl);
     const s = await api("GET", "creator/assistant/status", creator);
     expect(s.statusCode).toBe(200);
-    expect(AssistantStatusSchema.parse(s.json())).toEqual({ enabled: false, reason: "小秘书还没开放", persona: "lan", mode: "preview" });
+    expect(AssistantStatusSchema.parse(s.json())).toMatchObject({ enabled: false, reason: "小秘书还没开放", persona: { id: "lan", name: "小澜", custom: false }, traits: [], mode: "preview" });
     const r = await api("POST", "creator/assistant/threads", creator, { projectId });
     expect(r.statusCode).toBe(503);
     expect(r.json().message).toBe("小秘书还没开放");
@@ -165,7 +165,7 @@ describe("开关、状态与设置", () => {
   it("偏好:人设与默认模式;认不出的人设 400;普通用户 403", async () => {
     const r = await api("PATCH", "creator/assistant/prefs", creator, { persona: "pai", mode: "direct" });
     expect(r.statusCode, r.body).toBe(200);
-    expect(r.json()).toMatchObject({ persona: "pai", mode: "direct" });
+    expect(r.json()).toMatchObject({ persona: { id: "pai", name: "阿拍" }, mode: "direct" });
     expect((await api("PATCH", "creator/assistant/prefs", creator, { persona: "nobody" })).statusCode).toBe(400);
     expect((await api("GET", "creator/assistant/status", plain)).statusCode).toBe(403);
     await api("PATCH", "creator/assistant/prefs", creator, { persona: "lan", mode: "preview" });
@@ -316,6 +316,28 @@ describe("一轮", () => {
     const stepRun = (await say(await newThread(), "一直读")).json();
     const stepEnd = (await events(stepRun.id)).at(-1) as Extract<AssistantEvent, { type: "end" }>;
     expect(stepEnd.run).toMatchObject({ status: "completed", stopReason: "max_steps", steps: 2 });
+
+    // 创作者自己设的每轮点数上限(小秘书区 · 设置)代替平台的费用软上限,可高可低:调低时扣到自设的点数就停
+    await settings({ turnCostLimitMilli: 1_000_000, maxSteps: 16 });
+    expect((await api("PATCH", "creator/assistant/prefs", creator, { turnLimitMpt: 999 })).statusCode).toBe(400);
+    const own = await api("PATCH", "creator/assistant/prefs", creator, { turnLimitMpt: 1000 });
+    expect(own.statusCode, own.body).toBe(200);
+    expect(own.json().turnLimitMpt).toBe(1000);
+    script = () => ({ toolCalls: [{ name: "work_overview", args: {} }], usage: { input: 50_000, output: 50_000 } });
+    const ownRun = (await say(await newThread(), "一直读")).json();
+    const ownEnd = (await events(ownRun.id)).at(-1) as Extract<AssistantEvent, { type: "end" }>;
+    expect(ownEnd.run).toMatchObject({ status: "completed", stopReason: "cost_limit", steps: 1 });
+    expect(ownEnd.run.chatMpt).toBeGreaterThanOrEqual(1000);
+    // 调高:平台的费用软上限很低,自设 1000 点,第一步之后不按平台的停,走到步数上限
+    await settings({ turnCostLimitMilli: 100, maxSteps: 2 });
+    await api("PATCH", "creator/assistant/prefs", creator, { turnLimitMpt: 1_000_000 });
+    script = () => ({ toolCalls: [{ name: "work_overview", args: {} }], usage: { input: 1000, output: 1000 } });
+    const highEnd = (await events((await say(await newThread(), "一直读")).json().id)).at(-1) as Extract<AssistantEvent, { type: "end" }>;
+    expect(highEnd.run).toMatchObject({ status: "completed", stopReason: "max_steps", steps: 2 });
+    // 去掉自设上限:只按平台的
+    expect((await api("PATCH", "creator/assistant/prefs", creator, { turnLimitMpt: null })).json().turnLimitMpt).toBeNull();
+    await settings({ turnCostLimitMilli: 3000, maxSteps: 2 });
+    script = () => ({ toolCalls: [{ name: "work_overview", args: {} }], usage: { input: 1000, output: 1000 } });
   });
 
   it("模型出错:这一轮失败,错误给到界面,能接着跑", async () => {

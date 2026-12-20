@@ -127,6 +127,7 @@ import {
   viewportCenter,
   type EdgePref,
 } from "./layout-core";
+import { Tabs } from "@/components/tabs";
 
 /**
  * 画布宽度断点(按画布本身量,不按视口:左侧栏展开时画布比视口窄得多)。
@@ -1474,24 +1475,16 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
             <strong>{project?.title ?? "剧情分支"}</strong>
           </div>
         )}
-        <div className="canvas-view-switch" role="group" aria-label="视图">
-          <button
-            type="button"
-            className={view === "outline" ? "active" : ""}
-            aria-pressed={view === "outline"}
-            onClick={() => setViewChoice("outline")}
-          >
-            大纲
-          </button>
-          <button
-            type="button"
-            className={view === "canvas" ? "active" : ""}
-            aria-pressed={view === "canvas"}
-            onClick={() => setViewChoice("canvas")}
-          >
-            画布
-          </button>
-        </div>
+        <Tabs
+          className="canvas-view-switch"
+          label="视图"
+          value={view}
+          onChange={setViewChoice}
+          items={[
+            { value: "outline", label: "大纲" },
+            { value: "canvas", label: "画布" },
+          ]}
+        />
         <div className="canvas-bar-actions">
           <button
             className="graph-btn"

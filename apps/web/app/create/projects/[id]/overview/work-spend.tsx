@@ -9,6 +9,7 @@ import { useCreatorWorkSpend } from "@actiwave/api/react";
 import Link from "next/link";
 import { useState } from "react";
 import { points } from "@/lib/usage-format";
+import { Tabs } from "@/components/tabs";
 
 const RANGES = [
   [7, "7 天"],
@@ -24,13 +25,13 @@ export function WorkSpendPanel({ projectId }: { projectId: string }) {
     <section className="panel panel-pad work-spend">
       <div className="panel-title">
         <h2>本作品的 AI 花费</h2>
-        <span className="ai-seg" role="group" aria-label="时间范围">
-          {RANGES.map(([v, label]) => (
-            <button key={v} type="button" aria-pressed={days === v} onClick={() => setDays(v)}>
-              {label}
-            </button>
-          ))}
-        </span>
+        <Tabs
+          size="sm"
+          label="时间范围"
+          value={String(days)}
+          onChange={(v) => setDays(Number(v))}
+          items={RANGES.map(([v, label]) => ({ value: String(v), label }))}
+        />
       </div>
       {error ? (
         <p className="hint">暂时无法读取花费。</p>

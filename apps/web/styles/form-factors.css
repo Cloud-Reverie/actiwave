@@ -561,27 +561,7 @@
   position: relative;
 }
 .canvas-view-switch {
-  display: flex;
   flex: none;
-  padding: 3px;
-  border-radius: 10px;
-  background: var(--bg-island);
-  border: 1px solid var(--line);
-}
-.canvas-view-switch button {
-  min-height: 32px;
-  padding: 0 14px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--ink-dim);
-  font-size: 13px;
-  cursor: pointer;
-}
-.canvas-view-switch button.active {
-  background: var(--wave);
-  color: var(--bg-abyss);
-  font-weight: 700;
 }
 .graph-outline {
   position: absolute;

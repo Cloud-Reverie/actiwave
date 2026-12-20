@@ -386,6 +386,13 @@
       "when": 1797688744371,
       "tag": "0054_assistant_tables",
       "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "7",
+      "when": 1797738678759,
+      "tag": "0055_assistant_home",
+      "breakpoints": true
     }
   ]
 }

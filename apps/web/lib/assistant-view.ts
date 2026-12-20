@@ -316,14 +316,14 @@ export function mediaResultText(state: AssistantActionState, media: MediaKind, p
 }
 
 export const ACTION_PILL: Record<ActionPhase, { label: string; tone: "info" | "pending" | "applied" | "danger" | "muted" }> = {
-  awaiting: { label: "等你确认", tone: "info" },
+  awaiting: { label: "待确认", tone: "info" },
   expired: { label: "已过期", tone: "muted" },
   declined: { label: "已取消", tone: "muted" },
   running: { label: "翻译中", tone: "pending" },
   done: { label: "已完成", tone: "applied" },
   stopped: { label: "已停止", tone: "muted" },
-  failed: { label: "出错了", tone: "danger" },
-  interrupted: { label: "被打断", tone: "danger" },
+  failed: { label: "出错", tone: "danger" },
+  interrupted: { label: "已中断", tone: "danger" },
 };
 
 // ---------- 创作备忘(ADR-088) ----------
@@ -405,7 +405,7 @@ export function cardStatus(cs: AssistantChangeset, at: (iso: string) => string):
   switch (cs.status) {
     case "pending": {
       const blocked = count(["conflict", "rejected"]);
-      return blocked ? { label: `${blocked} 项冲突`, tone: "danger" } : { label: "待应用", tone: "pending" };
+      return blocked ? { label: `${blocked} 项冲突`, tone: "danger" } : { label: "待确认", tone: "pending" };
     }
     case "applied": {
       const undone = count(["undone", "kept", "missing"]);
@@ -415,7 +415,7 @@ export function cardStatus(cs: AssistantChangeset, at: (iso: string) => string):
     case "undone":
       return { label: "已撤销", tone: "muted" };
     default:
-      return { label: "已放弃", tone: "muted" };
+      return { label: "未应用", tone: "muted" };
   }
 }
 

@@ -1,7 +1,7 @@
 "use client";
 
 /** 「小秘书」后台各页共用的页签:设置、对话记录(审计,ADR-090) */
-import Link from "next/link";
+import { Tabs } from "@/components/tabs";
 
 export type AssistantTab = "settings" | "runs";
 
@@ -14,12 +14,6 @@ export const ASSISTANT_TITLE = "小秘书";
 
 export function AssistantTabs({ active }: { active: AssistantTab }) {
   return (
-    <nav className="usage-tabs" aria-label="小秘书">
-      {TABS.map((t) => (
-        <Link key={t.key} href={t.href} className={t.key === active ? "active" : undefined} aria-current={t.key === active ? "page" : undefined}>
-          {t.label}
-        </Link>
-      ))}
-    </nav>
+    <Tabs className="usage-tabs" variant="line" label="小秘书" value={active} items={TABS.map((t) => ({ value: t.key, label: t.label, href: t.href }))} />
   );
 }

@@ -39,6 +39,7 @@ import { useMemo, useState } from "react";
 import { MODALITY_LABEL, MODALITY_ORDER, SCOPE_LABEL, costLines, formatMoney, ratioText, saleLines, unitLabel } from "../labels";
 import { PriceEditor } from "../price-editor";
 import { discount as discountText, parseDiscount, points, stamp } from "@/lib/usage-format";
+import { Tabs } from "@/components/tabs";
 
 type CostState = { table: PriceTable } | { error: string };
 
@@ -53,16 +54,8 @@ function ScopeChip({ scope }: { scope: AiModelScope }) {
   return <span className={`ai-chip ${scope}`}>{SCOPE_LABEL[scope]}</span>;
 }
 
-function Seg<T extends string>({ value, options, onChange }: { value: T; options: Array<{ value: T; label: string; disabled?: boolean }>; onChange: (v: T) => void }) {
-  return (
-    <div className="ai-seg" role="group">
-      {options.map((o) => (
-        <button key={o.value} type="button" aria-pressed={o.value === value} disabled={o.disabled} onClick={() => onChange(o.value)}>
-          {o.label}
-        </button>
-      ))}
-    </div>
-  );
+function Seg<T extends string>({ value, options, onChange, label }: { value: T; options: Array<{ value: T; label: string; disabled?: boolean }>; onChange: (v: T) => void; label: string }) {
+  return <Tabs className="ai-seg" label={label} value={value} onChange={onChange} items={options} />;
 }
 
 /** 「1.00」这类倍数 → 千分比;空串 → null;写错或超出范围 → NaN */
@@ -354,6 +347,7 @@ function CreateModelSheet({ onClose, taken }: { onClose: () => void; taken: Read
       <div className="ai-field">
         <span className="ai-field-label">开放范围</span>
         <Seg<AiModelScope>
+          label="开放范围"
           value={scope}
           onChange={setScope}
           options={[
@@ -500,6 +494,7 @@ function EditModelSheet({ model, onClose, onCopy }: { model: AiModelInfo | null;
       <div className="ai-field">
         <span className="ai-field-label">开放范围</span>
         <Seg<AiModelScope>
+          label="开放范围"
           value={scope}
           onChange={setScope}
           options={[
@@ -525,6 +520,7 @@ function EditModelSheet({ model, onClose, onCopy }: { model: AiModelInfo | null;
               对照渠道账单
             </button>
             <Seg<AiModelInfo["priceMode"]>
+              label="计价方式"
               value={mode}
               onChange={setMode}
               options={[

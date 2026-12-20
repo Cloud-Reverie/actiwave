@@ -10,6 +10,7 @@ import { useState } from "react";
 import { ChangeLog, useRunner } from "../../plans/shared";
 import { yuan } from "@/lib/usage-format";
 import { Meter, UsagePage } from "../usage-shell";
+import { Tabs } from "@/components/tabs";
 
 const FUSE_LABEL: Record<FuseKind, string> = { manual: "手动发起", assistant: "小秘书发起", inflight: "在途" };
 const HINT: Record<Initiator, string> = {
@@ -77,14 +78,16 @@ function FuseEditor({ data }: { data: FuseState }) {
       <div className="fuse-left">
         <section className="usage-card">
           <h2>运行模式</h2>
-          <span className="ai-seg" role="group" aria-label="运行模式">
-            <button type="button" aria-pressed={mode === "shadow"} onClick={() => setMode("shadow")}>
-              影子模式
-            </button>
-            <button type="button" aria-pressed={mode === "enforce"} onClick={() => setMode("enforce")}>
-              强制模式
-            </button>
-          </span>
+          <Tabs
+            className="ai-seg"
+            label="运行模式"
+            value={mode}
+            onChange={setMode}
+            items={[
+              { value: "shadow", label: "影子模式" },
+              { value: "enforce", label: "强制模式" },
+            ]}
+          />
           <p className="row-sub">影子模式只记录、不拦截，用于试运行；强制模式在达到上限时暂停新的受理，已受理的调用照常完成。点数不足的拦截同样只在强制模式下生效。</p>
         </section>
         <section className="usage-card">

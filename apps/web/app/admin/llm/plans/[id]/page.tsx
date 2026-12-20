@@ -18,6 +18,7 @@ import { SideSheet } from "@/components/side-sheet";
 import { discount, parseDiscount, parsePoints, points, pointsInput, stamp, yuan } from "@/lib/usage-format";
 import { ChangePlanDialog } from "../change-plan";
 import { ChangeLog, fullCostMilli, ReasonField, reasonOk, useRunner } from "../shared";
+import { Tabs } from "@/components/tabs";
 
 type Draft = { name: string; note: string; discount: string; pools: PlanPoolInput[] };
 const draftOf = (p: PlanDetail): Draft => ({
@@ -423,13 +424,7 @@ function PoolSheet({
       </label>
       <div className="ai-field">
         <span className="ai-field-label">周期</span>
-        <span className="ai-seg" role="group" aria-label="周期">
-          {PERIODS.map((p) => (
-            <button key={p} type="button" aria-pressed={period === p} onClick={() => setPeriod(p)}>
-              {PERIOD_LABEL[p]}
-            </button>
-          ))}
-        </span>
+        <Tabs className="ai-seg" label="周期" value={period} onChange={setPeriod} items={PERIODS.map((p) => ({ value: p, label: PERIOD_LABEL[p] }))} />
         <span className="ai-field-hint">每期自 UTC 零点（美东时间晚 7 点）开始；按周自周一开始，按月自 1 日开始。修改后，本期已发放的额度按原周期到期，之后按新周期发放。</span>
       </div>
       <label className="ai-field">

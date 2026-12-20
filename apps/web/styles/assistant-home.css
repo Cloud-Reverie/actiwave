@@ -1,0 +1,1458 @@
+/* 设计稿用的样子:创作端 · 我的小秘书(不进代码库) */
+.ah-page {
+  max-width: 1180px;
+}
+.ah-page .page-heading p {
+  font-size: 13.5px;
+}
+.ah-hero {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 20px 22px;
+  margin-bottom: 18px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: linear-gradient(120deg, var(--wave-wash), var(--bg-island) 55%);
+  box-shadow: var(--shadow-card);
+}
+.ah-hero-main {
+  flex: 1;
+  min-width: 0;
+}
+.ah-hero-name {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.ah-hero-name strong {
+  font-size: 20px;
+}
+.ah-latin {
+  color: var(--ink-faint);
+  font-size: 12px;
+  font-weight: 500;
+}
+.ah-state {
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+}
+.ah-state.ok {
+  color: var(--success);
+  background: var(--success-glint);
+}
+.ah-state.ok::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.ah-tagline {
+  margin: 4px 0 0;
+  color: var(--ink-dim);
+  font-size: 13px;
+}
+.ah-sample {
+  margin: 8px 0 0;
+  color: var(--ink);
+  font-size: 13.5px;
+}
+.ah-stats {
+  display: flex;
+  gap: 0;
+  margin: 0;
+}
+.ah-stats > div {
+  min-width: 112px;
+  padding: 0 18px;
+  border-left: 1px solid var(--line);
+}
+.ah-stats dt {
+  color: var(--ink-faint);
+  font-size: 12px;
+}
+.ah-stats dd {
+  margin: 4px 0 0;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.ah-stats small {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--ink-dim);
+}
+.ah-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 360px;
+  gap: 18px;
+  align-items: start;
+}
+.ah-col {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+.ah-card {
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--bg-island);
+  padding: 16px 18px;
+}
+.ah-card h2 {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin: 0 0 12px;
+  font-size: 15px;
+}
+.ah-sub {
+  color: var(--ink-faint);
+  font-size: 12.5px;
+  font-weight: 400;
+}
+.ah-filter,
+.ah-link {
+  margin-left: auto;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--ink-dim);
+}
+.ah-link {
+  color: var(--wave);
+}
+.ah-work + .ah-work {
+  margin-top: 12px;
+}
+.ah-work-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+  font-size: 13.5px;
+}
+.ah-count {
+  color: var(--ink-faint);
+  font-size: 12px;
+}
+.ah-push {
+  margin-left: auto;
+}
+.ah-cover {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  border-radius: 7px;
+  color: var(--on-wave);
+  font-weight: 700;
+}
+.ah-cover.mystery {
+  background: linear-gradient(135deg, var(--genre-mystery-a), var(--genre-mystery-b));
+}
+.ah-cover.xianxia {
+  background: linear-gradient(135deg, var(--genre-xianxia-a), var(--genre-xianxia-b));
+}
+.ah-cover.family {
+  background: linear-gradient(135deg, var(--genre-family-a), var(--genre-family-b));
+}
+.ah-thread {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 10px 9px 36px;
+  border-radius: 10px;
+}
+.ah-thread:hover {
+  background: var(--wave-wash);
+}
+.ah-thread-text {
+  flex: 1;
+  min-width: 0;
+}
+.ah-thread-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13.5px;
+  font-weight: 500;
+}
+.ah-thread-last {
+  margin-top: 2px;
+  color: var(--ink-dim);
+  font-size: 12.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ah-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--warning);
+}
+.ah-when {
+  flex: none;
+  color: var(--ink-faint);
+  font-size: 12px;
+}
+.ah-more {
+  margin-top: 8px;
+  padding: 0 0 0 36px;
+  border: 0;
+  background: none;
+  color: var(--ink-dim);
+  font-size: 12.5px;
+}
+.ah-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.ah-table th {
+  padding: 0 8px 8px;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink-faint);
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
+}
+.ah-table td {
+  padding: 9px 8px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: middle;
+}
+.ah-table tr:last-child td {
+  border-bottom: 0;
+}
+.ah-nowrap {
+  white-space: nowrap;
+}
+.ah-right {
+  text-align: right;
+}
+.ah-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 6px;
+  font-size: 12px;
+}
+.ah-chip.ok {
+  color: var(--success);
+  background: var(--success-glint);
+}
+.ah-chip.warn {
+  color: var(--warning);
+  background: var(--warning-glint);
+}
+.ah-chip.muted {
+  color: var(--ink-faint);
+  background: var(--bg-deep);
+}
+.ah-left {
+  margin-left: 8px;
+  color: var(--ink-faint);
+  font-size: 12px;
+}
+.ah-memos {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 12px;
+}
+.ah-memo {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg-island-2);
+}
+.ah-memo ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  font-size: 13px;
+  line-height: 1.7;
+}
+.ah-empty {
+  margin: 6px 0 0;
+  color: var(--ink-faint);
+  font-size: 12.5px;
+}
+.ah-personas {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ah-persona {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg-island);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+}
+.ah-persona.on {
+  border-color: var(--wave);
+  background: var(--wave-wash);
+  box-shadow: 0 0 0 1px var(--wave);
+}
+.ah-persona-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.ah-persona-name {
+  font-size: 14px;
+  font-weight: 600;
+}
+.ah-persona-tag {
+  color: var(--ink-dim);
+  font-size: 12.5px;
+}
+.ah-persona-sample {
+  margin-top: 4px;
+  color: var(--ink);
+  font-size: 12.5px;
+}
+.ah-note {
+  margin: 10px 0 0;
+  color: var(--ink-faint);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+.ah-flat {
+  margin-top: 0;
+}
+.ah-field + .ah-field {
+  margin-top: 16px;
+}
+.ah-label {
+  margin-bottom: 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.ah-radio {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  cursor: pointer;
+}
+.ah-radio + .ah-radio {
+  margin-top: 6px;
+}
+.ah-radio.on {
+  border-color: var(--wave);
+  background: var(--wave-wash);
+}
+.ah-radio input {
+  margin: 3px 0 0;
+  padding: 0;
+  accent-color: var(--wave);
+}
+.ah-radio span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ah-radio strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+.ah-radio small {
+  color: var(--ink-dim);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.ah-pool {
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--bg-island-2);
+  border: 1px solid var(--line);
+}
+.ah-pool-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  font-size: 13px;
+}
+.ah-num {
+  font-size: 22px;
+  font-weight: 700;
+}
+.ah-num small {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--ink-dim);
+}
+.ah-meter {
+  height: 6px;
+  margin: 8px 0;
+  border-radius: 3px;
+  background: var(--line);
+  overflow: hidden;
+}
+.ah-meter > span {
+  display: block;
+  height: 100%;
+  background: var(--dream);
+}
+.ah-pool-foot {
+  display: flex;
+  justify-content: space-between;
+  color: var(--ink-faint);
+  font-size: 12px;
+}
+.ah-spend {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  font-size: 13px;
+}
+.ah-spend li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px dashed var(--line);
+}
+.ah-spend li span {
+  flex: 1;
+  color: var(--ink-dim);
+}
+.ah-spend small {
+  width: 44px;
+  color: var(--ink-faint);
+  font-size: 12px;
+  text-align: right;
+}
+.ah-can {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.ah-can li {
+  display: flex;
+  gap: 10px;
+  padding: 6px 0;
+}
+.ah-can b {
+  flex: none;
+  width: 46px;
+  font-weight: 600;
+}
+.ah-can .yes b {
+  color: var(--success);
+}
+.ah-can .ask b {
+  color: var(--warning);
+}
+.ah-can .no b {
+  color: var(--ink-faint);
+}
+.ah-danger {
+  margin-top: 10px;
+  color: var(--danger);
+}
+
+@media (max-width: 1199px) {
+  .ah-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 760px) {
+  .ah-page .page-heading {
+    flex-direction: column;
+    gap: 12px;
+  }
+  .ah-page .page-heading .btn {
+    align-self: stretch;
+  }
+  .ah-hero {
+    flex-wrap: wrap;
+    padding: 16px;
+  }
+  .ah-hero-main {
+    flex: 1 1 calc(100% - 82px);
+  }
+  .ah-stats {
+    flex: 1 1 100%;
+    padding-top: 12px;
+    border-top: 1px solid var(--line);
+  }
+  .ah-stats > div {
+    flex: 1;
+    min-width: 0;
+    padding: 0 10px;
+  }
+  .ah-stats > div:first-child {
+    padding-left: 0;
+    border-left: 0;
+  }
+  .ah-stats dd {
+    font-size: 18px;
+  }
+  .ah-thread {
+    padding-left: 0;
+    flex-wrap: wrap;
+    gap: 4px 10px;
+  }
+  .ah-thread-text {
+    flex: 1 1 100%;
+  }
+  .ah-thread .btn {
+    margin-left: auto;
+  }
+  .ah-more {
+    padding-left: 0;
+  }
+  .ah-table thead {
+    display: none;
+  }
+  .ah-table tr {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 2px 8px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .ah-table td {
+    padding: 0;
+    border: 0;
+  }
+  .ah-table td:nth-child(1),
+  .ah-table td:nth-child(2) {
+    color: var(--ink-faint);
+    font-size: 12px;
+  }
+  .ah-table td:nth-child(2) {
+    text-align: right;
+  }
+  .ah-table td:nth-child(3) {
+    grid-column: 1 / -1;
+  }
+}
+/* ---------- 小秘书区的多页版 ---------- */
+.ah-narrow {
+  max-width: 760px;
+}
+.ah-narrow .ah-card + .ah-card,
+.ah-page > .ah-card + .ah-card {
+  margin-top: 16px;
+}
+.ah-attn {
+  border-color: var(--warning);
+  background: linear-gradient(0deg, var(--bg-island), var(--bg-island)) padding-box;
+  box-shadow: 0 0 0 1px var(--warning-glint);
+}
+.ah-attn .ah-thread {
+  padding-left: 0;
+}
+.ah-card .ah-thread {
+  padding-left: 0;
+}
+.ah-tips {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--ink-dim);
+  font-size: 13px;
+  line-height: 1.9;
+}
+.ah-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.ah-select,
+.ah-search {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--bg-island);
+  color: var(--ink-dim);
+  font-size: 13px;
+}
+.ah-search {
+  min-width: 240px;
+  margin-left: auto;
+  color: var(--ink-faint);
+}
+.ah-flush {
+  padding: 4px 0;
+  overflow-x: auto;
+}
+.ah-rows th:first-child,
+.ah-rows td:first-child {
+  padding-left: 18px;
+}
+.ah-rows th:last-child,
+.ah-rows td:last-child {
+  padding-right: 18px;
+}
+.ah-rows th {
+  padding-top: 12px;
+}
+.ah-rows td {
+  padding-top: 12px;
+  padding-bottom: 12px;
+}
+.ah-num-col {
+  text-align: right !important;
+  font-variant-numeric: tabular-nums;
+}
+.ah-faint {
+  color: var(--ink-faint);
+  font-size: 12.5px;
+}
+.ah-right .btn + .btn {
+  margin-left: 4px;
+}
+.ah-work-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.ah-work-cell > span:last-child {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.ah-memo-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+.ah-memo-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13.5px;
+  line-height: 1.8;
+}
+.ah-editing {
+  border-color: var(--wave);
+  box-shadow: 0 0 0 1px var(--wave);
+}
+.ah-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  font: inherit;
+  font-size: 13.5px;
+  line-height: 1.7;
+  resize: vertical;
+}
+.ah-edit-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.ah-edit-foot .ah-faint {
+  margin-right: auto;
+}
+.ah-persona-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 16px;
+}
+.ah-persona-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.ah-persona-card.on {
+  border-color: var(--wave);
+  box-shadow: 0 0 0 1px var(--wave);
+}
+.ah-persona-top {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.ah-persona-card .ah-persona-name {
+  font-size: 17px;
+}
+.ah-chat {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--bg-island-2);
+  border: 1px solid var(--line);
+}
+.ah-bubble {
+  max-width: 88%;
+  padding: 8px 11px;
+  border-radius: 12px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.ah-bubble.me {
+  align-self: flex-end;
+  background: var(--wave);
+  color: var(--on-wave);
+  border-bottom-right-radius: 4px;
+}
+.ah-bubble.her {
+  align-self: flex-start;
+  background: var(--bg-island);
+  border: 1px solid var(--line);
+  border-bottom-left-radius: 4px;
+}
+.ah-pick {
+  align-self: stretch;
+  justify-content: center;
+}
+.ah-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 22px;
+}
+.ah-kpis h2 {
+  margin-bottom: 6px;
+  font-size: 13px;
+  color: var(--ink-dim);
+  font-weight: 500;
+}
+.ah-kpis .ah-num {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 26px;
+}
+.ah-limit {
+  margin: 4px 0 6px;
+  font-size: 14px;
+}
+.ah-limit strong {
+  font-size: 22px;
+}
+.ah-section-title {
+  margin: 0 auto 0 0;
+  font-size: 15px;
+}
+.ah-danger-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-top: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.ah-danger-row > div {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13px;
+}
+.ah-danger-row small {
+  color: var(--ink-dim);
+  font-size: 12px;
+}
+.ah-danger-row .ah-danger {
+  margin-top: 0;
+}
+@media (max-width: 1199px) {
+  .ah-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 760px) {
+  .ah-search {
+    min-width: 0;
+    width: 100%;
+    flex: 1 1 100%;
+    margin-left: 0;
+  }
+  .ah-kpis {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 10px;
+  }
+  .ah-memo-grid,
+  .ah-persona-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ah-danger-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .ah-rows thead {
+    display: none;
+  }
+  .ah-rows tr {
+    display: block;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--line);
+  }
+  .ah-rows td,
+  .ah-rows td:first-child,
+  .ah-rows td:last-child {
+    display: inline-block;
+    padding: 0 10px 0 0;
+    border: 0;
+  }
+  .ah-rows td:first-child {
+    display: block;
+    margin-bottom: 4px;
+  }
+  .ah-rows td.ah-right {
+    display: block;
+    margin-top: 8px;
+    text-align: left;
+  }
+}
+@media (max-width: 760px) {
+  .ah-thread > .ah-cover {
+    display: none;
+  }
+  .ah-rows td,
+  .ah-rows td:first-child,
+  .ah-rows td:last-child {
+    display: block;
+    padding: 1px 0;
+  }
+  .ah-rows td.ah-num-col {
+    display: none;
+  }
+  .ah-rows td.ah-num-col.ah-keep {
+    display: inline-block;
+    margin-right: 14px;
+    color: var(--ink-dim);
+    font-size: 12px;
+    text-align: left !important;
+  }
+  .ah-rows .ah-work-cell {
+    color: var(--ink-faint);
+    font-size: 12px;
+  }
+  .ah-rows .ah-work-cell .ah-cover {
+    display: none;
+  }
+  .ah-rows td.ah-right {
+    margin-top: 8px;
+  }
+}
+.ah-m {
+  display: none;
+}
+@media (max-width: 760px) {
+  .ah-m {
+    display: inline;
+  }
+}
+@media (max-width: 760px) {
+  .ah-rows td:nth-child(2) {
+    text-align: left;
+  }
+}
+.ah-place-note {
+  margin: 10px 0 0;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.7;
+}
+/* 人设页:预设 + 自定义 + 做事侧重 */
+.ah-pp-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.ah-pp-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--bg-island);
+}
+.ah-pp-card.on {
+  border-color: var(--wave);
+  box-shadow: 0 0 0 1px var(--wave);
+}
+.ah-pp-card .btn {
+  align-self: flex-start;
+  margin-top: auto;
+}
+.ah-pp-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.ah-pp-sample {
+  margin: 0;
+  color: var(--ink-dim);
+  font-size: 12.5px;
+  line-height: 1.65;
+}
+.ah-pp-badge {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 1px 6px;
+  border-radius: var(--r-pill);
+  background: color-mix(in srgb, var(--dream) 14%, transparent);
+  color: var(--dream-deep);
+  font-size: 11px;
+  font-weight: 600;
+  vertical-align: 1px;
+}
+.ah-pp-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 20px;
+}
+.ah-pp-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.ah-pp-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  gap: 14px;
+}
+.ah-pp-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.ah-pp-label {
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+.ah-pp-input {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: 36px;
+  box-sizing: border-box;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--bg-island);
+  color: var(--ink);
+  font-size: 13.5px;
+}
+.ah-pp-input em {
+  margin-left: auto;
+  padding-left: 10px;
+  color: var(--ink-faint);
+  font-size: 12px;
+  font-style: normal;
+  white-space: nowrap;
+}
+.ah-pp-area {
+  display: block;
+  min-height: 72px;
+  padding: 9px 12px 22px;
+  line-height: 1.7;
+}
+.ah-pp-area em {
+  position: absolute;
+  right: 10px;
+  bottom: 4px;
+}
+.ah-pp-avatar-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ah-pp-glyph {
+  width: 44px;
+  justify-content: center;
+  padding: 0;
+  font-size: 16px;
+}
+.ah-pp-swatch {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--shade) 10%, transparent);
+}
+.ah-pp-swatch.on {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+.ah-pp-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.ah-pp-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 11px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  background: var(--bg-island);
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  filter: none;
+  transition: border-color var(--dur-fast) var(--ease-wave), background var(--dur-fast) var(--ease-wave);
+}
+.ah-pp-chip:hover {
+  filter: none;
+  border-color: var(--line-strong);
+}
+.ah-pp-chip.on {
+  border-color: color-mix(in srgb, var(--wave) 55%, transparent);
+  background: color-mix(in srgb, var(--wave) 10%, var(--bg-island));
+  color: var(--wave-bright);
+}
+.ah-pp-chip[aria-disabled] {
+  cursor: not-allowed;
+}
+/* 与 Tabs 相同：中文字形在容器里偏上约 1.5px，按大写字高与基线裁切后居中 */
+.ah-pp-chip-text {
+  text-box: trim-both cap alphabetic;
+}
+.ah-pp-chip-mark {
+  font-size: 11px;
+  font-weight: 700;
+}
+.ah-pp-chip.custom {
+  cursor: default;
+}
+.ah-pp-chip.custom small {
+  color: var(--ink-faint);
+  font-size: 11px;
+  font-weight: 400;
+}
+.ah-pp-chip-x {
+  margin-left: 2px;
+  color: var(--ink-dim);
+}
+.ah-pp-label {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.ah-pp-opt {
+  padding: 0 6px;
+  border-radius: var(--r-pill);
+  background: var(--bg-island-2);
+  color: var(--ink-dim);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 18px;
+}
+.ah-pp-hint {
+  color: var(--ink-faint);
+  font-size: 12px;
+  font-weight: 400;
+}
+.ah-pp-count {
+  margin-left: auto;
+  color: var(--ink-faint);
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 400;
+}
+.ah-pp-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.ah-pp-preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+}
+.ah-pp-her {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+.ah-pp-her .ah-bubble {
+  max-width: 100%;
+}
+.ah-baseline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+  margin: 2px 0 12px;
+  padding: 10px 14px;
+  border-radius: var(--r-md);
+  background: var(--bg-island-2);
+  font-size: 13px;
+}
+.ah-baseline-label {
+  color: var(--ink-dim);
+  font-weight: 600;
+}
+.ah-baseline-item {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  color: var(--ink);
+}
+.ah-baseline-item small {
+  color: var(--ink-dim);
+  font-size: 12.5px;
+}
+.ah-baseline-check {
+  color: var(--success);
+  font-weight: 700;
+}
+.ah-baseline .ah-faint {
+  margin-left: auto;
+  font-size: 12px;
+}
+.ah-trait-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+.ah-trait {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--bg-island);
+  color: var(--ink);
+  text-align: left;
+  font-weight: 400;
+  cursor: pointer;
+  filter: none;
+}
+.ah-trait:hover {
+  filter: none;
+  border-color: var(--line-strong);
+}
+.ah-trait.on {
+  border-color: var(--wave);
+  background: color-mix(in srgb, var(--wave) 5%, var(--bg-island));
+}
+.ah-trait-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  border-radius: 5px;
+  border: 1.5px solid var(--line-strong);
+  color: var(--on-wave);
+  font-size: 12px;
+  font-weight: 700;
+}
+.ah-trait.on .ah-trait-check {
+  font-variant-numeric: tabular-nums;
+  background: var(--wave);
+  border-color: var(--wave);
+}
+.ah-trait strong {
+  display: block;
+  font-size: 13.5px;
+}
+.ah-trait-pair {
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: var(--r-pill);
+  background: var(--bg-island-2);
+  color: var(--ink-dim);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 18px;
+  vertical-align: 1px;
+}
+.ah-trait.blocked {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+.ah-trait.blocked:hover {
+  border-color: var(--line);
+}
+.ah-trait small {
+  display: block;
+  margin-top: 4px;
+  color: var(--ink-dim);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+@media (max-width: 760px) {
+  .ah-pp-grid,
+  .ah-trait-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ah-pp-cols,
+  .ah-pp-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.ah-pp-rowlabel {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 4px 0 8px;
+  color: var(--ink-dim);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.ah-pp-grid + .ah-pp-rowlabel {
+  margin-top: 16px;
+}
+.ah-pp-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: auto;
+}
+.ah-pp-card.editing:not(.on) {
+  border-color: var(--line-strong);
+  border-style: dashed;
+}
+.ah-pp-empty {
+  align-items: center;
+  justify-content: center;
+  min-height: 150px;
+  border: 1.5px dashed var(--line-strong);
+  background: transparent;
+  color: var(--ink-dim);
+  font-weight: 400;
+  cursor: pointer;
+  filter: none;
+}
+.ah-pp-empty:hover {
+  filter: none;
+  border-color: var(--wave);
+  color: var(--wave-bright);
+}
+.ah-pp-empty strong {
+  color: var(--ink);
+  font-size: 13.5px;
+}
+.ah-pp-empty small {
+  font-size: 12px;
+}
+.ah-pp-plus {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--bg-island-2);
+  color: var(--ink-dim);
+  font-size: 20px;
+  line-height: 1;
+}
+.ah-edit-foot .ah-danger {
+  margin: 0 8px 0 0;
+}
+
+/* ---------- 接真实数据后加的 ---------- */
+.ah-cover.history {
+  background: linear-gradient(135deg, var(--genre-history-a), var(--genre-history-b));
+}
+.ah-cover.scifi {
+  background: linear-gradient(135deg, var(--genre-scifi-a), var(--genre-scifi-b));
+}
+.ah-select select,
+.ah-search input {
+  flex: 1;
+  height: 34px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+}
+.ah-select select {
+  cursor: pointer;
+  max-width: 180px;
+}
+.ah-search {
+  flex: 1 1 200px;
+  max-width: 320px;
+}
+.ah-search input {
+  width: 100%;
+}
+.ah-search:focus-within,
+.ah-select:focus-within {
+  border-color: var(--wave);
+}
+
+/* 人设编辑:真实的输入框、色块按钮、自定义性格词 */
+.ah-pp-input:focus-within {
+  border-color: var(--wave);
+}
+.ah-pp-input input,
+.ah-pp-input textarea,
+.ah-pp-chip.custom input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+}
+.ah-pp-input input {
+  height: 34px;
+}
+.ah-pp-area textarea {
+  display: block;
+  width: 100%;
+  resize: vertical;
+  min-height: 48px;
+  line-height: 1.7;
+}
+.ah-pp-glyph input {
+  width: 100%;
+  text-align: center;
+  font-size: 16px;
+}
+.ah-pp-input em.ah-over {
+  color: var(--danger);
+}
+button.ah-pp-swatch {
+  padding: 0;
+  border: 0;
+  cursor: pointer;
+}
+.ah-pp-chip.custom input {
+  width: 7.5em;
+  height: 22px;
+  font-size: 13px;
+}
+.ah-pp-chip.custom input::placeholder {
+  color: var(--ink-faint);
+}
+.ah-pp-chip.custom:not(.on) {
+  border-style: dashed;
+}
+button.ah-pp-chip-x {
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+}
+.ah-pp-chip[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.ah-bubble.her.empty {
+  color: var(--ink-faint);
+}
+.ah-pp-empty[aria-pressed="true"] {
+  border-color: var(--wave);
+}
+/* 表格里放长文字的一列:占满剩下的宽度,长的截成一行省略号,别把右边的列挤出去 */
+.ah-rows td.ah-grow {
+  width: 100%;
+  max-width: 0;
+}
+.ah-rows td.ah-grow .ah-thread-title {
+  min-width: 0;
+}
+.ah-rows td.ah-grow .ah-thread-title > span:first-child,
+.ah-rows td.ah-grow .ah-thread-last {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.ah-rows td.ah-grow .ah-work-cell > span {
+  min-width: 0;
+}
+@media (max-width: 760px) {
+  /* 手机上整张表按块排,长文字按屏宽截断,不撑出卡片 */
+  .ah-rows,
+  .ah-rows tbody {
+    display: block;
+  }
+  .ah-rows td.ah-grow {
+    display: block;
+    width: auto;
+    max-width: 100%;
+  }
+}
+.ah-rows th {
+  white-space: nowrap;
+}
+/* 设置 · 每轮花费上限:自定义点数 */
+.ah-limit-form {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+}
+.ah-limit-form label {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink);
+  font-size: 14px;
+}
+.ah-limit-form input {
+  width: 96px;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--bg-island);
+  color: var(--ink);
+  font: inherit;
+  font-size: 16px;
+}
+.ah-limit-form input:focus {
+  border-color: var(--wave);
+  outline: 0;
+}
+.ah-field-error {
+  color: var(--danger);
+  font-size: 13px;
+}

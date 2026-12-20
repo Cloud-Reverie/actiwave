@@ -12,6 +12,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { SkillAvgCell, SkillPoolsCell } from "./pools";
+import { Tabs } from "@/components/tabs";
 
 type Filter = "all" | SkillCategory;
 
@@ -57,13 +58,12 @@ export default function AdminSkillsPage() {
     <ListShell
       title="技能"
       toolbar={
-        <div className="ai-seg" role="group" aria-label="按类别筛选">
-          {(["all", ...SKILL_CATEGORIES] as const).map((c) => (
-            <button key={c} type="button" aria-pressed={filter === c} onClick={() => setFilter(c)}>
-              {c === "all" ? "全部" : SKILL_CATEGORY_LABEL[c]}
-            </button>
-          ))}
-        </div>
+        <Tabs
+          label="按类别筛选"
+          value={filter}
+          onChange={setFilter}
+          items={(["all", ...SKILL_CATEGORIES] as const).map((c) => ({ value: c, label: c === "all" ? "全部" : SKILL_CATEGORY_LABEL[c] }))}
+        />
       }
       banner={
         <p className="admin-page-hint">

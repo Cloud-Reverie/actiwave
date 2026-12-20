@@ -140,22 +140,22 @@ test("shared collection: real filter, mode/size persistence, independent scroll 
   await expect(page.locator(".content-card")).toHaveCount(1);
   // 不管每页几条都只有一页时不显示分页条(UI 巡检 2026-12)
   await expect(page.locator(".list-pager")).toHaveCount(0);
-  await page.getByRole("button", { name: "列表", exact: true }).click();
+  await page.getByRole("radio", { name: "列表", exact: true }).click();
   await expect(page.locator(".admin-table tbody tr")).toHaveCount(1);
-  await page.getByRole("button", { name: "卡片", exact: true }).click();
+  await page.getByRole("radio", { name: "卡片", exact: true }).click();
   for (const [label, width] of [
     ["大", 360],
     ["中", 300],
     ["小", 240],
   ] as const) {
-    await page.getByRole("button", { name: label, exact: true }).click();
+    await page.getByRole("radio", { name: label, exact: true }).click();
     const box = await page.locator(".content-card").boundingBox();
     expect(box?.width).toBe(width);
     expect(box!.width / box!.height).toBeCloseTo(0.8, 2);
   }
   await goto(page, "/create/assets");
   await expect(
-    page.locator(".card-size-switch button[aria-pressed=true]"),
+    page.locator('.card-size-switch [aria-checked="true"]'),
   ).toContainText("小");
   await expect(page.locator(".content-card")).toHaveCount(20);
   await page.getByRole("button", { name: "下一页", exact: true }).click();
@@ -842,7 +842,7 @@ test("small screens: graph outline, long-press menu and touch node bar", async (
   await expect(page.locator(".project-tabbar")).toBeVisible();
   await expect(page.locator(".asset-dock")).toHaveCount(0);
 
-  await page.getByRole("button", { name: "画布", exact: true }).click();
+  await page.getByRole("radio", { name: "画布", exact: true }).click();
   const pane = page.locator(".react-flow__pane");
   const box = (await pane.boundingBox())!;
   const at = { clientX: box.x + 24, clientY: box.y + box.height - 140 };

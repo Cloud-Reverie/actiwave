@@ -1,10 +1,10 @@
 "use client";
 
 /**
- * 小秘书的浮动图标:从顶栏把入口往下拖就变成浮在页面上的图标,贴在左边或右边,位置记在本机;
+ * 小秘书的浮动图标:从顶栏把入口往下拖就变成浮在页面上的图标,吸附屏幕边缘(贴在左边或右边)或自由摆放(停在松手处),位置记在本机;
  * 点它在旁边展开浮层面板(手机仍是底部抽屉);拖回顶栏就放回去。设置菜单里也能切换,不会拖也能用。
  */
-import type { Persona } from "@actiwave/api";
+import type { PersonaView } from "@actiwave/api";
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { assistantDock, useAssistantDock } from "@/lib/assistant-dock";
@@ -121,7 +121,7 @@ function usePointerDrag(opts: { onMove: (p: { x: number; y: number }) => void; o
 }
 
 /** 拖动中跟着指针的图标,带一句松手会怎样 */
-function DragGhost({ persona, point, hint }: { persona: Persona; point: { x: number; y: number }; hint: string }) {
+function DragGhost({ persona, point, hint }: { persona: PersonaView; point: { x: number; y: number }; hint: string }) {
   return createPortal(
     <div className="asst-drag-ghost" style={{ left: point.x - BUBBLE / 2, top: point.y - BUBBLE / 2 }} aria-hidden>
       <span className="asst-float-face">
@@ -137,24 +137,26 @@ function DragGhost({ persona, point, hint }: { persona: Persona; point: { x: num
  * 顶栏入口的拖动:往下拖出顶栏松手就变成浮动图标,落在松手的那一边;没拖出顶栏松手就当什么都没发生。
  * 返回给入口按钮用的事件处理,和拖动中要画的影子。
  */
-export function useEntryDrag(persona: Persona | undefined) {
+export function useEntryDrag(persona: PersonaView | undefined) {
   const [point, setPoint] = useState<{ x: number; y: number } | null>(null);
   const handlers = usePointerDrag({
     onMove: setPoint,
     onDrop: (p) => {
       setPoint(null);
       const vp = measure();
-      if (belowHeader(p, vp)) assistantDock.place("float", dropPos(p, vp));
+      if (!belowHeader(p, vp)) return;
+      const mode = assistantDock.get().floatMode;
+      assistantDock.place(mode, dropPos(p, vp, mode));
     },
     onCancel: () => setPoint(null),
   });
   const ghost =
-    point && persona ? <DragGhost persona={persona} point={point} hint={belowHeader(point, measure()) ? "松手变成浮动图标" : "往下拖到页面上"} /> : null;
+    point && persona ? <DragGhost persona={persona} point={point} hint={belowHeader(point, measure()) ? "松开后转为浮动图标" : "向下拖到页面中"} /> : null;
   return { handlers, ghost, dragging: point !== null };
 }
 
 /** 浮动图标:点开 / 收起面板,按住拖到别处,拖回顶栏放回去 */
-export function AssistantBubble({ persona, hidden }: { persona: Persona; hidden?: boolean }) {
+export function AssistantBubble({ persona, hidden }: { persona: PersonaView; hidden?: boolean }) {
   const dock = useAssistantDock();
   const vp = useFloatViewport();
   const [mac, setMac] = useState(true);
@@ -166,8 +168,9 @@ export function AssistantBubble({ persona, hidden }: { persona: Persona; hidden?
     onDrop: (p) => {
       setPoint(null);
       const now = measure();
+      const mode = assistantDock.get().floatMode;
       if (inHeader(p, now)) assistantDock.place("header");
-      else assistantDock.place("float", dropPos(p, now));
+      else assistantDock.place(mode, dropPos(p, now, mode));
     },
     onCancel: () => {
       setPoint(null);
@@ -176,7 +179,7 @@ export function AssistantBubble({ persona, hidden }: { persona: Persona; hidden?
   });
   if (!vp) return null;
   const key = mac ? "⌘J" : "Ctrl+J";
-  const rect = bubbleRect(dock.float, vp);
+  const rect = bubbleRect(dock.float, vp, dock.floatMode);
   const backToHeader = point !== null && inHeader(point, vp);
   const style = point ? { left: point.x - BUBBLE / 2, top: point.y - BUBBLE / 2 } : { left: rect.x, top: rect.y };
   return (
@@ -186,8 +189,8 @@ export function AssistantBubble({ persona, hidden }: { persona: Persona; hidden?
       style={{ ...style, ...handlers.style }}
       hidden={hidden}
       aria-pressed={dock.open}
-      aria-label={`小秘书(${key})${dock.busy && !dock.open ? ",正在回答" : ""}${dock.waiting && !dock.open ? ",有新回答" : ""}`}
-      title={`${dock.open ? "收起" : "打开"}小秘书(${key})· 按住可以拖到别处,拖回顶栏就放回去`}
+      aria-label={`小秘书（${key}）${dock.busy && !dock.open ? "，正在回答" : ""}${dock.waiting && !dock.open ? "，有新回答" : ""}`}
+      title={`${dock.open ? "收起" : "打开"}小秘书（${key}）· 按住可拖动，拖回顶栏即恢复`}
       onPointerDown={handlers.onPointerDown}
       onPointerMove={handlers.onPointerMove}
       onPointerUp={handlers.onPointerUp}
@@ -199,7 +202,7 @@ export function AssistantBubble({ persona, hidden }: { persona: Persona; hidden?
         <PersonaAvatar persona={persona} size={40} />
         {dock.waiting && !dock.open && <span className="asst-entry-dot" aria-hidden />}
       </span>
-      {backToHeader && <span className="asst-drag-hint">松手放回顶栏</span>}
+      {backToHeader && <span className="asst-drag-hint">松开后放回顶栏</span>}
     </button>
   );
 }

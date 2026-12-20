@@ -1257,7 +1257,7 @@ export const cPlayDaily = pgTable(
 export type CCloudSaveRow = typeof cCloudSaves.$inferSelect;
 export type CReportRow = typeof cReports.$inferSelect;
 
-// ---------- AI 小秘书(ADR-086):六张表,不改任何现有的表;回退 SQL 只删这六张表和迁移记录 ----------
+// ---------- AI 小秘书(ADR-086):0054 建了七张 c_assistant_* 表;0055 加创作备忘、自定义人设两张表和做事侧重 ----------
 
 export type AssistantRunStatus = (typeof ASSISTANT_RUN_STATUS_VALUES)[number];
 export type AssistantMessageRole = (typeof ASSISTANT_MESSAGE_ROLE_VALUES)[number];
@@ -1270,9 +1270,7 @@ export const cAssistantThreads = pgTable(
     userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
     projectId: uuid("project_id").references(() => cProjects.id, { onDelete: "cascade" }),
     title: text("title").notNull().default(""),
-    /** 创作备忘:长期有效的约定,一行一条(P2 由 memo_save 写入,用户也能在界面上改;新对话带上同一作品最近一个对话的备忘) */
-    memo: text("memo").notNull().default(""),
-    /** 模型最近一次看到的备忘(对话第一句带上、memo_save 写过);和 memo 不同时下一句的状态更新里告诉模型 */
+    /** 这个对话里模型最近一次看到的创作备忘(对话第一句带上、memo_save 写过);和作品的备忘(c_assistant_memos)不同时,下一句的状态更新里告诉模型 */
     memoSeen: text("memo_seen").notNull().default(""),
     status: text("status").$type<(typeof ASSISTANT_THREAD_STATUS_VALUES)[number]>().notNull().default("active"),
     /** 线程开始时放进第一条消息的作品上下文:full 整份剧本文件 / overview 只放概况;tokens 是估算 */
@@ -1332,7 +1330,12 @@ export const cAssistantRuns = pgTable(
     steps: integer("steps").notNull().default(0),
     /** 最近一次模型调用用的模型(c_ai_models.key,不加外键:模型删了记录照留) */
     modelKey: text("model_key"),
+    /** 这一轮用的人设:预置人设的 id,或自定义人设的 id */
     persona: text("persona").notNull(),
+    /** 自定义人设在发起时的内容(之后改了、删了人设,这一轮照旧);预置人设为空。形状见 @actiwave/assistant 的 CustomPersonaSpec */
+    customPersona: jsonb("custom_persona"),
+    /** 发起时选的做事侧重,按优先级排 */
+    traits: text("traits").array().notNull().default(sql`'{}'::text[]`),
     promptVersion: integer("prompt_version").notNull(),
     limits: jsonb("limits").notNull(),
     costMilli: bigint("cost_milli", { mode: "number" }).notNull().default(0),
@@ -1400,16 +1403,60 @@ export const cAssistantControl = pgTable(
   (t) => [check("c_assistant_control_singleton", sql`${t.id} = 'global'`)],
 );
 
-/** 一个用户的偏好:选的人设、默认模式(先预览 preview / 直接应用 direct,P2 起可选) */
+/**
+ * 一个用户的偏好:选的人设(预置人设的 id,或自己的自定义人设的 id;那个人设删了就回到默认)、
+ * 做事侧重(按优先级排,最多 3 项)、默认模式(先预览 preview / 直接应用 direct,P2 起可选)
+ */
 export const cAssistantPrefs = pgTable(
   "c_assistant_prefs",
   {
     userId: uuid("user_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),
     persona: text("persona").notNull().default("lan"),
+    traits: text("traits").array().notNull().default(sql`'{}'::text[]`),
     mode: text("mode").$type<(typeof ASSISTANT_MODE_VALUES)[number]>().notNull().default("preview"),
+    /** 自己设的每轮点数上限(毫点),代替平台的费用软上限;空 = 按平台的(0055 起) */
+    turnLimitMpt: integer("turn_limit_mpt"),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [check("c_assistant_prefs_mode", sql`${t.mode} in ('preview', 'direct')`)],
+);
+
+/**
+ * 创作备忘(小秘书区,0055 起):一位用户在一部作品上一份,一行一条长期有效的约定。
+ * memo_save 和用户在面板、小秘书区改的都是这一份;同一作品的所有对话共用(以前按对话各存一份,0055 迁过来时取每部作品最近的那个对话的)。
+ */
+export const cAssistantMemos = pgTable(
+  "c_assistant_memos",
+  {
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    projectId: uuid("project_id").notNull().references(() => cProjects.id, { onDelete: "cascade" }),
+    memo: text("memo").notNull().default(""),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.projectId] })],
+);
+
+/**
+ * 自定义人设(小秘书区,0055 起):称呼、头像(一个字 + 颜色)、性格(预置的词 + 至多 1 个自己写的词)、人物设定和语言风格。
+ * 只影响措辞;每人能建几个看后台设置(可按套餐覆盖)。sample 是最近一次「试一句」得到的示例,卡片上显示。
+ */
+export const cAssistantPersonas = pgTable(
+  "c_assistant_personas",
+  {
+    id: id(),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    glyph: text("glyph").notNull(),
+    color: text("color").notNull(),
+    tempers: text("tempers").array().notNull().default(sql`'{}'::text[]`),
+    customTemper: text("custom_temper").notNull().default(""),
+    background: text("background").notNull().default(""),
+    style: text("style").notNull().default(""),
+    sample: text("sample").notNull().default(""),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("c_assistant_personas_user").on(t.userId, t.createdAt)],
 );
 
 /**
@@ -1431,3 +1478,4 @@ export type CAssistantThreadRow = typeof cAssistantThreads.$inferSelect;
 export type CAssistantMessageRow = typeof cAssistantMessages.$inferSelect;
 export type CAssistantRunRow = typeof cAssistantRuns.$inferSelect;
 export type CAssistantChangesetRow = typeof cAssistantChangesets.$inferSelect;
+export type CAssistantPersonaRow = typeof cAssistantPersonas.$inferSelect;

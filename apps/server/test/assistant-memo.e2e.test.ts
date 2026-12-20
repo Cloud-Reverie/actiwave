@@ -5,7 +5,7 @@ import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { createDb } from "@actiwave/db/node";
 import { cShots } from "@actiwave/db";
 import type { KernelModel, ScriptedCall, ScriptedReply } from "@actiwave/assistant-kernel";
-import { AssistantEventSchema, AssistantThreadDetailSchema, AssistantThreadSchema, type AssistantEvent } from "@actiwave/api";
+import { AssistantEventSchema, AssistantMemoViewSchema, AssistantThreadDetailSchema, AssistantThreadSchema, type AssistantEvent } from "@actiwave/api";
 import { createTestApp } from "./app";
 import { truncateUsers } from "./helpers";
 import { UsersRepository } from "../src/modules/users/users.repository";
@@ -17,7 +17,7 @@ import { joinPlan, resetControl } from "./credit-fixtures";
 
 /**
  * 小秘书第二期的创作备忘和直接应用(ADR-088):
- * - memo_save 当场改备忘;新对话带上同一作品最近一个对话的备忘,第一句开头带 <memo>;用户在界面上改了备忘,下一句说一次;
+ * - memo_save 当场改备忘;备忘按作品存一份(0055),同一作品的对话共用,第一句开头带 <memo>;备忘改了(界面上改、别的对话里记),下一句说一次;
  * - 偏好选了直接应用:这一轮改到的那一批全是文字修改就在结束时自动应用(可撤销),有结构改动的整批等用户;界面线索里告诉模型。
  */
 const db = createDb(process.env.DATABASE_URL!, 2);
@@ -49,7 +49,7 @@ const register = async (role: "admin" | "creator") => {
   return { headers: { authorization: `Bearer ${r.json().accessToken}` }, id: r.json().user.id as string };
 };
 
-const api = (method: "GET" | "POST" | "PATCH", url: string, headers: Record<string, string>, payload?: Record<string, unknown>) =>
+const api = (method: "GET" | "POST" | "PATCH" | "PUT", url: string, headers: Record<string, string>, payload?: Record<string, unknown>) =>
   app.inject({ method, url: `/api/${url}`, headers, ...(payload ? { payload } : {}) });
 
 async function events(runId: string): Promise<AssistantEvent[]> {
@@ -119,45 +119,65 @@ afterAll(async () => {
 });
 
 describe("创作备忘", () => {
-  it("memo_save 当场生效;新对话带上同一作品最近一个对话的备忘,第一句开头带 <memo>", async () => {
+  const memoOf = async (projectId: string) => {
+    const r = await api("GET", `creator/assistant/memos/${projectId}`, creator);
+    expect(r.statusCode, r.body).toBe(200);
+    return AssistantMemoViewSchema.parse(r.json()).memo;
+  };
+
+  it("memo_save 当场生效;备忘按作品存一份,同一作品的对话共用,第一句开头带 <memo>", async () => {
     const projectId = await importWork();
     const a = await newThread(projectId);
-    expect(a.memo).toBe("");
+    expect(await memoOf(projectId)).toBe("");
     script = calling([{ name: "memo_save", args: { add: ["全篇用第二人称", "老周说话不带语气词"] } }], "记下了。");
     const ev = await turn(a.id, "以后全篇都用第二人称,老周说话别带语气词");
     expect(ev.find((e) => e.type === "tool_end")).toMatchObject({ name: "memo_save", isError: false, summary: "备忘:记下 全篇用第二人称;老周说话不带语气词" });
-    expect((await detail(a.id)).thread.memo).toBe("全篇用第二人称\n老周说话不带语气词");
+    expect(await memoOf(projectId)).toBe("全篇用第二人称\n老周说话不带语气词");
     expect((await detail(a.id)).messages.flatMap((m) => m.tools).find((t) => t.name === "memo_save")?.label).toBe("记进备忘");
 
     script = calling([{ name: "memo_save", args: { remove: [9] } }]);
     await turn(a.id, "去掉第九条");
     expect(JSON.stringify(calls.at(-1)!.messages.at(-1))).toContain("备忘里没有");
 
+    // 新对话不抄备忘,第一句开头带上作品现在的备忘
     const b = await newThread(projectId);
-    expect(b.memo).toBe("全篇用第二人称\n老周说话不带语气词");
     calls.length = 0;
     script = say("好。");
     await turn(b.id, "你好");
     expect(firstUserText(calls[0]!)).toContain("<memo>");
     expect(firstUserText(calls[0]!)).toContain("1. 全篇用第二人称");
-    const other = await newThread(await importWork());
-    expect(other.memo).toBe("");
+
+    // 在 b 里记的新约定,a 的下一句里说一次(a 的模型还没看到这一版)
+    script = calling([{ name: "memo_save", args: { add: ["结局都留白"] } }]);
+    await turn(b.id, "以后结局都留白");
+    calls.length = 0;
+    script = say("好。");
+    await turn(a.id, "继续");
+    expect(lastUserText(calls[0]!)).toContain("3. 结局都留白");
+    await turn(a.id, "再继续");
+    expect(lastUserText(calls.at(-1)!)).not.toContain("创作备忘");
+
+    expect(await memoOf(await importWork())).toBe("");
+    const list = await api("GET", "creator/assistant/memos", creator);
+    expect(list.statusCode).toBe(200);
+    expect(list.json().items[0]).toMatchObject({ project: { id: projectId }, memo: "全篇用第二人称\n老周说话不带语气词\n结局都留白" });
   });
 
-  it("用户在界面上改了备忘,下一句的状态更新里说一次;不合格的备忘拒绝", async () => {
+  it("用户在小秘书区改了备忘,下一句的状态更新里说一次;不合格的备忘拒绝,别人的作品 404", async () => {
     const projectId = await importWork();
     const t = await newThread(projectId);
     script = say("好。");
     await turn(t.id, "你好");
-    const patched = await api("PATCH", `creator/assistant/threads/${t.id}`, creator, { memo: " 结局都留白 \n\n" });
-    expect(patched.statusCode, patched.body).toBe(200);
-    expect(AssistantThreadSchema.parse(patched.json()).memo).toBe("结局都留白");
+    const put = await api("PUT", `creator/assistant/memos/${projectId}`, creator, { memo: " 结局都留白 \n\n" });
+    expect(put.statusCode, put.body).toBe(200);
+    expect(AssistantMemoViewSchema.parse(put.json()).memo).toBe("结局都留白");
     await turn(t.id, "继续");
-    expect(lastUserText(calls.at(-1)!)).toContain("用户改了这部作品的创作备忘,现在是:\\n1. 结局都留白");
+    expect(lastUserText(calls.at(-1)!)).toContain("这部作品的创作备忘改过了,现在是:\\n1. 结局都留白");
     await turn(t.id, "再继续");
     expect(lastUserText(calls.at(-1)!)).not.toContain("创作备忘");
     const tooMany = Array.from({ length: 21 }, (_v, i) => `约定 ${i}`).join("\n");
-    expect((await api("PATCH", `creator/assistant/threads/${t.id}`, creator, { memo: tooMany })).statusCode).toBe(400);
+    expect((await api("PUT", `creator/assistant/memos/${projectId}`, creator, { memo: tooMany })).statusCode).toBe(400);
+    expect((await api("GET", `creator/assistant/memos/${randomUUID()}`, creator)).statusCode).toBe(404);
   });
 });
 

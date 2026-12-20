@@ -13,6 +13,7 @@ import { Select } from "@/components/select";
 import { SideSheet } from "@/components/side-sheet";
 import { discount, parseDiscount, parsePoints, points, stamp, yuan } from "@/lib/usage-format";
 import { PlansPage, ReasonField, reasonOk, useRunner } from "../shared";
+import { Tabs } from "@/components/tabs";
 
 type Row = GiftList["items"][number];
 type Filter = "all" | "gift" | "compensation";
@@ -41,13 +42,16 @@ export default function AdminGiftsPage() {
       }
     >
       <div className="usage-filters">
-        <span className="ai-seg" role="group" aria-label="来源">
-          {(["all", "gift", "compensation"] as const).map((f) => (
-            <button key={f} type="button" aria-pressed={filter === f} onClick={() => setFilter(f)}>
-              {f === "all" ? "全部" : f === "gift" ? "赠送" : "补偿"}
-            </button>
-          ))}
-        </span>
+        <Tabs
+          label="来源"
+          value={filter}
+          onChange={setFilter}
+          items={[
+            { value: "all", label: "全部" },
+            { value: "gift", label: "赠送" },
+            { value: "compensation", label: "补偿" },
+          ]}
+        />
         <span className="row-sub">每行为一次发放</span>
       </div>
       {rows.length ? (
@@ -177,14 +181,16 @@ function GiftSheet({ usernames: initial, onClose }: { usernames: string; onClose
       </div>
       <div className="ai-field">
         <span className="ai-field-label">发放对象</span>
-        <span className="ai-seg" role="group" aria-label="发放对象">
-          <button type="button" aria-pressed={target === "users"} onClick={() => setTarget("users")}>
-            指定用户
-          </button>
-          <button type="button" aria-pressed={target === "plan"} onClick={() => setTarget("plan")}>
-            整个套餐
-          </button>
-        </span>
+        <Tabs
+          className="ai-seg"
+          label="发放对象"
+          value={target}
+          onChange={setTarget}
+          items={[
+            { value: "users", label: "指定用户" },
+            { value: "plan", label: "整个套餐" },
+          ]}
+        />
         {target === "users" ? (
           <textarea value={names} rows={3} placeholder="linxia, zhouyu, …" aria-label="用户名" onChange={(e) => setNames(e.target.value)} />
         ) : (

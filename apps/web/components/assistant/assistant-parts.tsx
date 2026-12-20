@@ -4,13 +4,15 @@
  * 小秘书面板的小部件(ADR-086,设计稿):头像、正文排版、读取进度、人设选择、历史对话;
  * 第二期(ADR-088)加了面板设置(改动怎么写进作品)和创作备忘。
  */
-import { PERSONAS, PERSONA_IDS, type AssistantMode, type AssistantThread, type Persona, type PersonaId } from "@actiwave/api";
+import { type AssistantMode, type AssistantThread, type PersonaView } from "@actiwave/api";
+import { useAssistantPersonas } from "@actiwave/api/react";
+import Link from "next/link";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
-import type { AssistantPlacement } from "@/lib/assistant-dock";
+import { PLACEMENTS, type AssistantPlacement } from "@/lib/assistant-dock";
 import { blocks, MEMO_LINE_MAX, MEMO_MAX_LINES, memoLines, memoProblem, toolsLine, type Inline, type ToolRow } from "@/lib/assistant-view";
 
-/** 占位头像:人设的单字(正式头像第一期起换) */
-export function PersonaAvatar({ persona, size = 28 }: { persona: Persona; size?: number }) {
+/** 头像:人设的单字和底色(预置人设和自定义人设一样) */
+export function PersonaAvatar({ persona, size = 28 }: { persona: Pick<PersonaView, "glyph" | "color">; size?: number }) {
   return (
     <span className="asst-avatar" style={{ width: size, height: size, fontSize: Math.round(size * 0.5), background: persona.color }} aria-hidden>
       {persona.glyph}
@@ -164,32 +166,40 @@ export function useDismiss(open: boolean, close: () => void) {
   return ref;
 }
 
-/** 换人设:同一件事的三种说法 */
-export function PersonaMenu({ current, onPick, busy }: { current: PersonaId; onPick: (id: PersonaId) => void; busy: boolean }) {
+/** 换人设:第一组是预置的三位(同一件事的三种说法),第二组是自己建的;去小秘书区新建、编辑 */
+export function PersonaMenu({ current, onPick, busy }: { current: string; onPick: (id: string) => void; busy: boolean }) {
+  const personas = useAssistantPersonas();
+  const custom = personas.data?.custom.map((c) => c.view) ?? [];
+  const row = (p: PersonaView) => (
+    <button key={p.id} type="button" role="menuitemradio" aria-checked={p.id === current} disabled={busy} className={`asst-persona${p.id === current ? " current" : ""}`} onClick={() => onPick(p.id)}>
+      <PersonaAvatar persona={p} size={44} />
+      <span className="asst-persona-text">
+        <span className="asst-persona-name">
+          {p.name} {p.latin && <span className="asst-latin">{p.latin}</span>}
+        </span>
+        <span className="asst-persona-tag">{p.tagline}</span>
+        {p.sample && <span className="asst-persona-sample">「{p.sample}」</span>}
+      </span>
+      {p.id === current && (
+        <span className="asst-persona-check">
+          <Check />
+        </span>
+      )}
+    </button>
+  );
   return (
-    <div className="asst-pop asst-persona-menu" role="menu" aria-label="换一种说话方式">
-      <p className="asst-pop-head">换一种说话方式。下面是同一件事的三种说法</p>
-      {PERSONA_IDS.map((id) => {
-        const p = PERSONAS[id];
-        return (
-          <button key={id} type="button" role="menuitemradio" aria-checked={id === current} disabled={busy} className={`asst-persona${id === current ? " current" : ""}`} onClick={() => onPick(id)}>
-            <PersonaAvatar persona={p} size={44} />
-            <span className="asst-persona-text">
-              <span className="asst-persona-name">
-                {p.name} <span className="asst-latin">{p.latin}</span>
-              </span>
-              <span className="asst-persona-tag">{p.tagline}</span>
-              <span className="asst-persona-sample">「{p.sample}」</span>
-            </span>
-            {id === current && (
-              <span className="asst-persona-check">
-                <Check />
-              </span>
-            )}
-          </button>
-        );
-      })}
-      <p className="asst-pop-foot">只影响措辞。能力和确认规则完全一样;换了之后从下一轮生效。</p>
+    <div className="asst-pop asst-persona-menu" role="menu" aria-label="更换人设">
+      <p className="asst-pop-head">更换人设。以下为同一内容的三种表述。</p>
+      {(personas.data?.presets ?? []).map(row)}
+      {custom.length > 0 && (
+        <>
+          <p className="asst-pop-head asst-pop-sub">自定义人设</p>
+          {custom.map(row)}
+        </>
+      )}
+      <p className="asst-pop-foot">
+        人设只影响措辞，能力和确认规则完全一致；更换后从下一轮生效。<Link href="/assistant/persona">管理人设</Link>
+      </p>
     </div>
   );
 }
@@ -212,21 +222,17 @@ export function SettingsMenu({
   onMemo: () => void;
   onPlacement: (placement: AssistantPlacement) => void;
 }) {
-  const places: { id: AssistantPlacement; title: string; text: string }[] = [
-    { id: "header", title: "放在顶栏", text: "面板在右侧一列展开。" },
-    { id: "float", title: "浮在页面上", text: "点图标在旁边展开,按住能拖到左边或右边;拖回顶栏就放回去。" },
-  ];
   const options: { id: AssistantMode; title: string; text: string }[] = [
-    { id: "preview", title: "先给我看", text: "改动放在卡片上,你看过点「应用」才写进作品。" },
+    { id: "preview", title: "先预览，确认后应用", text: "改动先在卡片中展示，确认后再写入作品。" },
     {
       id: "direct",
       title: "文字修改直接应用",
-      text: "只改文字的一批,在这一轮说完时自动写进作品,卡片上能撤销。加删分镜、改剧情线、删东西和花点数的事仍然先问你。",
+      text: "仅修改文字的一批在本轮结束时自动写入作品，可在卡片中撤销。增删分镜、修改剧情线、删除内容及消耗点数的操作仍需确认。",
     },
   ];
   return (
     <div className="asst-pop asst-settings-menu" role="menu" aria-label="小秘书设置">
-      <p className="asst-pop-head">改动怎么写进作品</p>
+      <p className="asst-pop-head">改动生效方式</p>
       {options.map((o) => (
         <button
           key={o.id}
@@ -245,8 +251,8 @@ export function SettingsMenu({
         </button>
       ))}
       <div className="asst-pop-sep" />
-      <p className="asst-pop-head">小秘书的图标</p>
-      {places.map((o) => (
+      <p className="asst-pop-head">图标位置</p>
+      {PLACEMENTS.map((o) => (
         <button
           key={o.id}
           type="button"
@@ -265,12 +271,14 @@ export function SettingsMenu({
       <div className="asst-pop-sep" />
       <button type="button" role="menuitem" className="asst-pop-row" onClick={onMemo}>
         <span>创作备忘</span>
-        <span className="asst-dim">{memoCount ? `${memoCount} 条` : "还没有"}</span>
+        <span className="asst-dim">{memoCount ? `${memoCount} 条` : "暂无"}</span>
         <span className="asst-caret" aria-hidden>
           ›
         </span>
       </button>
-      <p className="asst-pop-foot">只对你自己生效,随时可以改回来。</p>
+      <p className="asst-pop-foot">
+        仅对你本人生效，可随时更改。<Link href="/assistant/settings">更多设置</Link>
+      </p>
     </div>
   );
 }
@@ -297,13 +305,13 @@ export function MemoView({ memo, saving, error, onSave, onBack }: { memo: string
       </div>
       <div className="asst-memo-body">
         <p className="asst-memo-intro">
-          小秘书在这部作品里一直遵守的约定,比如「全篇用第二人称」「女主说话不带语气词」。你在对话里说过的长期约定,她也会自己记进来。
+          小秘书在这部作品中始终遵守的约定，例如「全篇用第二人称」「女主说话不带语气词」。你在对话中提出的长期约定，小秘书也会自动记录。
         </p>
         <textarea
           value={text}
           rows={8}
-          aria-label="创作备忘,一行一条"
-          placeholder={"一行一条,比如:\n全篇用第二人称\n女主说话不带语气词"}
+          aria-label="创作备忘，一行一条"
+          placeholder={"一行一条，例如：\n全篇用第二人称\n女主说话不带语气词"}
           onChange={(e) => setText(e.target.value)}
         />
         <p className={`asst-memo-count${problem ? " bad" : ""}`}>
@@ -316,7 +324,7 @@ export function MemoView({ memo, saving, error, onSave, onBack }: { memo: string
         )}
       </div>
       <div className="asst-memo-foot">
-        <p>新对话会带上这部作品最近一段对话的备忘。改了从下一句起生效。</p>
+        <p>备忘对这部作品的所有对话生效，修改后从下一轮起适用。</p>
         <div className="asst-memo-actions">
           <button type="button" className="btn btn-ghost btn-sm" disabled={saving || !changed} onClick={() => setText(memoLines(memo).join("\n"))}>
             还原
@@ -390,10 +398,10 @@ export function HistoryView({
             {group("更早", earlier)}
           </>
         ) : (
-          <p className="row-sub">还没有对话</p>
+          <p className="row-sub">暂无对话</p>
         )}
       </div>
-      <p className="asst-history-foot">对话跟着作品保存,删除作品时一并删除;也可以单独移走某一段。</p>
+      <p className="asst-history-foot">对话随作品保存，删除作品时一并删除；也可单独归档某段对话，归档的对话在「小秘书 · 对话」中查看。</p>
     </div>
   );
 }
@@ -421,7 +429,7 @@ function HistoryItem({ thread, current, onPick, onRemove, now }: { thread: Assis
                 onRemove();
               }}
             >
-              从列表移走
+              归档
             </button>
           </div>
         )}

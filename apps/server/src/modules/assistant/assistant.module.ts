@@ -8,6 +8,8 @@ import { AssistantCoreModule } from "./assistant-core.module";
 import { AssistantExecutor, LocalAssistantExecutor, QueueAssistantExecutor } from "./executor";
 import { CANCEL_CHANNEL, EVENTS_CHANNEL, notify, readEvents, RUNS_CHANNEL } from "./event-log";
 import { AssistantRunner } from "./runner";
+import { AssistantHomeService } from "./home";
+import { AssistantPersonasService } from "./personas";
 
 /**
  * 小秘书的对话接口(ADR-086)。循环在哪里跑看 ASSISTANT_EXECUTION(ADR-090):
@@ -19,6 +21,8 @@ import { AssistantRunner } from "./runner";
   providers: [
     AssistantService,
     AssistantAudit,
+    AssistantHomeService,
+    AssistantPersonasService,
     {
       provide: AssistantExecutor,
       useFactory: (runner: AssistantRunner) =>

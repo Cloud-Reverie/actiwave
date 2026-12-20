@@ -62,11 +62,38 @@ describe("浮层面板的位置", () => {
   });
 });
 
+describe("自由摆放", () => {
+  it("停在松手的地方:水平也按比例记,拖出屏幕的夹回来;放回去图标中心回到松手处", () => {
+    const pos = dropPos({ x: 900, y: 500 }, desk, "free");
+    expect(pos.side).toBe("right");
+    const r = bubbleRect(pos, desk, "free");
+    expect(Math.abs(r.x + BUBBLE / 2 - 900)).toBeLessThanOrEqual(1);
+    expect(Math.abs(r.y + BUBBLE / 2 - 500)).toBeLessThanOrEqual(1);
+    expect(dropPos({ x: -50, y: 5000 }, desk, "free")).toEqual({ side: "left", y: 1, x: 0 });
+    // 吸附边缘不看 x
+    expect(bubbleRect({ side: "right", y: 0, x: 0 }, desk, "edge").x).toBe(1440 - EDGE - BUBBLE);
+    // 自由摆放没记水平位置(从贴边切过来):按贴的那一边放
+    expect(bubbleRect({ side: "left", y: 0 }, desk, "free").x).toBe(EDGE);
+  });
+
+  it("面板往图标所在半屏的另一侧开", () => {
+    const leftHalf = dropPos({ x: 400, y: 300 }, desk, "free");
+    const b = bubbleRect(leftHalf, desk, "free");
+    expect(panelRect(leftHalf, desk, "free").x).toBe(b.x + BUBBLE + GAP);
+    const rightHalf = dropPos({ x: 1000, y: 300 }, desk, "free");
+    const p = panelRect(rightHalf, desk, "free");
+    expect(p.x + p.w + GAP).toBe(bubbleRect(rightHalf, desk, "free").x);
+  });
+});
+
 describe("本机记的形态", () => {
-  it("读得懂的照用,读坏了回到顶栏", () => {
-    expect(readFloatPlacement(JSON.stringify({ placement: "float", side: "left", y: 0.3 }))).toEqual({ placement: "float", pos: { side: "left", y: 0.3 } });
-    expect(readFloatPlacement(JSON.stringify({ placement: "float", side: "left", y: 7 }))).toEqual({ placement: "float", pos: { side: "left", y: 1 } });
-    expect(readFloatPlacement("{坏的")).toEqual({ placement: "header", pos: DEFAULT_FLOAT });
-    expect(readFloatPlacement(null)).toEqual({ placement: "header", pos: DEFAULT_FLOAT });
+  it("读得懂的照用,读坏了回到顶栏;以前的「浮在页面上」按吸附边缘读", () => {
+    expect(readFloatPlacement(JSON.stringify({ placement: "float", side: "left", y: 0.3 }))).toEqual({ placement: "edge", mode: "edge", pos: { side: "left", y: 0.3 } });
+    expect(readFloatPlacement(JSON.stringify({ placement: "edge", side: "left", y: 7 }))).toEqual({ placement: "edge", mode: "edge", pos: { side: "left", y: 1 } });
+    expect(readFloatPlacement(JSON.stringify({ placement: "free", side: "right", y: 0.4, x: 0.6 }))).toEqual({ placement: "free", mode: "free", pos: { side: "right", y: 0.4, x: 0.6 } });
+    // 在顶栏,但记得上次用的是自由摆放(再拖出来时用)
+    expect(readFloatPlacement(JSON.stringify({ placement: "header", mode: "free", side: "right", y: 0.4, x: 0.6 })).mode).toBe("free");
+    expect(readFloatPlacement("{坏的")).toEqual({ placement: "header", mode: "edge", pos: DEFAULT_FLOAT });
+    expect(readFloatPlacement(null)).toEqual({ placement: "header", mode: "edge", pos: DEFAULT_FLOAT });
   });
 });

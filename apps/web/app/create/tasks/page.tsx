@@ -17,6 +17,7 @@ import { points } from "@/lib/usage-format";
 import { TERMS } from "@/lib/terms";
 import { api } from "@actiwave/api/client";
 import { useQueryClient } from "@tanstack/react-query";
+import { Tabs } from "@/components/tabs";
 
 /**
  * 任务队列(统一视图):AI 生成任务(agent)与导出构建任务(builder)一个列表。
@@ -213,26 +214,19 @@ export default function TasksPage() {
         }
         toolbar={
           <>
-            <div className="card-size-switch" role="group" aria-label="任务类型">
-              {(
-                [
-                  ["all", "全部"],
-                  ["asset", "AI 生成"],
-                  ["export", "应用导出"],
-                  ["attention", "需处理"],
-                ] as const
-              ).map(([value, label]) => (
-                <button
-                  key={value}
-                  type="button"
-                  aria-pressed={filter === value}
-                  className={filter === value ? "active" : ""}
-                  onClick={() => setFilter(value)}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+            <Tabs
+              className="card-size-switch"
+              label="任务类型"
+              size="sm"
+              value={filter}
+              onChange={setFilter}
+              items={[
+                { value: "all", label: "全部" },
+                { value: "asset", label: "AI 生成" },
+                { value: "export", label: "应用导出" },
+                { value: "attention", label: "需处理" },
+              ]}
+            />
             <button
               type="button"
               className="btn btn-secondary"

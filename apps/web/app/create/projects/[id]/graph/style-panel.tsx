@@ -55,6 +55,7 @@ import {
   TEXTURE_LABELS,
   TRACK_LABELS,
 } from "@/lib/theme-labels";
+import { Tabs } from "@/components/tabs";
 
 /** edit / player 是长卷（编辑视图、玩家回廊）；screens 是播放器各页（A11） */
 export type PreviewView = "edit" | "player";
@@ -228,42 +229,39 @@ export function StylePanel({
           <section className="style-preview" aria-label="实时预览">
             <header>
               <strong>实时预览 · {draft.name}</strong>
-              <div className="style-segment" role="group" aria-label="预览视图">
-                {(
-                  [
-                    ["edit", "编辑视图"],
-                    ["player", "玩家回廊"],
-                    ["screens", "播放器"],
-                  ] as const
-                ).map(([v, label]) => (
-                  <button key={v} type="button" aria-pressed={view === v} className={view === v ? "active" : ""} onClick={() => setView(v)}>
-                    {label}
-                  </button>
-                ))}
-              </div>
+              <Tabs
+                size="sm"
+                label="预览视图"
+                value={view}
+                onChange={setView}
+                items={[
+                  { value: "edit", label: "编辑视图" },
+                  { value: "player", label: "玩家回廊" },
+                  { value: "screens", label: "播放器" },
+                ]}
+              />
             </header>
             {view === "screens" ? (
               <div className="style-player">
-                <div className="style-segment style-player-screens" role="group" aria-label="播放器页面">
-                  {SCREENS.map(([k, label]) => (
-                    <button key={k} type="button" aria-pressed={screen === k} className={screen === k ? "active" : ""} onClick={() => setScreen(k)}>
-                      {label}
-                    </button>
-                  ))}
-                </div>
+                <Tabs
+                  className="style-player-screens"
+                  size="sm"
+                  label="播放器页面"
+                  value={screen}
+                  onChange={setScreen}
+                  items={SCREENS.map(([k, label]) => ({ value: k, label }))}
+                />
                 {playerPreview?.english ? (
-                  <div className="style-segment" role="group" aria-label="预览语言">
-                    {(
-                      [
-                        ["zh", "中文"],
-                        ["en", "English"],
-                      ] as const
-                    ).map(([l, label]) => (
-                      <button key={l} type="button" aria-pressed={previewLang === l} className={previewLang === l ? "active" : ""} onClick={() => setPreviewLang(l)}>
-                        {label}
-                      </button>
-                    ))}
-                  </div>
+                  <Tabs
+                    size="sm"
+                    label="预览语言"
+                    value={previewLang}
+                    onChange={setPreviewLang}
+                    items={[
+                      { value: "zh", label: "中文" },
+                      { value: "en", label: "English" },
+                    ]}
+                  />
                 ) : null}
                 <PlayerScreenPreview
                   screen={screen}
@@ -294,19 +292,18 @@ export function StylePanel({
                 ✕
               </button>
             </header>
-            <div className="style-tabs" role="tablist">
-              {(
-                [
-                  ["preset", "预设"],
-                  ["ai", "为本作生成"],
-                  ["tune", "微调"],
-                ] as const
-              ).map(([k, label]) => (
-                <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? "active" : ""} onClick={() => setTab(k)}>
-                  {label}
-                </button>
-              ))}
-            </div>
+            <Tabs
+              className="style-tabs"
+              variant="line"
+              label="样式来源"
+              value={tab}
+              onChange={setTab}
+              items={[
+                { value: "preset", label: "预设" },
+                { value: "ai", label: "为本作生成" },
+                { value: "tune", label: "微调" },
+              ]}
+            />
             <div className="style-body">
               {tab === "preset" && (
                 <>

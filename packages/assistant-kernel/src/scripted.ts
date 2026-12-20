@@ -20,6 +20,15 @@ const tokensOf = (text: string) => Math.max(1, Math.ceil([...text].length / 2));
 
 let seq = 0;
 
+/** 请求里的系统提示:Pi 把它放成开头的 system 消息 */
+function systemOf(context: TranscriptContext): string {
+  return (context.messages ?? []).filter((m) => (m.role as string) === 'system').map((m) => {
+    const content = (m as { content?: unknown }).content;
+    return typeof content === 'string' ? content
+      : Array.isArray(content) ? content.map((c: { type?: string; text?: string }) => (c.type === 'text' ? c.text ?? '' : '')).join('') : '';
+  }).join('\n\n');
+}
+
 export function scriptedStream(model: Model<any>, context: TranscriptContext, step: number, tools: string[], script: ScriptedResponder | undefined,
   signal?: AbortSignal) {
   const stream = createAssistantMessageEventStream();
@@ -30,7 +39,7 @@ export function scriptedStream(model: Model<any>, context: TranscriptContext, st
   void (async () => {
     let reply: ScriptedReply;
     try {
-      reply = await (script ?? defaultScript)({ step, messages, tools, ...(signal ? { signal } : {}) });
+      reply = await (script ?? defaultScript)({ step, messages, tools, systemPrompt: systemOf(context), ...(signal ? { signal } : {}) });
     } catch (err) {
       reply = { error: err instanceof Error ? err.message : String(err) };
     }
