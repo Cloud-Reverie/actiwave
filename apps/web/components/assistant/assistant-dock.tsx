@@ -75,6 +75,20 @@ const writeThread = (projectId: string, id: string | null) => {
   }
 };
 
+/** 网址上的 ?assistant=<对话 id>:读一次就去掉(不留在浏览记录里,刷新也不会再跳) */
+function takeLinkedThread(): string | null {
+  try {
+    const url = new URL(window.location.href);
+    const id = url.searchParams.get("assistant");
+    if (!id || !/^[0-9a-f-]{36}$/i.test(id)) return null;
+    url.searchParams.delete("assistant");
+    window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+    return id;
+  } catch {
+    return null;
+  }
+}
+
 const SUGGESTIONS = ["这部作品有几个结局,分别怎么到达?", "帮我看看有没有走不到的分镜", "把主角的台词改得更口语一点", "用三句话概括这部作品"];
 
 const errorText = (err: unknown) => (err instanceof ApiError || err instanceof Error ? err.message : "出错了,请重试");
@@ -87,7 +101,7 @@ export function AssistantHost({ projectId }: { projectId: string }) {
   const status = useAssistantStatus();
   const enabled = !!status.data?.enabled;
   const dock = useAssistantDock();
-  const floating = dock.placement === "float";
+  const floating = dock.placement !== "header";
   const shown = enabled && dock.open && !floating;
   const phone = useIsPhone();
 
@@ -151,7 +165,16 @@ function AssistantPanel({
   const createThread = useAssistantCreateThread();
   const patchThread = useAssistantPatchThread();
 
-  useEffect(() => setThreadIdState(readThread(projectId)), [projectId]);
+  // 从小秘书区「继续对话」「处理」「查看」过来:网址带 ?assistant=<对话>,打开面板切到这段对话,再把参数从网址上去掉
+  useEffect(() => {
+    const linked = takeLinkedThread();
+    if (linked) {
+      writeThread(projectId, linked);
+      setView("chat");
+      assistantDock.setOpen(true);
+    }
+    setThreadIdState(linked ?? readThread(projectId));
+  }, [projectId]);
   const setThreadId = (id: string | null) => {
     setThreadIdState(id);
     writeThread(projectId, id);
@@ -182,7 +205,7 @@ function AssistantPanel({
   const floatVp = useFloatViewport();
   const phone = useIsPhone();
   const dockState = useAssistantDock();
-  const floatRect = floating && floatVp && !phone ? panelRect(dockState.float, floatVp) : null;
+  const floatRect = floating && floatVp && !phone ? panelRect(dockState.float, floatVp, dockState.floatMode) : null;
   const floatStyle = floatRect ? { left: floatRect.x, top: floatRect.y, width: floatRect.w, height: floatRect.h } : undefined;
   const inputRef = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
@@ -263,7 +286,7 @@ function AssistantPanel({
                   mode={mode}
                   busy={patchPrefs.isPending}
                   memoCount={memoLines(memo).length}
-                  placement={floating ? "float" : "header"}
+                  placement={dockState.placement}
                   onPlacement={(place) => {
                     setSettingsOpen(false);
                     assistantDock.place(place);
@@ -470,6 +493,7 @@ function ChatView({
   onThread: () => Promise<string>;
 }) {
   const qc = useQueryClient();
+  const unarchive = useAssistantPatchThread();
   const lastRun = detail?.lastRun ?? null;
   const live = useLiveRun(projectId, threadId, lastRun, panelOpen);
   const run: AssistantRun | null = live?.final ?? lastRun;
@@ -621,7 +645,12 @@ function ChatView({
           </p>
         )}
         {archived ? (
-          <p className="asst-muted asst-pad">这段对话已经移走了,点右上角开个新对话吧。</p>
+          <div className="asst-archived">
+            <p className="asst-muted">该对话已归档。取消归档后可继续对话，也可在右上角新建对话。</p>
+            <button type="button" className="graph-btn" disabled={unarchive.isPending || !threadId} onClick={() => threadId && unarchive.mutate({ id: threadId, patch: { status: "active" } })}>
+              {unarchive.isPending ? "处理中…" : "取消归档"}
+            </button>
+          </div>
         ) : (
           <div className="asst-composer">
             {cue && !cueOff && (

@@ -1670,3 +1670,29 @@
   margin-left: 6px;
   color: var(--action);
 }
+
+/* 头像菜单里的「小秘书」(小秘书区入口):右边带当前人设的头像 */
+.user-dropdown a.dropdown-assistant {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.dropdown-asst-face {
+  margin-left: auto;
+  display: inline-flex;
+}
+.asst-archived {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+}
+.asst-archived .asst-muted {
+  margin: 0;
+  line-height: 1.5;
+}
+.asst-archived .graph-btn {
+  flex: none;
+  white-space: nowrap;
+}

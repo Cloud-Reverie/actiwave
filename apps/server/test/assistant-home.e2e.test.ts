@@ -233,6 +233,7 @@ describe("小秘书区的列表", () => {
     expect(applied.statusCode, applied.body).toBe(200);
     const list = AssistantChangeListSchema.parse((await api("GET", `creator/assistant/changesets?projectId=${projectId}`, creator)).json());
     expect(list.counts).toMatchObject({ pending: 0, applied: 1 });
+    expect(list.undo).toEqual({ days: 30, keep: 50 });
     expect(list.items[0]!.undoUntil).not.toBeNull();
     expect(new Date(list.items[0]!.undoUntil!).getTime() - new Date(list.items[0]!.appliedAt!).getTime()).toBe(30 * 86_400_000);
 
@@ -241,6 +242,11 @@ describe("小秘书区的列表", () => {
     expect(u.totals.chatMpt).toBeGreaterThan(0);
     expect(u.items[0]).toMatchObject({ threadTitle: "把老周那句改短点", status: "completed", steps: 2, project: { title: "灯塔守夜人" } });
     expect(u.limits).toEqual({ maxSteps: 16, turnCostLimitMilli: 3000 });
+    // 撤销之后不再算「已应用」
+    const undone = await api("POST", `creator/assistant/changesets/${row.id}/undo`, creator, {});
+    expect(undone.statusCode, undone.body).toBe(200);
+    const after = AssistantUsageViewSchema.parse((await api("GET", `creator/assistant/usage?projectId=${projectId}`, creator)).json());
+    expect(after.totals).toMatchObject({ appliedChangesets: 0, appliedItems: 0 });
     const lastMonth = AssistantUsageViewSchema.parse((await api("GET", "creator/assistant/usage?month=2020-01", creator)).json());
     expect(lastMonth.totals.runs).toBe(0);
     expect((await api("GET", "creator/assistant/usage?month=2020-13", creator)).statusCode).toBe(400);

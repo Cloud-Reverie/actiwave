@@ -31,7 +31,7 @@ interface PagerProps {
   footer?: ReactNode;
 }
 
-function ListPager({
+export function ListPager({
   total,
   page,
   pageSize,

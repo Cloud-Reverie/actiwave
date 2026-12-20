@@ -19,7 +19,7 @@ export function AssistantEntry() {
   const persona = status.data?.persona;
   const drag = useEntryDrag(persona);
   if (!status.data?.enabled || !persona) return null;
-  if (dock.placement === "float") {
+  if (dock.placement !== "header") {
     return dock.dragging ? (
       <span className="asst-entry asst-entry-slot" aria-hidden>
         放回顶栏

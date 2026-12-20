@@ -136,7 +136,7 @@ export class AssistantHomeService {
         undoUntil: canUndo ? new Date(row.appliedAt!.getTime() + settings.undoRetentionDays * 86_400_000).toISOString() : null,
       };
     });
-    return { items, total, page: query.page, pageSize: query.pageSize, counts };
+    return { items, total, page: query.page, pageSize: query.pageSize, counts, undo: { days: settings.undoRetentionDays, keep: settings.undoKeepPerWork } };
   }
 
   // ---------- 创作备忘 ----------
@@ -189,12 +189,13 @@ export class AssistantHomeService {
       generationRuns: sql<string>`count(*) filter (where ${cAssistantRuns.creationMpt} > 0)`,
     }).from(cAssistantRuns).where(and(...where));
 
-    const appliedWhere: SQL[] = [eq(cAssistantChangesets.userId, user.id), gte(cAssistantChangesets.appliedAt, start), lt(cAssistantChangesets.appliedAt, end)];
+    // 这个月应用、现在仍在作品里的(后来撤销的不算)
+    const appliedWhere: SQL[] = [eq(cAssistantChangesets.userId, user.id), eq(cAssistantChangesets.status, "applied"), gte(cAssistantChangesets.appliedAt, start), lt(cAssistantChangesets.appliedAt, end)];
     if (query.projectId) appliedWhere.push(eq(cAssistantChangesets.projectId, query.projectId));
     const applied = await db.select({ row: cAssistantChangesets }).from(cAssistantChangesets).where(and(...appliedWhere));
     let appliedItems = 0;
     for (const { row } of applied) {
-      appliedItems += this.changesets.view(row, false).items.filter((i) => ["applied", "undone", "kept", "undo_conflict", "missing", "locked"].includes(i.state)).length;
+      appliedItems += this.changesets.view(row, false).items.filter((i) => ["applied", "kept", "undo_conflict", "missing", "locked"].includes(i.state)).length;
     }
 
     const rows = await db.select({ run: cAssistantRuns, threadTitle: cAssistantThreads.title, projectTitle: cProjects.title }).from(cAssistantRuns)

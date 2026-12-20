@@ -8,7 +8,7 @@ import { type AssistantMode, type AssistantThread, type PersonaView } from "@act
 import { useAssistantPersonas } from "@actiwave/api/react";
 import Link from "next/link";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
-import type { AssistantPlacement } from "@/lib/assistant-dock";
+import { PLACEMENTS, type AssistantPlacement } from "@/lib/assistant-dock";
 import { blocks, MEMO_LINE_MAX, MEMO_MAX_LINES, memoLines, memoProblem, toolsLine, type Inline, type ToolRow } from "@/lib/assistant-view";
 
 /** 头像:人设的单字和底色(预置人设和自定义人设一样) */
@@ -222,21 +222,17 @@ export function SettingsMenu({
   onMemo: () => void;
   onPlacement: (placement: AssistantPlacement) => void;
 }) {
-  const places: { id: AssistantPlacement; title: string; text: string }[] = [
-    { id: "header", title: "放在顶栏", text: "面板在右侧一列展开。" },
-    { id: "float", title: "浮在页面上", text: "点图标在旁边展开,按住能拖到左边或右边;拖回顶栏就放回去。" },
-  ];
   const options: { id: AssistantMode; title: string; text: string }[] = [
-    { id: "preview", title: "先给我看", text: "改动放在卡片上,你看过点「应用」才写进作品。" },
+    { id: "preview", title: "先预览，确认后应用", text: "改动先在卡片中展示，确认后再写入作品。" },
     {
       id: "direct",
       title: "文字修改直接应用",
-      text: "只改文字的一批,在这一轮说完时自动写进作品,卡片上能撤销。加删分镜、改剧情线、删东西和花点数的事仍然先问你。",
+      text: "仅修改文字的一批在本轮结束时自动写入作品，可在卡片中撤销。增删分镜、修改剧情线、删除内容及消耗点数的操作仍需确认。",
     },
   ];
   return (
     <div className="asst-pop asst-settings-menu" role="menu" aria-label="小秘书设置">
-      <p className="asst-pop-head">改动怎么写进作品</p>
+      <p className="asst-pop-head">改动生效方式</p>
       {options.map((o) => (
         <button
           key={o.id}
@@ -255,8 +251,8 @@ export function SettingsMenu({
         </button>
       ))}
       <div className="asst-pop-sep" />
-      <p className="asst-pop-head">小秘书的图标</p>
-      {places.map((o) => (
+      <p className="asst-pop-head">图标位置</p>
+      {PLACEMENTS.map((o) => (
         <button
           key={o.id}
           type="button"
@@ -275,12 +271,14 @@ export function SettingsMenu({
       <div className="asst-pop-sep" />
       <button type="button" role="menuitem" className="asst-pop-row" onClick={onMemo}>
         <span>创作备忘</span>
-        <span className="asst-dim">{memoCount ? `${memoCount} 条` : "还没有"}</span>
+        <span className="asst-dim">{memoCount ? `${memoCount} 条` : "暂无"}</span>
         <span className="asst-caret" aria-hidden>
           ›
         </span>
       </button>
-      <p className="asst-pop-foot">只对你自己生效,随时可以改回来。</p>
+      <p className="asst-pop-foot">
+        仅对你本人生效，可随时更改。<Link href="/assistant/settings">更多设置</Link>
+      </p>
     </div>
   );
 }

@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * 小秘书的浮动图标:从顶栏把入口往下拖就变成浮在页面上的图标,贴在左边或右边,位置记在本机;
+ * 小秘书的浮动图标:从顶栏把入口往下拖就变成浮在页面上的图标,吸附屏幕边缘(贴在左边或右边)或自由摆放(停在松手处),位置记在本机;
  * 点它在旁边展开浮层面板(手机仍是底部抽屉);拖回顶栏就放回去。设置菜单里也能切换,不会拖也能用。
  */
 import type { PersonaView } from "@actiwave/api";
@@ -144,7 +144,9 @@ export function useEntryDrag(persona: PersonaView | undefined) {
     onDrop: (p) => {
       setPoint(null);
       const vp = measure();
-      if (belowHeader(p, vp)) assistantDock.place("float", dropPos(p, vp));
+      if (!belowHeader(p, vp)) return;
+      const mode = assistantDock.get().floatMode;
+      assistantDock.place(mode, dropPos(p, vp, mode));
     },
     onCancel: () => setPoint(null),
   });
@@ -166,8 +168,9 @@ export function AssistantBubble({ persona, hidden }: { persona: PersonaView; hid
     onDrop: (p) => {
       setPoint(null);
       const now = measure();
+      const mode = assistantDock.get().floatMode;
       if (inHeader(p, now)) assistantDock.place("header");
-      else assistantDock.place("float", dropPos(p, now));
+      else assistantDock.place(mode, dropPos(p, now, mode));
     },
     onCancel: () => {
       setPoint(null);
@@ -176,7 +179,7 @@ export function AssistantBubble({ persona, hidden }: { persona: PersonaView; hid
   });
   if (!vp) return null;
   const key = mac ? "⌘J" : "Ctrl+J";
-  const rect = bubbleRect(dock.float, vp);
+  const rect = bubbleRect(dock.float, vp, dock.floatMode);
   const backToHeader = point !== null && inHeader(point, vp);
   const style = point ? { left: point.x - BUBBLE / 2, top: point.y - BUBBLE / 2 } : { left: rect.x, top: rect.y };
   return (

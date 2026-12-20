@@ -359,6 +359,8 @@ export const AssistantChangeListSchema = z.object({
   pageSize: z.number().int(),
   /** 同一作品筛选下各状态的批数 */
   counts: z.object({ pending: z.number().int(), applied: z.number().int(), discarded: z.number().int(), undone: z.number().int() }),
+  /** 撤销规则:应用后几天内可撤销、每部作品保留最近几批 */
+  undo: z.object({ days: z.number().int(), keep: z.number().int() }),
 });
 export type AssistantChangeList = z.infer<typeof AssistantChangeListSchema>;
 
@@ -398,7 +400,7 @@ export const AssistantUsageViewSchema = z.object({
     creationMpt: z.number().int(),
     /** 发起了生成的轮数 */
     generationRuns: z.number().int(),
-    /** 这个月应用的改动:批数、处数 */
+    /** 这个月应用、现在仍在作品里的改动(后来撤销的不算):批数、处数 */
     appliedChangesets: z.number().int(),
     appliedItems: z.number().int(),
   }),

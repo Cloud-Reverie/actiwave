@@ -1,21 +1,31 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { DEFAULT_FLOAT, readFloatPlacement, type FloatPos } from "./assistant-float";
+import { DEFAULT_FLOAT, readFloatPlacement, type FloatMode, type FloatPos, type Placement } from "./assistant-float";
 
 /**
  * 小秘书面板的开关(ADR-086,界面见设计稿):顶栏入口、⌘J / Ctrl+J、面板里的收起按钮共用一份状态,记在本机。
  * shown = 面板此刻真的显示着(只在作品里显示);侧边栏据此在窄桌面自动收成图标栏,资产栏据此让位。
  * busy / waiting 给顶栏入口用:收起时她还在干活显示转圈,有结果等你看显示小圆点。
- * placement:图标放在顶栏(面板在右侧一列)还是浮在页面上(点图标在旁边展开浮层面板,不挤开页面);
- * 从顶栏把图标往下拖就变成浮动的,拖回顶栏就放回去,位置记在本机。dragging = 浮动图标正在被拖(顶栏显示放回去的位置)。
+ * placement:图标固定在顶栏(面板在右侧一列)、吸附屏幕边缘或自由摆放(后两种浮在页面上,点图标在旁边展开浮层面板,不挤开页面);
+ * 从顶栏把图标往下拖就变成浮动的(用 floatMode:最近一次选的浮法),拖回顶栏就放回去,位置记在本机。
+ * dragging = 浮动图标正在被拖(顶栏显示放回去的位置)。
  * shown 只在顶栏形态下为真:浮层面板盖在页面上,侧边栏和资产栏不用让位。
  */
-export type AssistantPlacement = "header" | "float";
+export type AssistantPlacement = Placement;
+
+/** 图标位置的三种选择(面板设置菜单和小秘书区设置页共用) */
+export const PLACEMENTS: { id: AssistantPlacement; title: string; text: string }[] = [
+  { id: "header", title: "固定在顶栏", text: "入口位于顶栏「开始创作」左侧，打开后面板停靠在页面右侧。" },
+  { id: "edge", title: "吸附屏幕边缘", text: "浮动图标松手后自动贴靠屏幕左侧或右侧边缘，上下位置保持不变。" },
+  { id: "free", title: "自由摆放", text: "浮动图标停留在松手的位置，可放在页面任意处，不会自动贴边。" },
+];
 export interface AssistantDockState {
   open: boolean;
   shown: boolean;
   busy: boolean;
   waiting: boolean;
   placement: AssistantPlacement;
+  /** 浮起来时用哪种浮法(在顶栏时记着上次的) */
+  floatMode: FloatMode;
   float: FloatPos;
   dragging: boolean;
 }
@@ -24,7 +34,7 @@ const KEY = "actiwave.assistant.open";
 const PLACE_KEY = "actiwave.assistant.placement";
 export const DOCK_EVENT = "actiwave:assistant-dock";
 
-let state: AssistantDockState = { open: false, shown: false, busy: false, waiting: false, placement: "header", float: DEFAULT_FLOAT, dragging: false };
+let state: AssistantDockState = { open: false, shown: false, busy: false, waiting: false, placement: "header", floatMode: "edge", float: DEFAULT_FLOAT, dragging: false };
 let loaded = false;
 const listeners = new Set<() => void>();
 
@@ -33,7 +43,7 @@ function load() {
   loaded = true;
   try {
     const placed = readFloatPlacement(localStorage.getItem(PLACE_KEY));
-    state = { ...state, open: localStorage.getItem(KEY) === "1", placement: placed.placement, float: placed.pos };
+    state = { ...state, open: localStorage.getItem(KEY) === "1", placement: placed.placement, floatMode: placed.mode, float: placed.pos };
   } catch {
     // 无痕模式等读不到本机存储:按收起
   }
@@ -43,9 +53,9 @@ function set(patch: Partial<AssistantDockState>) {
   load();
   const next = { ...state, ...patch };
   if ((Object.keys(next) as Array<keyof AssistantDockState>).every((k) => next[k] === state[k])) return;
-  if (patch.placement !== undefined || patch.float !== undefined) {
+  if (patch.placement !== undefined || patch.float !== undefined || patch.floatMode !== undefined) {
     try {
-      localStorage.setItem(PLACE_KEY, JSON.stringify({ placement: next.placement, ...next.float }));
+      localStorage.setItem(PLACE_KEY, JSON.stringify({ placement: next.placement, mode: next.floatMode, ...next.float }));
     } catch {
       // 记不住也不影响这一次
     }
@@ -72,12 +82,13 @@ export const assistantDock = {
   toggle: () => assistantDock.setOpen(!assistantDock.get().open),
   setShown: (shown: boolean) => set({ shown }),
   setActivity: (activity: { busy?: boolean; waiting?: boolean }) => set(activity),
-  /** 图标放到顶栏,或浮到页面上的某个位置(不给位置就用上次的) */
-  place: (placement: AssistantPlacement, float?: FloatPos) => set({ placement, ...(float ? { float } : {}), dragging: false }),
+  /** 图标放到顶栏,或按某种浮法浮到页面上的某个位置(不给位置就用上次的) */
+  place: (placement: AssistantPlacement, float?: FloatPos) =>
+    set({ placement, ...(placement !== "header" ? { floatMode: placement } : {}), ...(float ? { float } : {}), dragging: false }),
   setDragging: (dragging: boolean) => set({ dragging }),
 };
 
-const SERVER: AssistantDockState = { open: false, shown: false, busy: false, waiting: false, placement: "header", float: DEFAULT_FLOAT, dragging: false };
+const SERVER: AssistantDockState = { open: false, shown: false, busy: false, waiting: false, placement: "header", floatMode: "edge", float: DEFAULT_FLOAT, dragging: false };
 
 export function useAssistantDock(): AssistantDockState {
   return useSyncExternalStore(

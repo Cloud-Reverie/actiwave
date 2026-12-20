@@ -1,6 +1,6 @@
 "use client";
 
-import { useCan, useMe } from "@actiwave/api/react";
+import { useAssistantStatus, useCan, useMe } from "@actiwave/api/react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
@@ -11,6 +11,7 @@ import { tokenStore, useToken } from "@/lib/token";
 import { currentPath, loginHref } from "@/lib/login-redirect";
 import { useLogout } from "@/lib/logout";
 import { AssistantEntry } from "@/components/assistant/assistant-entry";
+import { PersonaAvatar } from "@/components/assistant/assistant-parts";
 
 /** 头像底色:按用户名稳定取色,同一用户恒定(深水剧场色板,ADR-037) */
 const AVATAR_COLORS = [1, 2, 3, 4, 5].map((i) => `var(--avatar-${i})`);
@@ -48,7 +49,7 @@ function Avatar({
 
 /**
  * 全站头部:未登录显示 登录/注册;登录后头像 + hover 下拉
- * (创作端 / 管理端[按策略 /admin 判定,ADR-012] / 账号设置)。
+ * (创作端 / 小秘书[对这个账号开放时] / 管理端[按策略 /admin 判定,ADR-012] / 账号设置)。
  * token 三态:undefined=水合中(占位防闪动) / null=未登录 / string=已登录。
  */
 export function SiteHeader() {
@@ -78,6 +79,8 @@ export function SiteHeader() {
   const token = useToken();
   const me = useMe(typeof token === "string");
   const canAdmin = useCan("/admin", typeof token === "string");
+  // 小秘书区的入口:小秘书对这个账号开放时才显示(总开关、模型、创作者身份)
+  const assistant = useAssistantStatus(typeof token === "string");
   // 在作品页里时,顶栏搜索改搜本作品(人物、场景、分镜)
   const projectId = projectIdFromPath(pathname ?? "");
   const workId = projectId && projectId !== "new" && typeof token === "string" ? projectId : null;
@@ -167,6 +170,14 @@ export function SiteHeader() {
               <Link role="menuitem" href="/create">
                 创作端
               </Link>
+              {assistant.data?.enabled && (
+                <Link role="menuitem" href="/assistant" className="dropdown-assistant">
+                  小秘书
+                  <span className="dropdown-asst-face">
+                    <PersonaAvatar persona={assistant.data.persona} size={20} />
+                  </span>
+                </Link>
+              )}
               {canAdmin.data?.allowed && (
                 <Link role="menuitem" href="/admin">
                   管理端
