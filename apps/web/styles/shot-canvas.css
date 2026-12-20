@@ -613,6 +613,14 @@
 .shc-page .shc-edge.manual .react-flow__edge-path {
   stroke: color-mix(in srgb, var(--shc-interaction) 75%, var(--edge));
 }
+/* 主轴：上一拍接下一拍的顺序线，比入口线实一点，读起来是一条主线 */
+.shc-page .shc-edge.axis {
+  pointer-events: none;
+}
+.shc-page .shc-edge.axis .react-flow__edge-path {
+  stroke: var(--edge);
+  stroke-width: 2;
+}
 .shc-page .shc-edge.readonly .react-flow__edge-path {
   stroke: var(--edge-faint);
 }

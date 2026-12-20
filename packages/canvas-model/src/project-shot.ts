@@ -6,7 +6,8 @@
  * 指定成片(第 2B 期):拍上的 Beat.video 画成接在「指定成片」口上的视频节点(id 由拍 id 推出),排在这一拍的画面带最后;
  * 画布板上的视频节点是还没指定给哪一拍的草稿。
  * 连线不另存,这里从字段推出来;只读的线(入口、引用)标出来,画布上不能改;自动连线(人物参考)是虚线,不存。
- * 入口线画到第一拍的 "entry"、引用线画到节拍的 "mention":这两个只是画线的落点,不是能连线的端口。
+ * 主轴上相邻两拍之间画一条顺序线(上一拍的 "next" → 下一拍的 "prev"),跟着拍的顺序走,不能删也不能连。
+ * 入口线画到第一拍的 "entry"、引用线画到节拍的 "mention":这几个只是画线的落点,不是能连线的端口。
  */
 import {
   displayVar,
@@ -48,9 +49,9 @@ export interface CanvasEdge {
   to: { node: NodeRef; port: string };
   /**
    * manual = 实线(存成字段);readonly = 入口(来自别的分镜);reference = 引用层的虚线;judgment = 剧情分支里的判定线(只在那一层改);
-   * auto = 自动接上的人物参考(虚线标「自动」,不存,可以固定或移除)
+   * auto = 自动接上的人物参考(虚线标「自动」,不存,可以固定或移除);axis = 主轴上一拍接下一拍的顺序线(由拍的顺序推出,拖动节拍调顺序)
    */
-  style: "manual" | "readonly" | "reference" | "judgment" | "auto";
+  style: "manual" | "readonly" | "reference" | "judgment" | "auto" | "axis";
   /** 画面连线的来源(断线、标琥珀色时用) */
   src?: BoardSrc;
 }
@@ -88,8 +89,12 @@ export function shotCanvas(shot: Shot | ShotDoc, ctx: ShotCanvasContext): ShotCa
     edges.push({ ...e, id: `${e.from.node.kind}:${e.from.node.id}/${e.from.port}->${e.to.node.kind}:${e.to.node.id}/${e.to.port}` });
   };
 
-  // 主轴:节拍
-  shot.beats.forEach((b, i) => add({ ref: ref("beat", b.id), band: "axis", order: i, label: `第 ${i + 1} 拍`, readonly: false }));
+  // 主轴:节拍,相邻两拍连一条顺序线
+  shot.beats.forEach((b, i) => {
+    add({ ref: ref("beat", b.id), band: "axis", order: i, label: `第 ${i + 1} 拍`, readonly: false });
+    const prev = shot.beats[i - 1];
+    if (prev) edge({ from: { node: ref("beat", prev.id), port: "next" }, to: { node: ref("beat", b.id), port: "prev" }, style: "axis" });
+  });
 
   // 交互与出口:选择卡接在锚定节拍之后,每个选项连到出口传送门、改的变量
   const exits: string[] = [];

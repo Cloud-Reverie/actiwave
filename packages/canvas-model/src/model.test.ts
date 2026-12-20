@@ -115,6 +115,7 @@ describe("剧本 → 分镜层的节点与连线", () => {
     expect(byBand("entry")).toEqual(["shot:s0"]); // s2 既是出口又是入口(选项跳回来),只画一个传送门
     expect(byBand("reference")).toEqual(["entity:aqing", "entity:inn", "variable:$global.trust", "variable:$global.visited"]);
     const edges = c.edges.map((e) => `${e.style} ${e.from.node.kind}:${e.from.node.id}/${e.from.port} -> ${e.to.node.kind}:${e.to.node.id}/${e.to.port}`);
+    expect(edges.filter((e) => e.startsWith("axis "))).toEqual(["axis beat:b1/next -> beat:b2/prev"]); // 主轴上一拍接下一拍
     expect(edges).toContain("manual beat:b2/trigger -> choice:c1/trigger");
     expect(edges).toContain("manual beat:b2/videoOut -> choice:c1/idle");
     expect(edges).toContain("manual choice:c1/option:o2 -> shot:s2/in");
@@ -129,6 +130,15 @@ describe("剧本 → 分镜层的节点与连线", () => {
     const c = shotCanvas(s0, { shots: [s0, s1, s2], storylines: [line], codex, variables });
     expect(c.nodes.filter((n) => n.band === "exit").map((n) => n.ref.id)).toEqual(["s1"]);
     expect(c.edges.find((e) => e.style === "judgment")).toMatchObject({ from: { node: { kind: "shot", id: "s0" } }, to: { node: { kind: "shot", id: "s1" } } });
+    expect(c.edges.some((e) => e.style === "axis")).toBe(false); // 只有一拍,没有顺序线
+  });
+
+  it("主轴的顺序线跟着拍的顺序走", () => {
+    const { s0, s1, s2, line, variables } = project();
+    const swapped = { ...s1, beats: [...s1.beats].reverse() };
+    const c = shotCanvas(swapped, { shots: [s0, swapped, s2], storylines: [line], codex, variables });
+    const axis = c.edges.filter((e) => e.style === "axis").map((e) => `${e.from.node.id}/${e.from.port} -> ${e.to.node.id}/${e.to.port}`);
+    expect(axis).toEqual(["b2/next -> b1/prev"]);
   });
 });
 
