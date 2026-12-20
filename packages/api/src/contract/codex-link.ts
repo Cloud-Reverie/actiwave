@@ -157,12 +157,23 @@ export const CodexLinkTextPayloadSchema = z.object({
   outputSchema: z.record(z.string(), z.unknown()).nullable(),
 });
 export type CodexLinkTextPayload = z.infer<typeof CodexLinkTextPayloadSchema>;
+/**
+ * 出图任务交给连接器的内容(第三期):提示词、想要的尺寸(Codex 只认比例,按它说),参考图几张。
+ * 参考图凭电脑凭证从 GET /api/codex-link/jobs/:id/refs/:n 取(n 从 0 起),图做好了 POST 到 /api/codex-link/jobs/:id/image。
+ */
+export const CodexLinkImagePayloadSchema = z.object({
+  prompt: z.string(),
+  width: z.number().int().nullable(),
+  height: z.number().int().nullable(),
+  refs: z.number().int().min(0),
+});
+export type CodexLinkImagePayload = z.infer<typeof CodexLinkImagePayloadSchema>;
 export const CodexLinkJobSchema = z.object({
   id: z.string().uuid(),
   kind: z.enum(CODEX_LINK_JOB_KIND),
   model: z.string().nullable(),
   effort: z.string().nullable(),
-  payload: CodexLinkTextPayloadSchema,
+  payload: z.union([CodexLinkTextPayloadSchema, CodexLinkImagePayloadSchema]),
   deadlineAt: z.string(),
 });
 export type CodexLinkJob = z.infer<typeof CodexLinkJobSchema>;

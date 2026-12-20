@@ -11,21 +11,28 @@
  *
  * 权限:只有所在套餐开了「自带模型」(codex.local)的创作者能连;套餐关掉、换到没开的套餐后,连接器下一次来就作废。
  */
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { BadRequestException, ConflictException, ForbiddenException, GoneException, HttpException, Injectable, Logger, NotFoundException, UnauthorizedException, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
 import { and, asc, desc, eq, gt, inArray, isNull, lt, sql } from "drizzle-orm";
-import { cAiChannels, cAiModels, cAiSkillSettings, cCodexLinkDevices, cProjects, cCodexLinkJobs, cCodexLinkPrefs, cCodexLinkTokens, users, type AiChannelOptions, type CAiChannelRow, type CAiModelRow, type CCodexLinkDeviceRow, type CCodexLinkJobRow, type CodexLinkJobKind } from "@actiwave/db";
+import { cAiChannels, cAiModels, cAiSkillSettings, cAssets, cCodexLinkDevices, cGenerationExecutions, cProjects, cCodexLinkJobs, cCodexLinkPrefs, cCodexLinkTokens, users, type AiChannelOptions, type CAiChannelRow, type CAiModelRow, type CCodexLinkDeviceRow, type CCodexLinkJobRow, type CodexLinkJobKind } from "@actiwave/db";
 import type {
-  CodexLinkActivity, CodexLinkConnect, CodexLinkHeartbeatResult, CodexLinkJob, CodexLinkNextInput, CodexLinkPrefs, CodexLinkPrefsPatch, CodexLinkRedeemInput,
+  CodexLinkActivity, CodexLinkConnect, CodexLinkHeartbeatResult, CodexLinkImagePayload, CodexLinkJob, CodexLinkNextInput, CodexLinkPrefs, CodexLinkPrefsPatch, CodexLinkRedeemInput,
   CodexLinkRedeemResult, CodexLinkResultInput, CodexLinkSettings, CodexLinkStatus, CodexLinkTextPayload,
 } from "@actiwave/api";
+import { CODEX_ONLINE_MS, LOCAL_IMAGE_MODEL, codexLinkOptions, enqueueCodexJob, expireCodexJobs } from "@actiwave/db/codex-link";
+import { hydrateAssetFiles } from "@actiwave/db/files";
+import { dispatchGeneration } from "@actiwave/db/jobs";
+import { assetGenerateJob } from "@actiwave/queue";
 import { db, postgresClient } from "../../infra/db/client";
+import { queue } from "../../infra/queue";
+import { storage } from "../../infra/storage";
 import { env } from "../../config";
 import { skillLabel } from "@actiwave/db/skills";
 import { DONE_CHANNEL, JOBS_CHANNEL, hasCodexFeature, revokeDevicesOf } from "./devices";
 import { CREATOR_LOCAL, CodexLocalProvider, LOCAL_TEXT_MODEL, localModelError, platformForced, type LocalJobRunner } from "./local-text";
+import { imageKeyOf, imageProblem, mimeOfKey } from "./local-image";
 
 /** 连接器的版本:读包里的 package.json(安装包按这个版本号打) */
 export const LINK_VERSION: string = (() => {
@@ -40,13 +47,12 @@ export const MIN_LINK_VERSION = "0.1.0";
 
 const TOKEN_TTL_MS = 10 * 60_000;
 /** 最近这么久内有心跳算在线 */
-const ONLINE_MS = 90_000;
+const ONLINE_MS = CODEX_ONLINE_MS;
 /** 跑着的任务的租约:连接器每次心跳续一次,过了还没续算电脑断开 */
 const LEASE_MS = 90_000;
 const HEARTBEAT_SEC = 30;
 const POLL_SEC = 25;
 const SWEEP_MS = 15_000;
-const DEFAULT_OPTIONS: Required<AiChannelOptions> = { textTimeoutSec: 300, imageTimeoutSec: 600, textLanes: 2, imageLanes: 1, offlineWaitSec: 30 };
 /** 推荐值(设置里留空时用;不在这台电脑的模型列表里时连接器用 Codex 自己的默认模型) */
 export const RECOMMENDED = {
   create: { model: "gpt-6.2-sol", effort: "medium" },
@@ -67,7 +73,7 @@ export function versionLess(a: string, b: string): boolean {
 }
 
 /** 走本机的一次调用:哪台电脑、用 Codex 的哪个模型和思考强度(null = Codex 自己的默认),计费用的渠道和模型行 */
-export interface LocalTextRoute {
+export interface LocalRoute {
   device: CCodexLinkDeviceRow;
   channel: CAiChannelRow;
   model: CAiModelRow;
@@ -86,6 +92,8 @@ export function pickModel(device: Pick<CCodexLinkDeviceRow, "models">, model: st
   return { codexModel: wanted?.id ?? null, effort: fallback && fallback.efforts.includes(e) ? e : null };
 }
 
+export type LocalTextRoute = LocalRoute;
+
 export interface EnqueueInput {
   userId: string;
   kind: CodexLinkJobKind;
@@ -95,6 +103,24 @@ export interface EnqueueInput {
   effort?: string | null;
   payload: CodexLinkTextPayload;
 }
+
+/** 出图任务在库里的载荷:交给连接器的那几项,加上参考图是哪张、为哪个资产出的(只在平台这边用) */
+export interface LocalImageJobPayload extends Omit<CodexLinkImagePayload, "refs"> {
+  refs: Array<{ assetId: string; variant?: string }>;
+  assetId: string;
+}
+
+/** 选模型的地方列出的「我的 Codex（本机）」 */
+/** 任务队列里一张「我的 Codex」图的状态 */
+export interface LocalImageTask {
+  state: "queued" | "running" | "done" | "failed";
+  device: string | null;
+  online: boolean;
+  startedAt: string | null;
+  ahead: number;
+}
+
+export interface LocalOption { name: string; device: string | null; online: boolean; problem: string | null; defaultOn: boolean }
 
 @Injectable()
 export class CodexLinkService implements OnModuleInit, OnModuleDestroy {
@@ -151,8 +177,7 @@ export class CodexLinkService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async options(): Promise<Required<AiChannelOptions>> {
-    const [row] = await db.select({ options: cAiChannels.options }).from(cAiChannels).where(eq(cAiChannels.protocol, "creator-local")).limit(1);
-    return { ...DEFAULT_OPTIONS, ...(row?.options ?? {}) };
+    return codexLinkOptions(db);
   }
 
   private async settings(): Promise<CodexLinkSettings> {
@@ -344,8 +369,11 @@ export class CodexLinkService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async claim(device: CCodexLinkDeviceRow, kinds: CodexLinkJobKind[]): Promise<CodexLinkJob | null> {
+    const o = await this.options();
+    // 出图排队时按排队上限算期限,领走时改成从现在起按出图时限算
     const rows = await db.execute<{ id: string }>(sql`
-      update ${cCodexLinkJobs} set status = 'running', device_id = ${device.id}, claimed_at = now(), lease_until = now() + ${`${LEASE_MS} milliseconds`}::interval
+      update ${cCodexLinkJobs} set status = 'running', device_id = ${device.id}, claimed_at = now(), lease_until = now() + ${`${LEASE_MS} milliseconds`}::interval,
+        deadline_at = case when kind = 'image' then now() + ${`${o.imageTimeoutSec} seconds`}::interval else deadline_at end
       where id = (
         select id from ${cCodexLinkJobs}
         where user_id = ${device.userId} and status = 'queued' and deadline_at > now() and kind in ${sql.raw(`(${kinds.map((k) => `'${k}'`).join(", ")})`)}
@@ -358,13 +386,77 @@ export class CodexLinkService implements OnModuleInit, OnModuleDestroy {
   }
 
   private jobView(job: CCodexLinkJobRow): CodexLinkJob {
-    return { id: job.id, kind: job.kind, model: job.model, effort: job.effort, payload: job.payload as CodexLinkTextPayload, deadlineAt: iso(job.deadlineAt) };
+    const payload: CodexLinkJob["payload"] = job.kind === "image"
+      ? (({ prompt, width, height, refs }: LocalImageJobPayload) => ({ prompt, width, height, refs: refs.length }))(job.payload as LocalImageJobPayload)
+      : job.payload as CodexLinkTextPayload;
+    return { id: job.id, kind: job.kind, model: job.model, effort: job.effort, payload, deadlineAt: iso(job.deadlineAt) };
   }
 
-  async submit(device: CCodexLinkDeviceRow, jobId: string, input: CodexLinkResultInput): Promise<{ ok: true }> {
+  /** 连接器在跑的这个任务(属于这台电脑、正在跑);不是的话按情况报错 */
+  private async runningJob(device: CCodexLinkDeviceRow, jobId: string): Promise<CCodexLinkJobRow> {
     const [job] = await db.select().from(cCodexLinkJobs).where(eq(cCodexLinkJobs.id, jobId));
     if (!job || job.userId !== device.userId) throw new NotFoundException("任务不存在");
     if (job.status !== "running" || job.deviceId !== device.id) throw new ConflictException("任务已经结束或交给了别的电脑,结果不再收");
+    return job;
+  }
+
+  /** 出图任务的第 n 张参考图(从 0 起) */
+  async refImage(device: CCodexLinkDeviceRow, jobId: string, n: number): Promise<{ body: Uint8Array; mime: string }> {
+    const job = await this.runningJob(device, jobId);
+    const ref = job.kind === "image" ? (job.payload as LocalImageJobPayload).refs[n] : undefined;
+    if (!ref || !job.projectId) throw new NotFoundException("没有这张参考图");
+    const [row] = await db.select().from(cAssets).where(and(eq(cAssets.id, ref.assetId), eq(cAssets.projectId, job.projectId))).limit(1);
+    const key = row ? imageKeyOf((await hydrateAssetFiles(db, [row]))[0]!, ref.variant) : null;
+    if (!key) throw new NotFoundException("参考图不在了");
+    return { body: await storage.get(key), mime: mimeOfKey(key) };
+  }
+
+  /**
+   * 连接器交回出图结果:认格式、读尺寸,存成文件,任务记完成并附上文件的摘要(agent 据此核对后写进作品);
+   * 不能用的图不存,任务按「没通过检查」失败。都会叫醒 agent 马上接手。
+   */
+  async submitImage(device: CCodexLinkDeviceRow, jobId: string, body: Uint8Array, mime: string | undefined, meta: { model?: string; effort?: string; ms?: number }): Promise<{ ok: true }> {
+    const job = await this.runningJob(device, jobId);
+    if (job.kind !== "image") throw new BadRequestException("这个任务不是出图任务");
+    const checked = imageProblem(body, mime);
+    const now = new Date();
+    let set: Partial<typeof cCodexLinkJobs.$inferInsert>;
+    if ("problem" in checked) {
+      set = { status: "failed", error: `你的 Codex 返回的图片没有通过平台的检查：${checked.problem}`, errorCode: "rejected" };
+    } else {
+      const { info } = checked;
+      const storageKey = `blobs/${randomUUID()}.${info.ext}`;
+      await storage.put(storageKey, body, info.mime);
+      set = { status: "done", error: null, errorCode: null, result: {
+        storageKey, sha256: createHash("sha256").update(body).digest("hex"), size: body.byteLength, ext: info.ext, mime: info.mime,
+        width: info.width, height: info.height, model: meta.model ?? job.model ?? "", effort: meta.effort ?? job.effort, ms: meta.ms ?? now.getTime() - (job.claimedAt ?? now).getTime(),
+      } };
+    }
+    const done = await db.update(cCodexLinkJobs).set({ ...set, finishedAt: now, leaseUntil: null })
+      .where(and(eq(cCodexLinkJobs.id, jobId), eq(cCodexLinkJobs.status, "running"))).returning({ id: cCodexLinkJobs.id });
+    if (!done.length) throw new ConflictException("任务已经结束,结果不再收");
+    await db.execute(sql`select pg_notify(${DONE_CHANNEL}, ${jobId})`);
+    await this.wakeGeneration(jobId);
+    return { ok: true };
+  }
+
+  /** 出图任务结束了:叫醒 agent 接手这次生成(任务 id 就是执行记录的 id);叫不醒也不要紧,agent 自己会定时来看 */
+  private async wakeGeneration(jobId: string): Promise<void> {
+    try {
+      await db.transaction(async (tx) => {
+        const [run] = await tx.select({ assetId: cGenerationExecutions.assetId }).from(cGenerationExecutions).where(eq(cGenerationExecutions.id, jobId));
+        if (!run?.assetId) return;
+        await tx.select({ id: cAssets.id }).from(cAssets).where(eq(cAssets.id, run.assetId)).for("update");
+        await dispatchGeneration(tx, queue, assetGenerateJob, run.assetId);
+      });
+    } catch (err) {
+      this.logger.warn(`叫醒出图任务失败(等 agent 定时查): ${String(err)}`);
+    }
+  }
+
+  async submit(device: CCodexLinkDeviceRow, jobId: string, input: CodexLinkResultInput): Promise<{ ok: true }> {
+    const job = await this.runningJob(device, jobId);
+    if (input.ok && job.kind === "image") throw new BadRequestException("出图的结果要交到 /jobs/:id/image");
     const now = new Date();
     const set = input.ok
       ? { status: "done" as const, result: { text: input.text, model: input.model, effort: input.effort, usage: input.usage, ms: input.ms }, error: null, errorCode: null }
@@ -373,6 +465,7 @@ export class CodexLinkService implements OnModuleInit, OnModuleDestroy {
       .where(and(eq(cCodexLinkJobs.id, jobId), eq(cCodexLinkJobs.status, "running"))).returning({ id: cCodexLinkJobs.id });
     if (!done.length) throw new ConflictException("任务已经结束,结果不再收");
     await db.execute(sql`select pg_notify(${DONE_CHANNEL}, ${jobId})`);
+    if (job.kind === "image") await this.wakeGeneration(jobId);
     return { ok: true };
   }
 
@@ -384,52 +477,79 @@ export class CodexLinkService implements OnModuleInit, OnModuleDestroy {
 
   // ---------- 平台内部:选路、排任务、等结果(文字技能、出图和小秘书用) ----------
 
-  /**
-   * 这次文字调用走不走创作者本机(ADR-092 第二期)。named = 作品里点名了「我的 Codex」:用不了时抛错(不换平台模型)。
-   * 没点名时:套餐开了、渠道开着、技能允许、「创作时默认使用我的 Codex」开着、连着电脑,才走本机;否则返回 null 走平台模型。
-   * 网页「改用平台模型」(x-ai-route: platform)时一律返回 null。小秘书发起的调用第四期再接,这里返回 null。
-   */
-  async textRoute(userId: string | undefined, skill: string, opts: { named?: boolean; origin?: string } = {}): Promise<LocalTextRoute | null> {
-    if (!userId || platformForced() || (opts.origin && opts.origin !== "manual" && opts.origin !== "batch")) return null;
-    const named = opts.named === true;
-    const [allowed, device, prefs, [row], [settings]] = await Promise.all([
-      hasCodexFeature(db, userId), this.activeDevice(userId), this.prefs(userId),
+  /** 本机模型行(文字或图片)和它的渠道,技能允不允许用本机 */
+  private async localModel(modelKey: string, skill: string) {
+    const [[row], [settings]] = await Promise.all([
       db.select({ model: cAiModels, channel: cAiChannels }).from(cAiModels).innerJoin(cAiChannels, eq(cAiChannels.id, cAiModels.channelId))
-        .where(and(eq(cAiModels.key, LOCAL_TEXT_MODEL), eq(cAiChannels.protocol, CREATOR_LOCAL))).limit(1),
+        .where(and(eq(cAiModels.key, modelKey), eq(cAiChannels.protocol, CREATOR_LOCAL))).limit(1),
       db.select({ allow: cAiSkillSettings.allowCreatorLocal }).from(cAiSkillSettings).where(eq(cAiSkillSettings.skill, skill)).limit(1),
     ]);
-    const unusable = (detail: string) => {
-      if (named) throw localModelError("disabled", skill, detail);
-      return null;
-    };
+    // 技能还没有后台设置行时按允许算(开关默认开)
+    return { row, allowed: !settings || settings.allow };
+  }
+
+  /**
+   * 这次调用走不走创作者本机(ADR-092 第二、三期)。named = 作品里点名了「我的 Codex」:用不了时抛错(不换平台模型)。
+   * 没点名时:套餐开了、渠道开着、技能允许、「创作时默认使用我的 Codex」开着、连着电脑(出图还要 ChatGPT 套餐能出图),才走本机;
+   * 否则返回 null 走平台模型。网页「改用平台模型」(x-ai-route: platform)时一律返回 null。
+   * 小秘书发起的调用第四期再接,这里返回 null(点名的「我的 Codex」当作没点名,和「改用平台模型」一样)。
+   */
+  private async route(modelKey: string, userId: string | undefined, skill: string, opts: { named?: boolean; origin?: string }): Promise<LocalRoute | { unusable: string } | null> {
+    const named = opts.named === true;
+    if (!userId || platformForced() || (opts.origin && opts.origin !== "manual" && opts.origin !== "batch")) return null;
+    const [allowed, device, prefs, { row, allowed: skillAllows }] = await Promise.all([
+      hasCodexFeature(db, userId), this.activeDevice(userId), this.prefs(userId), this.localModel(modelKey, skill),
+    ]);
+    const unusable = (detail: string) => (named ? { unusable: detail } : null);
     if (!allowed) return unusable("所在套餐没有开通「自带模型」，请换一个模型");
     if (!row || !row.channel.enabled || row.model.scope === "offline") return unusable("平台暂停了「我的 Codex」，请换一个模型");
-    if (settings && !settings.allow) return unusable(`「${skillLabel(skill)}」不能使用「我的 Codex」，请换一个模型`);
+    if (!skillAllows) return unusable(`「${skillLabel(skill)}」不能使用「我的 Codex」，请换一个模型`);
     if (!device) return unusable("还没有连接电脑，请先在「自带模型」页连接，或者换一个模型");
+    if (modelKey === LOCAL_IMAGE_MODEL && device.planType === "free") return unusable("这台电脑登录的 ChatGPT 套餐不能生成图片，请换一个模型");
     if (!named && !prefs.createOn) return null;
     return { device, channel: row.channel, model: row.model, ...pickModel(device, prefs.createModel, prefs.createEffort, RECOMMENDED.create) };
+  }
+
+  /** 这次文字调用走不走创作者本机(见 route);点名了却用不了时抛 LocalModelError */
+  async textRoute(userId: string | undefined, skill: string, opts: { named?: boolean; origin?: string } = {}): Promise<LocalRoute | null> {
+    const r = await this.route(LOCAL_TEXT_MODEL, userId, skill, opts);
+    if (r && "unusable" in r) throw localModelError("disabled", skill, r.unusable);
+    return r;
+  }
+
+  /** 这次出图走不走创作者本机(第三期,见 route);点名了却用不了时返回原因,由调用方拦下 */
+  imageRoute(userId: string | undefined, skill: string, opts: { named?: boolean; origin?: string } = {}): Promise<LocalRoute | { unusable: string } | null> {
+    return this.route(LOCAL_IMAGE_MODEL, userId, skill, opts);
   }
 
   /**
    * 选模型的地方列出的「我的 Codex（本机）」:套餐开了、平台没暂停、技能允许、连着电脑才能选;
    * 用不了时给原因(选择器只在作品还选着它时显示,标「（已停用）」)。渠道不在(迁移前)、套餐没有这项功能且从没连过电脑时返回 null。
+   * defaultOn:「创作时默认使用我的 Codex」开着并且能用(没选模型的地方走本机)。
    */
-  async textOption(userId: string, skill: string): Promise<{ name: string; device: string | null; online: boolean; problem: string | null } | null> {
-    const [allowed, device, [row], [settings]] = await Promise.all([
-      hasCodexFeature(db, userId), this.activeDevice(userId),
-      db.select({ model: cAiModels, channel: cAiChannels }).from(cAiModels).innerJoin(cAiChannels, eq(cAiChannels.id, cAiModels.channelId))
-        .where(and(eq(cAiModels.key, LOCAL_TEXT_MODEL), eq(cAiChannels.protocol, CREATOR_LOCAL))).limit(1),
-      db.select({ allow: cAiSkillSettings.allowCreatorLocal }).from(cAiSkillSettings).where(eq(cAiSkillSettings.skill, skill)).limit(1),
+  private async option(modelKey: string, userId: string, skill: string, purpose: string): Promise<LocalOption | null> {
+    const [allowed, device, prefs, { row, allowed: skillAllows }] = await Promise.all([
+      hasCodexFeature(db, userId), this.activeDevice(userId), this.prefs(userId), this.localModel(modelKey, skill),
     ]);
     if (!row) return null;
     // 套餐没有这项功能、也从没连过电脑的创作者:选项里不出现(连过的保留,作品还选着它时显示原因)
     if (!allowed && !(await db.select({ id: cCodexLinkDevices.id }).from(cCodexLinkDevices).where(eq(cCodexLinkDevices.userId, userId)).limit(1)).length) return null;
     const problem = !allowed ? "你的套餐已不包含「自带模型」，请换一个模型"
       : !row.channel.enabled || row.model.scope === "offline" ? "平台暂停了「我的 Codex」，请换一个模型"
-      : settings && !settings.allow ? "写提示词现在不能使用「我的 Codex」，请换一个模型"
+      : !skillAllows ? `${purpose}现在不能使用「我的 Codex」，请换一个模型`
       : !device ? "还没有连接电脑，请先在「自带模型」页连接"
+      : modelKey === LOCAL_IMAGE_MODEL && device.planType === "free" ? "这台电脑登录的 ChatGPT 套餐不能生成图片"
       : null;
-    return { name: row.model.name, device: device?.name ?? null, online: !!device && Date.now() - device.lastSeenAt.getTime() < ONLINE_MS, problem };
+    return { name: row.model.name, device: device?.name ?? null, online: !!device && Date.now() - device.lastSeenAt.getTime() < ONLINE_MS, problem,
+      defaultOn: !problem && prefs.createOn };
+  }
+
+  textOption(userId: string, skill: string): Promise<LocalOption | null> {
+    return this.option(LOCAL_TEXT_MODEL, userId, skill, "写提示词");
+  }
+
+  imageOption(userId: string, skill: string): Promise<LocalOption | null> {
+    return this.option(LOCAL_IMAGE_MODEL, userId, skill, "出图");
   }
 
   /** 交给本机写文字的模型适配器 */
@@ -446,24 +566,47 @@ export class CodexLinkService implements OnModuleInit, OnModuleDestroy {
     return new CodexLocalProvider(runner, { ...job, model: route.codexModel, effort: route.effort });
   }
 
+  /** 这位用户现在连着的电脑(在线不在线都算) */
+  device(userId: string): Promise<CCodexLinkDeviceRow | null> {
+    return this.activeDevice(userId);
+  }
+
+  /**
+   * 任务队列里「我的 Codex」出图的状态(ADR-092 第三期);任务 id = 生成执行记录的 id。
+   * 排队中的算出前面还有几张(同一位用户、更早排的、还没结束的出图任务)
+   */
+  async imageTasks(userId: string, ids: string[]): Promise<Map<string, LocalImageTask>> {
+    const out = new Map<string, LocalImageTask>();
+    if (ids.length === 0) return out;
+    const [device, rows] = await Promise.all([
+      this.activeDevice(userId),
+      db.select({ id: cCodexLinkJobs.id, status: cCodexLinkJobs.status, createdAt: cCodexLinkJobs.createdAt, claimedAt: cCodexLinkJobs.claimedAt })
+        .from(cCodexLinkJobs).where(and(eq(cCodexLinkJobs.userId, userId), inArray(cCodexLinkJobs.id, ids))),
+    ]);
+    const online = !!device && Date.now() - device.lastSeenAt.getTime() < ONLINE_MS;
+    const open = rows.some((r) => r.status === "queued")
+      ? await db.select({ id: cCodexLinkJobs.id, createdAt: cCodexLinkJobs.createdAt }).from(cCodexLinkJobs)
+        .where(and(eq(cCodexLinkJobs.userId, userId), eq(cCodexLinkJobs.kind, "image"), inArray(cCodexLinkJobs.status, ["queued", "running"])))
+      : [];
+    for (const r of rows) {
+      const state = r.status === "queued" || r.status === "running" || r.status === "done" ? r.status : "failed";
+      out.set(r.id, {
+        state, device: device?.name ?? null, online, startedAt: r.claimedAt?.toISOString() ?? null,
+        ahead: state === "queued" ? open.filter((o) => o.id !== r.id && o.createdAt <= r.createdAt).length : 0,
+      });
+    }
+    return out;
+  }
+
   /** 这位用户现在有没有在线的电脑 */
   async online(userId: string): Promise<CCodexLinkDeviceRow | null> {
     const device = await this.activeDevice(userId);
     return device && Date.now() - device.lastSeenAt.getTime() < ONLINE_MS ? device : null;
   }
 
+  /** 排一个任务(电脑不在线时只在队列里等一小会儿,连接器可能正在重连,过了就算失败) */
   async enqueue(input: EnqueueInput): Promise<string> {
-    const o = await this.options();
-    const online = await this.online(input.userId);
-    const timeoutSec = input.kind === "image" ? o.imageTimeoutSec : o.textTimeoutSec;
-    // 电脑不在线:只在队列里等一小会儿(连接器可能正在重连),过了就算失败
-    const deadlineAt = new Date(Date.now() + (online ? timeoutSec : Math.min(timeoutSec, o.offlineWaitSec)) * 1000);
-    const [job] = await db.insert(cCodexLinkJobs).values({
-      userId: input.userId, kind: input.kind, skill: input.skill, projectId: input.projectId ?? null,
-      model: input.model ?? null, effort: input.effort ?? null, payload: input.payload, deadlineAt,
-    }).returning({ id: cCodexLinkJobs.id });
-    await db.execute(sql`select pg_notify(${JOBS_CHANNEL}, ${input.userId})`);
-    return job!.id;
+    return enqueueCodexJob(db, input);
   }
 
   /** 等任务结束(完成、失败、取消、过期);signal 取消时把任务也取消 */
@@ -487,27 +630,45 @@ export class CodexLinkService implements OnModuleInit, OnModuleDestroy {
   async cancel(jobId: string, message: string): Promise<void> {
     const rows = await db.update(cCodexLinkJobs).set({ status: "cancelled", error: message, errorCode: "cancelled", finishedAt: new Date(), leaseUntil: null })
       .where(and(eq(cCodexLinkJobs.id, jobId), inArray(cCodexLinkJobs.status, ["queued", "running"]))).returning({ id: cCodexLinkJobs.id });
-    if (rows.length) await db.execute(sql`select pg_notify(${DONE_CHANNEL}, ${jobId})`);
+    if (!rows.length) return;
+    await db.execute(sql`select pg_notify(${DONE_CHANNEL}, ${jobId})`);
+    await this.wakeImage(jobId);
   }
 
   private async expire(ids: string[]): Promise<void> {
-    if (!ids.length) return;
-    const rows = await db.update(cCodexLinkJobs).set({ status: "expired", errorCode: "timeout", finishedAt: new Date(), leaseUntil: null,
-      error: sql`case when ${cCodexLinkJobs.status} = 'queued' then '电脑没有连上,任务没有送出去' else 'Codex 没有在规定时间内完成' end` })
-      .where(and(inArray(cCodexLinkJobs.id, ids), inArray(cCodexLinkJobs.status, ["queued", "running"]))).returning({ id: cCodexLinkJobs.id });
-    for (const r of rows) await db.execute(sql`select pg_notify(${DONE_CHANNEL}, ${r.id})`);
+    for (const id of await expireCodexJobs(db, ids)) await this.wakeImage(id);
   }
 
-  /** 定时清理:过了期限的任务算过期;租约过了还没续的(连接器断了)算失败 */
+  /** 结束的是出图任务时叫醒 agent */
+  private async wakeImage(jobId: string): Promise<void> {
+    const [job] = await db.select({ kind: cCodexLinkJobs.kind }).from(cCodexLinkJobs).where(eq(cCodexLinkJobs.id, jobId));
+    if (job?.kind === "image") await this.wakeGeneration(jobId);
+  }
+
+  /**
+   * 定时清理:过了期限的任务算过期;租约过了还没续的(连接器断了)算失败;
+   * 排着队的出图任务,电脑掉线超过离线等待时间的,按电脑没连上结束(出图排队上限很长,不能一直挂着)。
+   */
   async sweep(): Promise<void> {
     const now = new Date();
     const late = await db.select({ id: cCodexLinkJobs.id }).from(cCodexLinkJobs)
       .where(and(inArray(cCodexLinkJobs.status, ["queued", "running"]), lt(cCodexLinkJobs.deadlineAt, now))).orderBy(asc(cCodexLinkJobs.createdAt)).limit(500);
     await this.expire(late.map((r) => r.id));
+    const { offlineWaitSec } = await this.options();
+    const stranded = await db.execute<{ id: string }>(sql`
+      select j.id from ${cCodexLinkJobs} j
+      where j.status = 'queued' and j.created_at < now() - ${`${offlineWaitSec} seconds`}::interval
+        and not exists (select 1 from ${cCodexLinkDevices} d where d.user_id = j.user_id and d.revoked_at is null
+          and d.last_seen_at > now() - ${`${ONLINE_MS + offlineWaitSec * 1000} milliseconds`}::interval)
+      order by j.created_at limit 500`);
+    await this.expire([...stranded].map((r) => r.id));
     const lost = await db.update(cCodexLinkJobs).set({ status: "failed", errorCode: "offline", error: "电脑在任务进行中断开了", finishedAt: now, leaseUntil: null })
       .where(and(eq(cCodexLinkJobs.status, "running"), lt(cCodexLinkJobs.leaseUntil, now), gt(cCodexLinkJobs.deadlineAt, now)))
-      .returning({ id: cCodexLinkJobs.id });
-    for (const r of lost) await db.execute(sql`select pg_notify(${DONE_CHANNEL}, ${r.id})`);
+      .returning({ id: cCodexLinkJobs.id, kind: cCodexLinkJobs.kind });
+    for (const r of lost) {
+      await db.execute(sql`select pg_notify(${DONE_CHANNEL}, ${r.id})`);
+      if (r.kind === "image") await this.wakeGeneration(r.id);
+    }
   }
 
   /** 安装包文件(npm pack 的结果,镜像构建时放进 CODEX_LINK_PKG_DIR) */

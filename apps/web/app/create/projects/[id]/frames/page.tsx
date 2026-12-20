@@ -10,8 +10,8 @@ import { use, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@actiwave/api/client";
-import { creatorProjectsQueryRoot, useCreatorBoardBatch, useCreatorFrameWall } from "@actiwave/api/react";
-import type { BoardBatchAnswers, BoardBatchResult, BoardBatchSummaryItem, FrameWallAsset, FrameWallItem } from "@actiwave/api";
+import { creatorProjectsQueryRoot, useCreatorBoardBatch, useCreatorFrameWall, useCreatorImageModels } from "@actiwave/api/react";
+import type { BoardBatchAnswers, BoardBatchResult, BoardBatchSummaryItem, FrameWallAsset, FrameWallItem, ImageModelOption } from "@actiwave/api";
 import { Select } from "@/components/select";
 import { points } from "@/lib/usage-format";
 import { Loading } from "@/components/loading";
@@ -102,7 +102,8 @@ export default function FrameWallPage({ params }: { params: Promise<{ id: string
   });
   const [filter, setFilter] = useState<Filter>("all");
   const [picked, setPicked] = useState<Set<string>>(new Set());
-  const [summary, setSummary] = useState<{ kind: BatchKind; targets: FrameWallItem[]; key: string; poolTypeId?: string; result: BatchPreview } | null>(null);
+  const [summary, setSummary] = useState<{ kind: BatchKind; targets: FrameWallItem[]; key: string; poolTypeId?: string; frameModel?: string; result: BatchPreview } | null>(null);
+  const imageModels = useCreatorImageModels().data?.items;
   const [notice, setNotice] = useState<string | null>(null);
 
   const items = wall.data?.items ?? [];
@@ -144,8 +145,10 @@ export default function FrameWallPage({ params }: { params: Promise<{ id: string
       return n;
     });
 
-  /** 先要汇总:同一个 idempotencyKey 用到受理,重复点「开始」只受理一次;换扣费额度池时用同一个 key 重新汇总 */
-  const openSummary = async (kind: BatchKind, targets: FrameWallItem[], poolTypeId?: string, key = crypto.randomUUID()) => {
+  /**
+   * 先要汇总:同一个 idempotencyKey 用到受理,重复点「开始」只受理一次;换扣费额度池或这一批的出图模型时用同一个 key 重新汇总
+   */
+  const openSummary = async (kind: BatchKind, targets: FrameWallItem[], poolTypeId?: string, key = crypto.randomUUID(), frameModel?: string) => {
     setNotice(null);
     pick.reset();
     try {
@@ -155,8 +158,9 @@ export default function FrameWallPage({ params }: { params: Promise<{ id: string
         preview: true,
         items: targets.map((t) => ({ shotId: t.shotId, beatId: t.beatId })),
         ...(poolTypeId ? { poolTypeId } : {}),
+        ...(frameModel ? { frameModel } : {}),
       });
-      if (res.status === "summary") setSummary({ kind, targets, key, ...(poolTypeId ? { poolTypeId } : {}), result: res });
+      if (res.status === "summary") setSummary({ kind, targets, key, ...(poolTypeId ? { poolTypeId } : {}), ...(frameModel ? { frameModel } : {}), result: res });
     } catch {
       /* 错误信息由 batch.error 显示 */
     }
@@ -164,7 +168,7 @@ export default function FrameWallPage({ params }: { params: Promise<{ id: string
 
   const start = async (answers: BoardBatchAnswers) => {
     if (!summary) return;
-    const { kind, targets, key, poolTypeId } = summary;
+    const { kind, targets, key, poolTypeId, frameModel } = summary;
     try {
       const res = await batch.mutateAsync({
         idempotencyKey: key,
@@ -172,6 +176,7 @@ export default function FrameWallPage({ params }: { params: Promise<{ id: string
         answers,
         items: targets.map((t) => ({ shotId: t.shotId, beatId: t.beatId })),
         ...(poolTypeId ? { poolTypeId } : {}),
+        ...(frameModel ? { frameModel } : {}),
       });
       if (res.status === "summary") {
         // 内容刚变过,多出了要选的一类:按新的汇总再确认一次
@@ -310,7 +315,10 @@ export default function FrameWallPage({ params }: { params: Promise<{ id: string
           kind={summary.kind}
           result={summary.result}
           poolTypeId={summary.poolTypeId}
-          onPool={(poolTypeId) => void openSummary(summary.kind, summary.targets, poolTypeId, summary.key)}
+          onPool={(poolTypeId) => void openSummary(summary.kind, summary.targets, poolTypeId, summary.key, summary.frameModel)}
+          frameModel={summary.frameModel}
+          imageModels={imageModels}
+          onFrameModel={(frameModel) => void openSummary(summary.kind, summary.targets, summary.poolTypeId, summary.key, frameModel)}
           busy={batch.isPending}
           error={batch.error?.message ?? null}
           onCancel={() => {
@@ -472,6 +480,9 @@ function BatchSummary({
   result,
   poolTypeId,
   onPool,
+  frameModel,
+  imageModels,
+  onFrameModel,
   busy: submitting,
   error,
   onCancel,
@@ -481,6 +492,10 @@ function BatchSummary({
   result: BatchPreview;
   poolTypeId: string | undefined;
   onPool: (poolTypeId: string | undefined) => void;
+  /** 出首帧时这一批统一用的出图模型;undefined = 按各拍的设置 */
+  frameModel: string | undefined;
+  imageModels: readonly ImageModelOption[] | undefined;
+  onFrameModel: (modelKey: string | undefined) => void;
   busy: boolean;
   error: string | null;
   onCancel: () => void;
@@ -507,7 +522,7 @@ function BatchSummary({
   // 要生成的拍按预计扣点的额度池分组(服务端逐拍挑好的);没有额度池够的拍单独一组
   const byPool = new Map<string, { id: string | null; name: string; beats: number; amount: number; mpt: number; listMpt: number }>();
   for (const x of going) {
-    if (x.estimateMpt === null) continue;
+    if (x.estimateMpt === null || x.local) continue;
     const id = x.pool?.id ?? null;
     const g = byPool.get(id ?? "") ?? { id, name: x.pool?.name ?? "余额不足", beats: 0, amount: 0, mpt: 0, listMpt: 0 };
     g.beats += 1;
@@ -517,7 +532,13 @@ function BatchSummary({
     byPool.set(id ?? "", g);
   }
   const balanceOf = (id: string | null) => result.options.find((o) => o.id === id)?.balanceMpt ?? result.pools.find((p) => p.id === id)?.balanceMpt ?? 0;
-  const short = going.some((x) => x.estimateMpt !== null && !x.pool);
+  const short = going.some((x) => x.estimateMpt !== null && !x.pool && !x.local);
+  // 在创作者自己电脑上出的那一组(我的 Codex,ADR-092):不扣点数,不占额度池
+  const localGoing = going.filter((x) => x.local);
+  const localAmount = localGoing.reduce((s, x) => s + x.amount, 0);
+  const device = result.local?.device ?? "你的电脑";
+  const usableModels = (imageModels ?? []).filter((m) => !m.offline);
+  const modelLabel = (m: ImageModelOption) => `${m.label} · ${m.local ? "0 点" : `每张 ${points(m.perImageMpt)}`}`;
   const needPrefer = groups.prefer.length > 0 && !prefer;
   const creates = going.filter((x) => x.creates).length;
   const title = kind === "frame" ? "出首帧" : "生成视频";
@@ -531,6 +552,30 @@ function BatchSummary({
           这次{title} <strong>{going.length}</strong> 拍{kind === "frame" ? `，共 ${amount} 张图` : `，共 ${amount} 秒`}
           {unpriced ? "（有的拍算不出点数，没算进去）" : ""}。
         </p>
+        {kind === "frame" && usableModels.length > 1 && (
+          <label className="frame-batch-pool">
+            <span>出图模型</span>
+            <Select<string>
+              size="sm"
+              ariaLabel="出图模型"
+              value={frameModel && usableModels.some((m) => m.key === frameModel) ? frameModel : "each"}
+              disabled={submitting}
+              onChange={(v) => onFrameModel(v === "each" ? undefined : v)}
+              options={[
+                {
+                  value: "each",
+                  label: !frameModel && localGoing.length > 0
+                    ? localGoing.length === going.length
+                      ? `按各拍的设置（${going.length} 拍都用我的 Codex）`
+                      : `按各拍的设置（${localGoing.length} 拍用我的 Codex，${going.length - localGoing.length} 拍用平台模型）`
+                    : "按各拍的设置",
+                },
+                ...usableModels.map((m) => ({ value: m.key, label: `这一批都用 ${modelLabel(m)}` })),
+              ]}
+            />
+            <small>选择只对这一批有效，不改各拍节点上的设置。</small>
+          </label>
+        )}
         {result.options.length > 0 && (
           <label className="frame-batch-pool">
             <span>扣费额度池</span>
@@ -547,17 +592,30 @@ function BatchSummary({
             />
           </label>
         )}
-        {going.length > 0 && byPool.size > 0 && (
+        {going.length > 0 && (byPool.size > 0 || localGoing.length > 0) && (
           <table className="admin-table compact frame-batch-pools">
             <thead>
               <tr>
-                <th>额度池</th>
+                <th>{localGoing.length > 0 ? "出图方式" : "额度池"}</th>
                 <th>拍数</th>
                 <th className="right">点数</th>
                 <th className="right">扣除后余额</th>
               </tr>
             </thead>
             <tbody>
+              {localGoing.length > 0 && (
+                <tr className="local">
+                  <td>
+                    我的 Codex（本机） <span className="ai-chip self">自带</span>
+                    <small className="dim">{device} · {result.local?.online === false ? "离线" : "在线"} · 不扣点数</small>
+                  </td>
+                  <td>
+                    {localGoing.length} 拍 · {localAmount} {unit}
+                  </td>
+                  <td className="right">{points(0)}</td>
+                  <td className="right">—</td>
+                </tr>
+              )}
               {[...byPool.values()].map((g) => (
                 <tr key={g.id ?? "short"} className={g.id ? undefined : "short"}>
                   <td>{g.name}</td>
@@ -588,9 +646,13 @@ function BatchSummary({
               <strong>{points(total)}</strong>
             </span>
             <small>
+              {localGoing.length > 0 ? "我的 Codex 那几拍在你的电脑上逐张生成，期间请保持电脑开机和联网。" : ""}
               {totalList > total ? `标价 ${points(totalList)}，含额度池或模型折扣。` : ""}完成后按实际用量结算。
             </small>
           </div>
+        )}
+        {localGoing.length > 0 && result.local?.online === false && (
+          <p className="dim">你的电脑「{device}」现在离线：这 {localGoing.length} 拍会等它上线后再出，等不到会提示你；不会自动改用平台模型。</p>
         )}
         {short && (
           <p className="form-error" role="alert">

@@ -10,9 +10,11 @@ export const LOGS = join(HOME, 'logs');
 export const APP = join(HOME, 'app');
 /** 给 Codex 用的空工作目录:Codex 只在这里「看得到」文件,而这里什么都没有 */
 export const WORK = join(HOME, 'work');
+/** 出图任务的参考图临时放这里(每个任务一个子目录,用完就删) */
+export const REFS = join(HOME, 'refs');
 
 export function ensureDirs() {
-  for (const dir of [HOME, LOGS, APP, WORK]) {
+  for (const dir of [HOME, LOGS, APP, WORK, REFS]) {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     try { chmodSync(dir, 0o700); } catch { /* Windows 不支持 */ }
   }
