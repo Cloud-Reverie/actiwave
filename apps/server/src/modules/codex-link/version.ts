@@ -15,3 +15,8 @@ export const LINK_VERSION: string = (() => {
 })();
 /** 低于这个版本的连接器领不到任务(协议不兼容时调高,创作者重新连接一次即可) */
 export const MIN_LINK_VERSION = "0.1.0";
+/**
+ * 能连的电脑系统:第一版只开放 macOS。连接器的 Windows、Linux 部分写好了但还没在实机上测过,
+ * 测过后加进来(连接器 bin/codex-link.js 的 SUPPORTED 一起改)。
+ */
+export const SUPPORTED_OS: readonly string[] = ["darwin"];

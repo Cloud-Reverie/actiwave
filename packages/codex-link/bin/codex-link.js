@@ -15,6 +15,8 @@ import { installApp } from '../lib/update.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const VERSION = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version;
+// 第一版只开放 macOS(Windows、Linux 的部分写好了,实机测过后再放开;平台兑换口令时也只收这些系统)
+const SUPPORTED = ['darwin'];
 
 function parse(argv) {
   const out = {};
@@ -33,6 +35,7 @@ function fail(message) {
 }
 
 async function install(opts) {
+  if (!SUPPORTED.includes(platform())) fail('目前只支持 macOS 电脑，Windows 和 Linux 稍后开放');
   const major = Number(process.versions.node.split('.')[0]);
   if (major < 20) fail(`需要 Node.js 20 或更高版本，这台电脑上是 ${process.versions.node}`);
   const server = String(opts.server ?? '').replace(/\/+$/, '');

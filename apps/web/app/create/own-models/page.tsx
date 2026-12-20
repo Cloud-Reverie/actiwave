@@ -68,6 +68,10 @@ function Unconnected({ onConnect }: { onConnect: () => void }) {
       <h3>使用前提</h3>
       <ol className="own-needs">
         <li>
+          <b>一台 macOS 电脑</b>
+          <span>目前只支持 macOS，Windows 和 Linux 稍后开放。</span>
+        </li>
+        <li>
           <b>电脑上已安装 Codex，并已使用 ChatGPT 账号登录</b>
           <span>命令行、桌面应用或编辑器插件均可；连接时由你的 Codex 自己完成检查和安装。</span>
         </li>

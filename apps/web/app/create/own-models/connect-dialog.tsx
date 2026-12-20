@@ -126,7 +126,7 @@ export function ConnectDialog({ onClose }: { onClose: () => void }) {
   return (
     <Modal title="连接我的 Codex" onClose={onClose} width={660}>
       <div className="own-connect">
-        <p className="own-connect-sub">把下面这段话发给你电脑上的 Codex，它会帮你完成连接，约 1 分钟。</p>
+        <p className="own-connect-sub">把下面这段话发给你 Mac 上的 Codex，它会帮你完成连接，约 1 分钟。目前只支持 macOS。</p>
         {error && (
           <p className="form-error" role="alert">
             {error}

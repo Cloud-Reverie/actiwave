@@ -33,7 +33,7 @@ import { skillLabel } from "@actiwave/db/skills";
 import { DONE_CHANNEL, JOBS_CHANNEL, hasCodexFeature, revokeDevicesOf } from "./devices";
 import { CREATOR_LOCAL, CodexLocalProvider, LOCAL_TEXT_MODEL, localDeviceOf, localModelError, platformForced, type LocalJobRunner } from "./local-text";
 import { imageKeyOf, imageProblem, mimeOfKey } from "./local-image";
-import { LINK_VERSION, MIN_LINK_VERSION } from "./version";
+import { LINK_VERSION, MIN_LINK_VERSION, SUPPORTED_OS } from "./version";
 import { parseStepReply, stepPayloadOf } from "./local-assistant";
 import type { KernelResponder } from "@actiwave/assistant-kernel";
 
@@ -275,7 +275,7 @@ export class CodexLinkService implements OnModuleInit, OnModuleDestroy {
     const paragraph = [
       `请帮我把这台电脑上的 Codex 接入凌波（ActiWave）创作中心（${host}），让我用自己的 Codex 为我本人的作品生成文字和图片。`,
       "",
-      "1. 检查 Node.js 是否为 20 或更新版本。如果没有，告诉我如何安装，先不要继续。",
+      "1. 确认这台电脑是 macOS（目前只支持 macOS），并检查 Node.js 是否为 20 或更新版本。不满足时告诉我原因和解决办法，先不要继续。",
       "2. 运行下面的命令。它会安装凌波本机连接器，并设为登录电脑后在后台自动运行。连接器只负责把凌波发来的任务交给这台电脑上的 Codex，再把结果送回凌波，不会运行其他命令，也不会读写我的文件。命令需要联网，请先征得我的同意：",
       `   ${command}`,
       "3. 把命令输出的最后一行原样告诉我。",
@@ -314,6 +314,7 @@ export class CodexLinkService implements OnModuleInit, OnModuleDestroy {
   }
 
   async redeem(input: CodexLinkRedeemInput): Promise<CodexLinkRedeemResult> {
+    if (!SUPPORTED_OS.includes(input.device.os)) throw new BadRequestException("目前只支持 macOS 电脑,Windows 和 Linux 稍后开放");
     const deviceToken = newSecret("cxl", 32);
     const result = await db.transaction(async (tx) => {
       const [row] = await tx.select().from(cCodexLinkTokens).where(eq(cCodexLinkTokens.tokenHash, sha256(input.token))).for("update");

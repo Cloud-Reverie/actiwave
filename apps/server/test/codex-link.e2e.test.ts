@@ -53,7 +53,7 @@ async function connect(p: Person): Promise<string> {
 }
 const MODELS = [{ id: "gpt-6.2-sol", displayName: "GPT-6.2-Sol", efforts: ["low", "medium"], defaultEffort: "low", isDefault: true }];
 async function redeem(token: string, linkVersion = "0.1.0") {
-  return app.inject({ method: "POST", url: "/api/codex-link/redeem", payload: { token, device: { name: "测试电脑", os: "linux", arch: "x64" }, codexVersion: "0.0.0-fake", linkVersion, planType: "plus", models: MODELS } });
+  return app.inject({ method: "POST", url: "/api/codex-link/redeem", payload: { token, device: { name: "测试电脑", os: "darwin", arch: "arm64" }, codexVersion: "0.0.0-fake", linkVersion, planType: "plus", models: MODELS } });
 }
 const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
 
@@ -138,6 +138,14 @@ describe("连接口令和电脑", () => {
     const ok = await app.inject({ method: "POST", url: "/api/codex-link/heartbeat", headers: bearer(fresh.deviceToken), payload: { running: [] } });
     expect(ok.statusCode, ok.body).toBe(200);
     expect(await db.select().from(cCodexLinkDevices).where(and(eq(cCodexLinkDevices.userId, creator.id), isNull(cCodexLinkDevices.revokedAt)))).toHaveLength(1);
+  });
+
+  it("第一版只收 macOS:别的系统换不到凭证,口令还能再用", async () => {
+    const token = await connect(creator);
+    const res = await app.inject({ method: "POST", url: "/api/codex-link/redeem", payload: { token, device: { name: "办公室电脑", os: "win32", arch: "x64" }, codexVersion: "0.0.0-fake", linkVersion: "0.1.0", planType: "plus", models: MODELS } });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().message).toContain("只支持 macOS");
+    expect((await redeem(token)).statusCode).toBe(201);
   });
 
   it("没有凭证或凭证不对:401", async () => {
