@@ -178,7 +178,7 @@ describe('计费改造的内容迁移:渠道与模型(ADR-082)、技能设置(AD
       expect(log).toContain('不再使用的旧限额:tier/free daily 5.00 元');
       expect(log).toContain(`不再使用的旧限额:user/${user} monthly 9.00 元(已停用)`);
       expect(log).toContain('加入「内测创作者」的创作者:1');
-      expect(await pg`select key from c_ai_models`).toHaveLength(0);
+      expect(await pg`select key from c_ai_models where key not like 'codex-local-%'`).toHaveLength(0);
       expect(await pg`select skill from c_ai_skill_settings`).toHaveLength(0);
       expect(await pg`select id from content_migrations where id = '2026-12-billing-layers'`).toHaveLength(0);
 
@@ -189,13 +189,14 @@ describe('计费改造的内容迁移:渠道与模型(ADR-082)、技能设置(AD
       expect(await tableExists(pg, 'c_llm_models')).toBe(false);
 
       // 配置:启用的渠道原 id 搬过去,停用的不搬;同一个上游模型在两个渠道上的标识带渠道名
-      expect(await pg`select id, name, vendor, protocol, currency, enabled, api_key_enc from c_ai_channels order by created_at`).toEqual([
+      // 0056 起库里自带「创作者本机」渠道和它的两个 0 价模型(ADR-092),这里只看计费改造搬过来的
+      expect(await pg`select id, name, vendor, protocol, currency, enabled, api_key_enc from c_ai_channels where protocol <> 'creator-local' order by created_at`).toEqual([
         { id: ch.minimax, name: 'MiniMax', vendor: 'MiniMax', protocol: 'minimax', currency: 'CNY', enabled: true, api_key_enc: 'enc:MiniMax' },
         { id: ch.jdo, name: 'JDO', vendor: '京东云 AICloud', protocol: 'aicloud', currency: 'CNY', enabled: true, api_key_enc: 'enc:JDO' },
         { id: ch.jdoImageTest, name: 'JDO-Image-Test', vendor: '京东云 AICloud', protocol: 'aicloud', currency: 'CNY', enabled: true, api_key_enc: 'enc:JDO-Image-Test' },
       ]);
       const models = await pg<{ key: string; name: string; channel_id: string; upstream: string; scope: string; note: string | null; cost: string }[]>`
-        select key, name, channel_id, upstream, scope, note, cost::text as cost from c_ai_models order by sort`;
+        select key, name, channel_id, upstream, scope, note, cost::text as cost from c_ai_models where key not like 'codex-local-%' order by sort`;
       expect(models.map((r) => [r.key, r.name, r.scope])).toEqual([
         ['minimax-m3-minimax', 'MiniMax-M3', 'creator'],
         ['minimax-hailuo-2-3', 'Hailuo 2.3', 'creator'],
@@ -289,7 +290,7 @@ describe('计费改造的内容迁移:渠道与模型(ADR-082)、技能设置(AD
       // 2920 毫元 → ceil(2920 × 100000 / 7000) = 41715 毫点;预占 3000 毫元 → 42858 毫点
       expect(points).toEqual({ pool_id: null, list: '41715', held: '42858', charged: '41715' });
       expect(await pg`select key from c_ai_models where sale_version = ''`).toHaveLength(0);
-      const [priced] = await pg<{ n: number }[]>`select count(distinct model_key)::int as n from c_ai_prices`;
+      const [priced] = await pg<{ n: number }[]>`select count(distinct model_key)::int as n from c_ai_prices where model_key not like 'codex-local-%'`;
       expect(priced!.n).toBe(models.length);
       expect(await pg`select v1 from casbin_rule where ptype = 'p' and v1 = '/api/creator/tasks/quota'`).toHaveLength(0);
 

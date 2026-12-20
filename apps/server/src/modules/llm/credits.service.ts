@@ -9,7 +9,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
 import {
-  cAiConfigChanges, cAiControl, cAiCreditMoves, cAiFuseTrips, cAiModels, cAiPickOrders, cAiPlanPools, cAiPlans, cAiPools, cAiPoolTypes,
+  cAiConfigChanges, cAiControl, cAiPlanFeatures, cAiCreditMoves, cAiFuseTrips, cAiModels, cAiPickOrders, cAiPlanPools, cAiPlans, cAiPools, cAiPoolTypes,
   cAiUserPlans, roles, userRoles, users, type CAiControlRow, type CAiPlanRow, type CAiPoolRow, type CAiPoolTypeRow,
 } from "@actiwave/db";
 import type { JobTransaction } from "@actiwave/db/jobs";
@@ -21,12 +21,14 @@ import { fuseSnapshot } from "@actiwave/db/budget";
 import { refreshSalePrices } from "@actiwave/db/ai";
 import { formatPoints } from "@actiwave/db/price";
 import { skillOf } from "@actiwave/db/skills";
+import { FEATURE_CATALOG, featureLabel } from "@actiwave/db/features";
 import type {
   CompensationInput, ConfigChange, CreditPool, FuseInput, FuseState, GiftInput, GiftList, GiftPreview, GiftRow, MyCredits, NewUserConfig,
   NewUserInput, PlanDetail, PlanInput, PlanPreview, PlanPreviewRow, PlanSave, Plans, PlanSummary, PoolTypeInput, PoolTypes,
   PriceSettings, UserCredits, UserPlanInput, UserPlanPreview, UserPlanPreviewInput,
 } from "@actiwave/api";
 import { db } from "../../infra/db/client";
+import { connectedInPlan, revokeDevicesInPlan } from "../codex-link/devices";
 
 type Tx = JobTransaction;
 const DAY_MS = 86_400_000;
@@ -65,6 +67,9 @@ interface PlanDiff {
   other: string[];
   members: number;
 }
+
+/** 功能权限的变化(预览和保存共用) */
+interface FeatureChange { key: string; label: string; change: "on" | "off"; connected: number; offEffect: string }
 
 @Injectable()
 export class CreditsService {
@@ -133,7 +138,7 @@ export class CreditsService {
   /** 每个套餐的额度池、人数、今天的用量、本期已发份数 */
   private async summaries(where?: SQL): Promise<{ items: PlanSummary[]; control: CAiControlRow }> {
     const now = new Date();
-    const [plans, pools, members, control, today, issued] = await Promise.all([
+    const [plans, pools, members, control, today, issued, features] = await Promise.all([
       db.select().from(cAiPlans).where(where).orderBy(sql`${cAiPlans.archivedAt} is not null`, asc(cAiPlans.sort), asc(cAiPlans.createdAt)),
       db.select({ pp: cAiPlanPools, name: cAiPoolTypes.name }).from(cAiPlanPools).innerJoin(cAiPoolTypes, eq(cAiPoolTypes.id, cAiPlanPools.poolTypeId))
         .orderBy(asc(cAiPlanPools.position)),
@@ -148,6 +153,7 @@ export class CreditsService {
         group by 1, 2`),
       db.select({ planId: cAiPools.planId, poolTypeId: cAiPools.poolTypeId, n: sql<number>`count(*)::int` }).from(cAiPools)
         .where(and(eq(cAiPools.source, "plan"), activeAt(now))).groupBy(cAiPools.planId, cAiPools.poolTypeId),
+      db.select().from(cAiPlanFeatures),
     ]);
     const items = plans.map((plan) => ({
       id: plan.id, name: plan.name, note: plan.note, discountPermille: plan.discountPermille, archivedAt: iso(plan.archivedAt),
@@ -159,13 +165,15 @@ export class CreditsService {
           todayMpt: Number(t?.mpt ?? 0), todayCostMilli: Number(t?.cost ?? 0),
           issued: issued.find((r) => r.planId === plan.id && r.poolTypeId === pp.poolTypeId)?.n ?? 0 };
       }),
+      // 只报清单里还有的功能(功能从代码里删掉后,库里留下的行不再显示)
+      features: FEATURE_CATALOG.map((f) => f.key).filter((k) => features.some((r) => r.planId === plan.id && r.feature === k)),
     }));
     return { items, control };
   }
 
   async plans(): Promise<Plans> {
     const { items, control } = await this.summaries();
-    return { items, usdRatePermille: control.usdRatePermille, saleCoefficientPermille: control.saleCoefficientPermille };
+    return { items, usdRatePermille: control.usdRatePermille, saleCoefficientPermille: control.saleCoefficientPermille, featureCatalog: [...FEATURE_CATALOG] };
   }
 
   async plan(id: string, q: { q?: string; page: number; pageSize: number }): Promise<PlanDetail> {
@@ -206,7 +214,21 @@ export class CreditsService {
       changes: await this.changes(and(eq(cAiConfigChanges.target, "plan"), eq(cAiConfigChanges.targetId, id))!),
       usdRatePermille: control.usdRatePermille,
       saleCoefficientPermille: control.saleCoefficientPermille,
+      featureCatalog: [...FEATURE_CATALOG],
     };
+  }
+
+  /** 功能权限怎么变:关掉的带上这个套餐里现在连着的电脑台数 */
+  private async featureDiff(tx: Tx, planId: string, next: string[]): Promise<FeatureChange[]> {
+    const old = (await tx.select().from(cAiPlanFeatures).where(eq(cAiPlanFeatures.planId, planId))).map((r) => r.feature);
+    const out: FeatureChange[] = [];
+    for (const f of FEATURE_CATALOG) {
+      const was = old.includes(f.key), now = next.includes(f.key);
+      if (was === now) continue;
+      out.push({ key: f.key, label: f.label, change: now ? "on" : "off", offEffect: f.offEffect,
+        connected: !now && f.key === "codex.local" ? await connectedInPlan(tx, planId) : 0 });
+    }
+    return out;
   }
 
   /** 套餐里的额度池:存在、没归档、不是常驻补偿池、不重复 */
@@ -234,8 +256,11 @@ export class CreditsService {
         const [plan] = await tx.insert(cAiPlans).values({ name: input.name.trim(), note: input.note?.trim() ?? "", discountPermille: input.discountPermille,
           sort: Number(max?.n ?? 0) + 10 }).returning();
         if (pools.length) await tx.insert(cAiPlanPools).values(pools.map((p, position) => ({ planId: plan!.id, ...p, position })));
+        const features = [...new Set(input.features ?? [])];
+        if (features.length) await tx.insert(cAiPlanFeatures).values(features.map((feature) => ({ planId: plan!.id, feature })));
         await this.record(tx, { actorId, target: "plan", targetId: plan!.id, reason: input.reason,
-          summary: `新建套餐「${plan!.name}」：${pools.map((p) => `${types.get(p.poolTypeId)!.name} ${formatPoints(p.pointsMpt)}/${PERIOD_UNIT[p.period]}`).join("、") || "不含额度池"}`,
+          summary: `新建套餐「${plan!.name}」：${pools.map((p) => `${types.get(p.poolTypeId)!.name} ${formatPoints(p.pointsMpt)}/${PERIOD_UNIT[p.period]}`).join("、") || "不含额度池"}`
+            + (features.length ? `；开启功能：${features.map(featureLabel).join("、")}` : ""),
           after: { ...input, reason: undefined } });
         return { id: plan!.id };
       });
@@ -304,7 +329,8 @@ export class CreditsService {
     return db.transaction(async (tx) => {
       const plan = await this.planOr404(tx, id);
       const diff = await this.planDiff(tx, plan, input, await readControl(tx));
-      return { members: diff.members, rows: diff.rows, totalMpt: diff.rows.reduce((n, r) => n + r.totalMpt, 0), other: diff.other };
+      const features = await this.featureDiff(tx, id, input.features ?? []);
+      return { members: diff.members, rows: diff.rows, totalMpt: diff.rows.reduce((n, r) => n + r.totalMpt, 0), other: diff.other, features };
     });
   }
 
@@ -326,16 +352,25 @@ export class CreditsService {
           if (a!.discountPermille !== b!.discountPermille) parts.push(`${discountText(b!.discountPermille)} → ${discountText(a!.discountPermille)}`);
           return `「${r.name}」${parts.join("，")}`;
         };
-        const summary = [...changed.map(describe), ...diff.other].join("；") || "没有改动";
+        const features = await this.featureDiff(tx, id, input.features ?? []);
+        const featureText = features.map((f) => `${f.change === "on" ? "开启" : "关闭"}功能「${f.label}」${f.connected ? `（断开 ${f.connected} 台电脑）` : ""}`);
+        const summary = [...changed.map(describe), ...diff.other, ...featureText].join("；") || "没有改动";
         const affectedMpt = diff.moves.reduce((n, mv) => n + mv.amountMpt, 0);
         const changeId = await this.record(tx, { actorId, target: "plan", targetId: id, reason: input.reason, summary: `修改套餐「${plan.name}」：${summary}`,
-          before: { name: plan.name, note: plan.note, discountPermille: plan.discountPermille, pools: diff.rows.map((r) => r.before && { poolTypeId: r.poolTypeId, ...r.before }).filter(Boolean) },
-          after: { name: input.name.trim(), note: input.note ?? "", discountPermille: input.discountPermille, pools: input.pools },
+          before: { name: plan.name, note: plan.note, discountPermille: plan.discountPermille, pools: diff.rows.map((r) => r.before && { poolTypeId: r.poolTypeId, ...r.before }).filter(Boolean),
+            features: features.filter((f) => f.change === "off").map((f) => f.key) },
+          after: { name: input.name.trim(), note: input.note ?? "", discountPermille: input.discountPermille, pools: input.pools, features: input.features ?? [] },
           affectedUsers: new Set(diff.moves.map((mv) => mv.userId)).size, affectedMpt });
         await tx.update(cAiPlans).set({ name: input.name.trim(), note: (input.note ?? "").trim(), discountPermille: input.discountPermille, updatedAt: new Date() })
           .where(eq(cAiPlans.id, id));
         await tx.delete(cAiPlanPools).where(eq(cAiPlanPools.planId, id));
         if (input.pools.length) await tx.insert(cAiPlanPools).values(input.pools.map((p, position) => ({ planId: id, ...p, position })));
+        for (const f of features) {
+          if (f.change === "on") await tx.insert(cAiPlanFeatures).values({ planId: id, feature: f.key }).onConflictDoNothing();
+          else await tx.delete(cAiPlanFeatures).where(and(eq(cAiPlanFeatures.planId, id), eq(cAiPlanFeatures.feature, f.key)));
+          // 关掉「自带模型」:这个套餐里连着的电脑马上断开,排队的任务取消(作品里选过的地方显示已停用,不自动换模型)
+          if (f.change === "off" && f.key === "codex.local") await revokeDevicesInPlan(tx, id);
+        }
         for (const mv of diff.moves) {
           await moveCredits(tx, { poolId: mv.poolId, kind: "adjust", amountMpt: mv.amountMpt, changeId,
             note: mv.amountMpt > 0 ? `套餐「${plan.name}」加点` : `套餐「${plan.name}」减点` });

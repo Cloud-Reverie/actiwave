@@ -26,3 +26,4 @@ var/
 /backups/
 /restore-files/
 apps/builder/shell-assets/
+apps/server/codex-link-pkg/
