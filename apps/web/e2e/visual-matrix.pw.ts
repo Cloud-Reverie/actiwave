@@ -81,6 +81,7 @@ const routes = (): [string, string][] => [
   ["create-new", "/create/new"],
   ["create-tasks", "/create/tasks"],
   ["create-quota", "/create/quota"],
+  ["create-own-models", "/create/own-models"],
   ["project", `/create/projects/${project}`],
   ["overview", `/create/projects/${project}/overview`],
   ["codex", `/create/projects/${project}/codex`],

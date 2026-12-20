@@ -30,7 +30,10 @@ import { SKILLS, buildMessages, type SkillDef } from "./skills";
 import { QuotaService, type CallOwner, type MeteredRoute } from "./quota.service";
 import { decryptApiKey, modelKnown } from "./ai-config.service";
 import { imageCapabilitiesOf, videoCapabilitiesOf } from "@actiwave/generation";
-import type { AiSkillInfo, AiSkillUpdateInput, ImageModelOption, TextModelOption, VideoModelOption } from "@actiwave/api";
+import { CodexLinkService } from "../codex-link/codex-link.service";
+import { CREATOR_LOCAL, LOCAL_TEXT_MODEL } from "../codex-link/local-text";
+import { generationSlots } from "../../common/generation-stream";
+import type { AiSkillInfo, AiSkillUpdateInput, CodexLinkFallback, ImageModelOption, TextModelOption, VideoModelOption } from "@actiwave/api";
 
 /** 写一次提示词的常见用量(估价用,没有实测):输入约 2500 token,输出约 1500 token */
 const PROMPT_WRITE_INPUT_TOKENS = 2500;
@@ -51,6 +54,12 @@ export interface ChatCandidate extends MeteredRoute {
   name: string;
 }
 
+/** 能交给创作者 Codex 的技能模态(ADR-092):文字(含小秘书)和出图 */
+const localCapable = (modality: string) => modality === "chat" || modality === "image";
+
+/** 这个候选是创作者本机(ADR-092):不占服务器的生成并发名额,不记渠道健康,失败直接释放 */
+export const isLocal = (c: Pick<MeteredRoute, "context">) => c.context.protocol === CREATOR_LOCAL;
+
 /** 小秘书内核的一个候选模型(ADR-086):计费用的身份和冻结上下文,加上发请求要的协议、地址、上游模型名和密钥 */
 export interface KernelCandidate extends Pick<MeteredRoute, "channelId" | "modelKey" | "context"> {
   name: string;
@@ -66,7 +75,7 @@ export type PromptOverride = Pick<CAiSkillSettingsRow, "systemBackground" | "sys
 
 @Injectable()
 export class LlmService {
-  constructor(private readonly quota: QuotaService) {}
+  constructor(private readonly quota: QuotaService, private readonly codexLink: CodexLinkService) {}
 
   /** 归属校验 + skill 上下文:返回作品叙事根/画风(controller 注入 input,skill variables 按需消费) */
   async ownedProjectContext(
@@ -87,7 +96,19 @@ export class LlmService {
    * 只用它,要在技能的模型顺序里、并且是默认模型或开放给创作者;已下线、渠道冷却时不受理(创作者换一个)。
    * 不点名时是技能调用顺序里现在能用的全部(默认排第一):调用时渠道确定没收下请求就换下一个。
    */
-  async chatCandidates(skill: string, opts: { modelKey?: string } = {}): Promise<ChatCandidate[]> {
+  async chatCandidates(skill: string, opts: { modelKey?: string; userId?: string; projectId?: string | null; origin?: CallOwner["origin"] } = {}): Promise<ChatCandidate[]> {
+    // 创作者本机(ADR-092):点名「我的 Codex」或按设置默认走本机时只有这一个候选,失败不换平台模型
+    const named = opts.modelKey === LOCAL_TEXT_MODEL;
+    const local = await this.codexLink.textRoute(opts.userId, skill, { named, origin: opts.origin });
+    if (local) {
+      return [{
+        provider: this.codexLink.localTextProvider(local, { userId: opts.userId!, skill, projectId: opts.projectId ?? null }),
+        channelId: local.channel.id, modelKey: local.model.key, context: freezeModel(local.model, local.channel),
+        model: local.codexModel ?? "", name: local.model.name,
+      }];
+    }
+    // 「改用平台模型」或小秘书发起时,点名的「我的 Codex」当作没点名
+    if (named) opts = { ...opts, modelKey: undefined };
     const plan = await loadSkillPlan(db, skill, "chat");
     const rate = (await readControl(db)).usdRatePermille;
     if (opts.modelKey) {
@@ -113,6 +134,26 @@ export class LlmService {
     const usable = plan.order.filter((m) => !modelUnavailable(m.model, m.channel) && supportsChat(m.channel.protocol));
     if (!usable.length) throw new ServiceUnavailableException(`技能「${skillLabel(skill)}」暂时没有可用的文本模型,请稍后再试`);
     return usable.map((m) => this.candidate(m, rate));
+  }
+
+  /**
+   * 「我的 Codex」失败时可以改用的平台模型(ADR-092):技能调用顺序里现在能用的第一个(默认排第一),
+   * 点数按常见用量(输入约 2500、输出约 1500 token)估。没有可用的平台模型时 model 为 null。
+   */
+  async platformFallback(skill: string): Promise<CodexLinkFallback> {
+    if (!SKILLS[skill]) throw new NotFoundException(`未知 skill "${skill}"`);
+    const plan = await loadSkillPlan(db, skill, "chat");
+    const first = plan.order.find((m) => !modelUnavailable(m.model, m.channel) && supportsChat(m.channel.protocol));
+    if (!first) return { model: null };
+    const est = estimatePoints(saleTable(first.model, first.channel, await readControl(db)), modelDiscount(first.model),
+      { inputTokens: PROMPT_WRITE_INPUT_TOKENS, outputTokens: PROMPT_WRITE_OUTPUT_TOKENS });
+    return { model: { name: first.model.name, estimateMpt: est?.mpt ?? null, estimateListMpt: est?.listMpt ?? null } };
+  }
+
+  /** 文字生成的并发名额(ADR-041,4 个):这次会走创作者本机的不占(ADR-092);返回释放函数 */
+  async textSlot(skill: string, owner: { userId?: string; origin?: CallOwner["origin"] }, signal?: AbortSignal): Promise<() => void> {
+    if (await this.codexLink.textRoute(owner.userId, skill, { origin: owner.origin })) return () => undefined;
+    return generationSlots.acquire(signal);
   }
 
   /**
@@ -251,8 +292,16 @@ export class LlmService {
    * 写提示词可选的文本模型(分镜改版第 2B 期):渠道协议能跑文本的,按「写视频提示词」技能的模型顺序(写画面提示词共用这个选择器)。
    * 估价按写一次提示词的常见用量(输入约 2500、输出约 1500 token)乘售价,没有实测。默认模型标为缺省。
    */
-  async listTextModels(): Promise<{ items: TextModelOption[] }> {
+  async listTextModels(userId?: string): Promise<{ items: TextModelOption[] }> {
     const items: TextModelOption[] = [];
+    // 「我的 Codex（本机）」排最前(ADR-092):只有能用时才出现在选项里,用不了的标已停用(作品还选着它时显示)
+    const local = userId ? await this.codexLink.textOption(userId, "shot.beat.videoprompt") : null;
+    if (local) {
+      items.push({
+        key: LOCAL_TEXT_MODEL, label: "我的 Codex（本机）", note: null, isDefault: false, estimateListMpt: 0, estimateMpt: 0,
+        ...(local.problem ? { offline: true } : {}), local: { device: local.device, online: local.online, problem: local.problem },
+      });
+    }
     const control = await readControl(db);
     for (const { model, channel, isDefault, offline } of await this.creatorModels("chat", "shot.beat.videoprompt")) {
       if (!supportsChat(channel.protocol)) continue;
@@ -328,6 +377,7 @@ export class LlmService {
           })),
           defaultModel: o?.defaultModel ?? null,
           creatorChoice: o?.creatorChoice ?? true,
+          allowCreatorLocal: localCapable(entry.modality) ? o?.allowCreatorLocal ?? true : null,
           params: entry.modality === "chat" && def ? {
             maxTokens: o?.maxTokens ?? null,
             temperature: o?.temperature != null ? o.temperature / 100 : null,
@@ -389,6 +439,10 @@ export class LlmService {
     }
 
     if (input.creatorChoice !== undefined) patch.creatorChoice = input.creatorChoice;
+    if (input.allowCreatorLocal !== undefined) {
+      if (!localCapable(entry.modality)) throw new BadRequestException("这个技能不能使用创作者的 Codex");
+      patch.allowCreatorLocal = input.allowCreatorLocal;
+    }
 
     if (input.maxTokens !== undefined || input.temperature !== undefined) {
       if (entry.modality !== "chat" || !def) throw new BadRequestException("这个技能没有输出长度和温度参数");
@@ -431,7 +485,7 @@ export class LlmService {
     opts.signal?.throwIfAborted();
     if (!SKILLS[skill]) throw new NotFoundException(`未知 skill "${skill}"`);
     const [candidates, settings] = await Promise.all([
-      this.chatCandidates(skill, opts.modelKey ? { modelKey: opts.modelKey } : {}),
+      this.chatCandidates(skill, { ...(opts.modelKey ? { modelKey: opts.modelKey } : {}), userId: opts.userId, projectId: opts.projectId, origin: opts.origin }),
       this.skillSettings(skill),
     ]);
     return this.withCandidates(skill, candidates, opts.signal, async (c) => {

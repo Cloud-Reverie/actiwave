@@ -44,15 +44,15 @@ describe('0056 接入我的 Codex 地基', () => {
       expect(added.map((r) => `${r.table_name}.${r.column_name}`).sort()).toEqual(['c_ai_channels.options', 'c_ai_skill_settings.allow_creator_local']);
       expect(await rules()).toEqual(['DELETE', 'GET', 'POST', 'PUT']);
 
-      // 种子:一个渠道、两个下线的 0 价模型
+      // 种子:一个渠道、两个开放给创作者的 0 价模型
       const local = await pg<{ name: string; options: Record<string, number> }[]>`select name, options from c_ai_channels where protocol = 'creator-local'`;
       expect(local).toEqual([{ name: '创作者本机', options: { textTimeoutSec: 300, imageTimeoutSec: 600, textLanes: 2, imageLanes: 1, offlineWaitSec: 30 } }]);
       const models = await pg<{ key: string; modality: string; scope: string }[]>`select key, modality, scope from c_ai_models where key like 'codex-local-%' order by key`;
-      expect(models).toEqual([{ key: 'codex-local-image', modality: 'image', scope: 'offline' }, { key: 'codex-local-text', modality: 'chat', scope: 'offline' }]);
+      expect(models).toEqual([{ key: 'codex-local-image', modality: 'image', scope: 'creator' }, { key: 'codex-local-text', modality: 'chat', scope: 'creator' }]);
       expect((await pg<{ n: number }[]>`select count(*)::int as n from c_ai_prices where model_key like 'codex-local-%'`)[0]!.n).toBe(2);
-      // 已有渠道的 options 默认是空对象,已有技能默认不允许本机模型
+      // 已有渠道的 options 默认是空对象,已有技能默认允许本机模型(真正的开关是套餐功能权限)
       expect((await pg<{ n: number }[]>`select count(*)::int as n from c_ai_channels where protocol <> 'creator-local' and options <> '{}'::jsonb`)[0]!.n).toBe(0);
-      expect((await pg<{ n: number }[]>`select count(*)::int as n from c_ai_skill_settings where allow_creator_local`)[0]!.n).toBe(0);
+      expect((await pg<{ n: number }[]>`select count(*)::int as n from c_ai_skill_settings where not allow_creator_local`)[0]!.n).toBe(0);
 
       // 每张新表写一行,约束能用
       const [plan] = await pg<{ id: string }[]>`select id from c_ai_plans order by sort limit 1`;

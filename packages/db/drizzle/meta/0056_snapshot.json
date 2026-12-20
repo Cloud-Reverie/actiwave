@@ -2412,7 +2412,7 @@
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,
-          "default": false
+          "default": true
         },
         "max_tokens": {
           "name": "max_tokens",

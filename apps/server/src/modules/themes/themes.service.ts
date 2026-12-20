@@ -15,7 +15,6 @@ import { db } from "../../infra/db/client";
 import { storage } from "../../infra/storage";
 import { log } from "../../common/log";
 import type { AuthUser } from "../../common/decorators/current-user.decorator";
-import { generationSlots } from "../../common/generation-stream";
 import { LlmService } from "../llm/llm.service";
 import { ProjectsService } from "../projects/projects.service";
 
@@ -103,7 +102,7 @@ export class ThemesService {
     const images = input.useImages
       ? (await Promise.all(themeImageUrls(bundle).map(imageSourceOf))).filter((x): x is ImageSource => !!x)
       : [];
-    const release = await generationSlots.acquire().catch((err: unknown) => {
+    const release = await this.llm.textSlot("work.theme", { userId: user.id }).catch((err: unknown) => {
       throw new HttpException(err instanceof Error ? err.message : "生成并发已达上限", 429);
     });
     try {

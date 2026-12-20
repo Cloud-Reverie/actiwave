@@ -26,19 +26,19 @@ function parse(argv) {
 }
 
 function fail(message) {
-  console.error(`连接没有完成:${message}`);
+  console.error(`连接没有完成：${message}`);
   console.log(`ACTIWAVE_CODEX_LINK_FAILED ${message}`);
   process.exit(1);
 }
 
 async function install(opts) {
   const major = Number(process.versions.node.split('.')[0]);
-  if (major < 20) fail(`需要 Node.js 20 或更高版本,这台电脑上是 ${process.versions.node}`);
+  if (major < 20) fail(`需要 Node.js 20 或更高版本，这台电脑上是 ${process.versions.node}`);
   const server = String(opts.server ?? '').replace(/\/+$/, '');
   const token = String(opts.token ?? '');
-  if (!/^https?:\/\//.test(server) || !token.startsWith('cxt_')) fail('缺少 --server 或 --token,请回到凌波重新复制那段话');
+  if (!/^https?:\/\//.test(server) || !token.startsWith('cxt_')) fail('缺少 --server 或 --token，请回到凌波重新复制那段话');
   const codexPath = findCodex(typeof opts.codex === 'string' ? opts.codex : undefined);
-  if (!codexPath) fail('没有找到 Codex。请先安装 Codex(或 ChatGPT 桌面版)并登录,再回到凌波重新点「连接」');
+  if (!codexPath) fail('没有找到 Codex。请先安装 Codex（或 ChatGPT 桌面版）并登录，再回到凌波重新点「连接我的 Codex」');
   ensureDirs();
   console.error('正在检查这台电脑上的 Codex…');
   let probe;
@@ -48,9 +48,9 @@ async function install(opts) {
     codex.stop();
     probe = { account, models };
   } catch (e) {
-    fail(`Codex 启动失败:${e.message}`);
+    fail(`Codex 启动失败：${e.message}`);
   }
-  if (!probe.account.type) fail('Codex 还没有登录。请先在 Codex 里登录你的 ChatGPT 账号,再回到凌波重新点「连接」');
+  if (!probe.account.type) fail('Codex 还没有登录。请先在 Codex 里登录你的 ChatGPT 账号，再回到凌波重新点「连接我的 Codex」');
   console.error('正在连接凌波…');
   let redeemed;
   try {
@@ -74,7 +74,7 @@ async function install(opts) {
   try {
     how = service.install({ node: process.execPath, entry: join(appDir, 'bin', 'codex-link.js') });
   } catch (e) {
-    fail(`后台服务没装上:${e.message}`);
+    fail(`后台服务没装上：${e.message}`);
   }
   // 等后台服务第一次心跳(最多 30 秒)
   let ok = false;
@@ -87,7 +87,7 @@ async function install(opts) {
   if (!ok) {
     console.error(`后台服务(${how})已安装,但 30 秒内还没连上凌波;它会自动重试,日志在 ${join(HOME, 'logs')}`);
   }
-  console.log(`ACTIWAVE_CODEX_LINK_OK 这台电脑「${deviceName}」已接入凌波(${host})${redeemed.userName ? `,账号 ${redeemed.userName}` : ''}。回到凌波页面就能看到。`);
+  console.log(`ACTIWAVE_CODEX_LINK_OK 这台电脑「${deviceName}」已接入凌波（${host}）${redeemed.userName ? `，账号 ${redeemed.userName}` : ''}。回到凌波页面就能看到。`);
 }
 
 async function uninstall() {

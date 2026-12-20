@@ -329,6 +329,9 @@ export async function recordFuseTrip(db: Pick<ActiwaveDb, 'execute'>, error: Bud
 
 // ---------- 记账 ----------
 
+/** 创作者本机渠道的协议(ADR-092):调用在创作者自己的电脑上跑,平台不花钱 */
+export const CREATOR_LOCAL_PROTOCOL = 'creator-local';
+
 export type CallOrigin = typeof AI_CALL_ORIGIN_VALUES[number];
 export interface ReserveInput {
   callId: string;
@@ -366,14 +369,16 @@ export async function reserve(tx: JobTransaction, input: ReserveInput) {
   const payerId = input.payerId ?? null;
   const origin = input.origin ?? 'manual';
   const enforce = control.mode === 'enforce' && !input.legacy;
-  const fuse = await fuseRejection(tx, control, origin, at, input.quote ?? 0);
+  // 创作者本机的调用(ADR-092):不花平台的钱,不过保险丝、不挑额度池、不预占点数,账本照记一行 0 点
+  const selfHosted = input.context?.protocol === CREATOR_LOCAL_PROTOCOL;
+  const fuse = selfHosted ? undefined : await fuseRejection(tx, control, origin, at, input.quote ?? 0);
   if (fuse && enforce) throw fuse;
   const listMpt = input.quote === null ? null : input.listMpt ?? cnyMilliToMpt(input.quote, control.usdRatePermille);
   const modelDiscountPermille = input.context?.discountPermille ?? 1000;
   const initiator = initiatorOf(origin);
   let pool: { id: string; poolTypeId: string; discountPermille: number } | null = null;
   let planDiscountPermille = 1000, heldMpt: number | null = null, shortage: BudgetError | undefined;
-  if (payerId && initiator && !input.legacy && listMpt !== null) {
+  if (payerId && initiator && !input.legacy && listMpt !== null && !selfHosted) {
     const pick = await pickPool(tx, { userId: payerId, initiator, skill: input.skill, modelKey: input.context?.modelKey,
       listMpt, modelDiscountPermille, poolTypeId: input.poolTypeId, now: at });
     planDiscountPermille = pick.planDiscountPermille;
@@ -515,9 +520,12 @@ export async function settle(tx: JobTransaction, callId: string, milli: number, 
   if (r.status === 'released') throw new BudgetError('已释放的调用不能自动记费,请通过对账调整', 409);
   // 渠道出结果时记过标价点数(取回中),结算时没再给就沿用
   const { list, charged } = chargedOf(r, milli, detail.listMpt ?? (r.costMilli === milli ? r.listMpt ?? undefined : undefined));
+  // 创作者本机(ADR-092)不扣额度池,但明确记 0 点(其余没走额度池的调用记 null)
+  const selfHosted = !r.poolId && !!r.channelId
+    && (await tx.select({ protocol: cAiChannels.protocol }).from(cAiChannels).where(eq(cAiChannels.id, r.channelId)))[0]?.protocol === CREATOR_LOCAL_PROTOCOL;
   const [updated] = await tx.update(cAiLedger).set({ status: 'settled', costMilli: milli,
     costMicro: detail.micro ?? (r.costMilli === milli ? r.costMicro : null), usage: detail.usage ?? r.usage,
-    listMpt: list, chargedMpt: r.poolId ? charged : null,
+    listMpt: list, chargedMpt: r.poolId ? charged : selfHosted ? 0 : null,
     settledAt: new Date(), updatedAt: new Date(), reason: milli > (r.estimatedMilli ?? 0) ? '实际费用超过预估,已按实际入账' : null })
     .where(eq(cAiLedger.callId, callId)).returning();
   await chargeTo(tx, r, -charged, 'settle');

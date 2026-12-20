@@ -14,6 +14,7 @@ import { Select } from "@/components/select";
 import { ORIGIN_LABEL, STATE_LABEL, STATE_TONE, stamp, utcDay, yuan } from "@/lib/usage-format";
 import { USAGE_TITLE, UsageTabs } from "../usage-shell";
 import { LedgerDetailSheet } from "./detail";
+import { localRunText } from "@/lib/codex-link";
 
 /** 从链接带来的条件:显示成标签,可以去掉 */
 const EXTRA_KEYS = ["modelKey", "channelId", "payerId", "projectId", "originRef"] as const;
@@ -170,6 +171,7 @@ function Ledger() {
                 <span>{r.modelName}</span>
                 <span className="row-sub">
                   {r.channel?.name ?? "—"}
+                  {r.local ? ` · ${localRunText(r.local) || "自带"}` : ""}
                   {r.switched ? " · 已切换模型" : ""}
                 </span>
               </span>

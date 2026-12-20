@@ -1,4 +1,15 @@
 import {
+  CodexLinkActivitySchema,
+  type CodexLinkActivity,
+  CodexLinkConnectSchema,
+  CodexLinkFallbackSchema,
+  CodexLinkPrefsSchema,
+  CodexLinkStatusSchema,
+  type CodexLinkConnect,
+  type CodexLinkFallback,
+  type CodexLinkPrefs,
+  type CodexLinkPrefsPatch,
+  type CodexLinkStatus,
   AssistantAdminSettingsSchema,
   AssistantAuditPageSchema,
   AssistantAuditRunDetailSchema,
@@ -395,19 +406,38 @@ export interface ApiIssue {
   message: string;
 }
 
+/** 「我的 Codex」这次没做成(ADR-092):原因、哪个技能、给人看的说明。平台不会自动换模型,由创作者选「重试」或「改用平台模型」 */
+export interface LocalModelProblem {
+  reason: "offline" | "timeout" | "codex" | "quota" | "rejected" | "cancelled" | "unsupported" | "disabled";
+  skill: string;
+  message: string;
+}
+/** 创作者对本机失败的选择:重试 / 这一次改用平台模型 / 不做了 */
+export type LocalModelChoice = "retry" | "platform" | "cancel";
+
 export class ApiError extends Error {
   readonly status: number;
   readonly issues: ApiIssue[];
   /** 服务端/网络层原文(排查用,不给用户看);message 是 friendlyApiMessage 处理后的中文 */
   readonly detail: string;
+  /** 「我的 Codex」失败时才有 */
+  readonly localModel?: LocalModelProblem;
 
-  constructor(status: number, message: string, issues: ApiIssue[] = []) {
+  constructor(status: number, message: string, issues: ApiIssue[] = [], localModel?: LocalModelProblem) {
     super(friendlyApiMessage(status, message));
     this.name = "ApiError";
     this.status = status;
     this.issues = issues;
     this.detail = message;
+    if (localModel) this.localModel = localModel;
   }
+}
+
+/** 错误响应体里的本机失败(code = local_model) */
+export function localModelProblemOf(body: unknown): LocalModelProblem | undefined {
+  const o = (body ?? {}) as { code?: unknown; reason?: unknown; skill?: unknown; message?: unknown };
+  if (o.code !== "local_model" || typeof o.reason !== "string") return undefined;
+  return { reason: o.reason as LocalModelProblem["reason"], skill: typeof o.skill === "string" ? o.skill : "", message: typeof o.message === "string" ? cjkPunctuation(o.message) : "" };
 }
 
 const CJK = /[\u4e00-\u9fff]/;
@@ -456,6 +486,18 @@ export interface ApiClientConfig {
   getToken?: () => string | null;
   /** 任意请求收到 401 时回调(应用负责清 token 并跳登录) */
   onUnauthorized?: () => void;
+  /**
+   * 文字调用交给「我的 Codex」失败时问创作者(ADR-092):retry 原样再发,platform 带上 x-ai-route: platform 再发一次,
+   * cancel 照常抛错。没配置时照常抛错。原因是 disabled(作品选的「我的 Codex」用不了)时不问,照常抛错。
+   */
+  onLocalModelError?: (problem: LocalModelProblem) => Promise<LocalModelChoice>;
+}
+
+/** 本机失败时按创作者的选择重发;返回 null = 不重发 */
+async function localRetry(problem: LocalModelProblem | undefined): Promise<"platform" | "retry" | null> {
+  if (!problem || problem.reason === "disabled" || problem.reason === "cancelled" || !config.onLocalModelError) return null;
+  const choice = await config.onLocalModelError(problem);
+  return choice === "cancel" ? null : choice;
 }
 
 const defaults: ApiClientConfig = { baseUrl: "" };
@@ -487,11 +529,13 @@ async function request<T>(
   method: string,
   path: string,
   body?: unknown,
+  route?: "platform",
 ): Promise<T> {
   const headers: Record<string, string> = {};
   if (body !== undefined) headers["content-type"] = "application/json";
   const token = config.getToken?.();
   if (token) headers.authorization = `Bearer ${token}`;
+  if (route) headers["x-ai-route"] = route;
 
   let res: Response;
   try {
@@ -504,7 +548,20 @@ async function request<T>(
     throw new ApiError(0, `network: ${(err as Error).message}`);
   }
 
-  return handleResponse<T>(res);
+  try {
+    return await handleResponse<T>(res);
+  } catch (err) {
+    const again = err instanceof ApiError ? await localRetry(err.localModel) : null;
+    if (again === "retry") return request<T>(method, path, body, route);
+    if (again === "platform") return request<T>(method, path, body, "platform");
+    throw err;
+  }
+}
+
+/** 流式接口(SSE)的请求头:登录、JSON、「改用平台模型」 */
+function streamHeaders(route?: "platform"): Record<string, string> {
+  const t = config.getToken?.();
+  return { ...(t ? { authorization: `Bearer ${t}` } : {}), "Content-Type": "application/json", ...(route ? { "x-ai-route": route } : {}) };
 }
 
 /** 响应 → 数据/ApiError(request 与 multipart 上传共用) */
@@ -535,7 +592,7 @@ async function handleResponse<T>(res: Response): Promise<T> {
           message: String(i?.message ?? ""),
         }))
       : [];
-    throw new ApiError(res.status, message, issues);
+    throw new ApiError(res.status, message, issues, localModelProblemOf(data));
   }
   return data as T;
 }
@@ -696,36 +753,46 @@ export const api = {
     | { type: "done"; result: WizardTemplate }
     | { type: "error"; message: string }
   > {
-    const res = await fetch(`${getApiConfig().baseUrl}/api/creator/projects/wizard/generate`, {
-      method: "POST",
-      headers: (() => {
-        const t = config.getToken?.();
-        return { ...(t ? { authorization: `Bearer ${t}` } : {}), "Content-Type": "application/json" };
-      })(),
-      body: JSON.stringify(input),
-      signal,
-    });
-    if (!res.ok || !res.body) {
-      const text = await res.text().catch(() => "");
-      throw new Error(`向导生成请求失败 ${res.status}: ${text.slice(0, 200)}`);
-    }
-    const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
-    let buf = "";
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buf += value;
-      let nl: number;
-      while ((nl = buf.indexOf("\n")) >= 0) {
-        const line = buf.slice(0, nl).trim();
-        buf = buf.slice(nl + 1);
-        if (!line.startsWith("data:")) continue;
-        const payload = line.slice(5).trim();
-        if (!payload) continue;
-        const ev = JSON.parse(payload);
-        if (ev.type === "done") ev.result = WizardTemplateSchema.parse(ev.result);
-        yield ev;
+    let route: "platform" | undefined;
+    // 「我的 Codex」失败(ADR-092):按创作者的选择从头再来一次
+    attempt: for (;;) {
+      const res = await fetch(`${getApiConfig().baseUrl}/api/creator/projects/wizard/generate`, {
+        method: "POST",
+        headers: streamHeaders(route),
+        body: JSON.stringify(input),
+        signal,
+      });
+      if (!res.ok || !res.body) {
+        const text = await res.text().catch(() => "");
+        throw new Error(`向导生成请求失败 ${res.status}: ${text.slice(0, 200)}`);
       }
+      const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+      let buf = "";
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += value;
+        let nl: number;
+        while ((nl = buf.indexOf("\n")) >= 0) {
+          const line = buf.slice(0, nl).trim();
+          buf = buf.slice(nl + 1);
+          if (!line.startsWith("data:")) continue;
+          const payload = line.slice(5).trim();
+          if (!payload) continue;
+          const ev = JSON.parse(payload);
+          if (ev.type === "done") ev.result = WizardTemplateSchema.parse(ev.result);
+          if (ev.type === "error") {
+            const again = await localRetry(localModelProblemOf(ev));
+            if (again) {
+              await reader.cancel().catch(() => undefined);
+              if (again === "platform") route = "platform";
+              continue attempt;
+            }
+          }
+          yield ev;
+        }
+      }
+      return;
     }
   },
 
@@ -1205,19 +1272,28 @@ export const api = {
     input: Record<string, unknown>,
     signal?: AbortSignal,
   ): AsyncGenerator<{ type: "delta"; text: string } | { type: "done"; usage?: { promptTokens: number; completionTokens: number } } | { type: "error"; message: string }> {
-    const res = await fetch(`${getApiConfig().baseUrl}/api/creator/projects/${projectId}/ai/${skill}`, {
-      method: "POST",
-      headers: (() => {
-        const t = config.getToken?.();
-        return { ...(t ? { authorization: `Bearer ${t}` } : {}), "Content-Type": "application/json" };
-      })(),
-      body: JSON.stringify({ input }),
-      signal,
-    });
-    if (!res.ok || !res.body) {
+    let route: "platform" | undefined;
+    let res: Response;
+    // 「我的 Codex」失败(ADR-092,出字之前):按创作者的选择再发一次
+    for (;;) {
+      res = await fetch(`${getApiConfig().baseUrl}/api/creator/projects/${projectId}/ai/${skill}`, {
+        method: "POST",
+        headers: streamHeaders(route),
+        body: JSON.stringify({ input }),
+        signal,
+      });
+      if (res.ok && res.body) break;
       const text = await res.text().catch(() => "");
+      let body: unknown = null;
+      try { body = JSON.parse(text); } catch { /* 非 JSON */ }
+      const problem = localModelProblemOf(body);
+      const again = await localRetry(problem);
+      if (again === "platform") route = "platform";
+      if (again) continue;
+      if (problem) throw new ApiError(res.status, problem.message, [], problem);
       throw new Error(`AI skill 请求失败 ${res.status}: ${text.slice(0, 200)}`);
     }
+    if (!res.body) throw new Error("AI skill 请求没有返回内容");
     const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
     let buf = "";
     for (;;) {
@@ -1235,6 +1311,20 @@ export const api = {
       }
     }
   },
+
+  // ---------- 接入我的 Codex(ADR-092) ----------
+  codexLinkStatus: (): Promise<CodexLinkStatus> =>
+    request("GET", "/api/creator/codex-link/status").then((d) => CodexLinkStatusSchema.parse(d)),
+  codexLinkConnect: (): Promise<CodexLinkConnect> =>
+    request("POST", "/api/creator/codex-link/connect").then((d) => CodexLinkConnectSchema.parse(d)),
+  codexLinkDisconnect: (): Promise<{ ok: true }> =>
+    request("DELETE", "/api/creator/codex-link/device").then((d) => z.object({ ok: z.literal(true) }).parse(d)),
+  codexLinkSavePrefs: (patch: CodexLinkPrefsPatch): Promise<CodexLinkPrefs> =>
+    request("PUT", "/api/creator/codex-link/prefs", patch).then((d) => CodexLinkPrefsSchema.parse(d)),
+  codexLinkActivity: (): Promise<CodexLinkActivity> =>
+    request("GET", "/api/creator/codex-link/activity").then((d) => CodexLinkActivitySchema.parse(d)),
+  codexLinkFallback: (skill: string): Promise<CodexLinkFallback> =>
+    request("GET", `/api/creator/codex-link/fallback?${searchOf({ skill })}`).then((d) => CodexLinkFallbackSchema.parse(d)),
 
   // ---------- AI 小秘书(ADR-086) ----------
   assistantStatus: (): Promise<AssistantStatus> =>

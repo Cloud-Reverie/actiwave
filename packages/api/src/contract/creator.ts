@@ -735,6 +735,11 @@ export const TextModelOptionSchema = z.object({
   isDefault: z.boolean(),
   /** 已下线:只在作品还选着它时列出来,不能再用 */
   offline: z.boolean().optional(),
+  /**
+   * 「我的 Codex（本机）」(ADR-092):连着的电脑和在不在线;problem 是用不了的原因(套餐不含、没连电脑、平台暂停),
+   * 用不了时同时标 offline,只在作品还选着它时列出来,显示「（已停用）」
+   */
+  local: z.object({ device: z.string().nullable(), online: z.boolean(), problem: z.string().nullable() }).optional(),
 });
 export type TextModelOption = z.infer<typeof TextModelOptionSchema>;
 

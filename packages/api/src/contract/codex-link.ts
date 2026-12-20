@@ -192,12 +192,45 @@ export const CodexLinkResultSchema = z.discriminatedUnion("ok", [
 ]);
 export type CodexLinkResultInput = z.infer<typeof CodexLinkResultSchema>;
 
+/** 自带模型页右侧:本月交给电脑的任务统计和最近的任务 */
+export const CodexLinkActivitySchema = z.object({
+  month: z.object({
+    text: z.number().int(),
+    textAvgMs: z.number().int().nullable(),
+    image: z.number().int(),
+    imageAvgMs: z.number().int().nullable(),
+    failed: z.number().int(),
+    /** 没成功的按原因分(offline / timeout / quota / codex …) */
+    failedBy: z.record(z.string(), z.number().int()),
+  }),
+  recent: z.array(z.object({
+    id: z.string().uuid(),
+    kind: z.enum(CODEX_LINK_JOB_KIND),
+    skill: z.string(),
+    project: z.object({ id: z.string().uuid(), title: z.string() }).nullable(),
+    status: z.enum(["queued", "running", "done", "failed", "cancelled", "expired"]),
+    errorCode: z.string().nullable(),
+    ms: z.number().int().nullable(),
+    createdAt: z.string(),
+  })),
+});
+export type CodexLinkActivity = z.infer<typeof CodexLinkActivitySchema>;
+
+/** 「我的 Codex」失败时可以改用的平台模型(这个技能现在默认的),和按常见用量估的点数(千分之一点) */
+export const CodexLinkFallbackQuerySchema = z.object({ skill: z.string().min(1).max(80) });
+export const CodexLinkFallbackSchema = z.object({
+  model: z.object({ name: z.string(), estimateMpt: z.number().int().nullable(), estimateListMpt: z.number().int().nullable() }).nullable(),
+});
+export type CodexLinkFallback = z.infer<typeof CodexLinkFallbackSchema>;
+
 const tag = "接入我的 Codex";
 const ok = z.object({ ok: z.literal(true) });
 export const codexLinkEndpoints = [
   defineEndpoint({ method: "GET", path: "/api/creator/codex-link/status", summary: "自带模型:能不能用、连着的电脑、设置", tag, auth: true, response: CodexLinkStatusSchema, successStatus: 200 }),
   defineEndpoint({ method: "POST", path: "/api/creator/codex-link/connect", summary: "生成连接口令和复制给 Codex 的那段话(10 分钟内有效、只能用一次)", tag, auth: true, response: CodexLinkConnectSchema, successStatus: 201 }),
   defineEndpoint({ method: "DELETE", path: "/api/creator/codex-link/device", summary: "断开连着的电脑(凭证立即失效,排队的任务取消)", tag, auth: true, response: ok, successStatus: 200 }),
+  defineEndpoint({ method: "GET", path: "/api/creator/codex-link/activity", summary: "自带模型:本月交给电脑的任务统计和最近的任务", tag, auth: true, response: CodexLinkActivitySchema, successStatus: 200 }),
+  defineEndpoint({ method: "GET", path: "/api/creator/codex-link/fallback", summary: "「我的 Codex」失败时可改用的平台模型和预估点数", tag, auth: true, query: CodexLinkFallbackQuerySchema, response: CodexLinkFallbackSchema, successStatus: 200 }),
   defineEndpoint({ method: "PUT", path: "/api/creator/codex-link/prefs", summary: "改「自带模型」设置", tag, auth: true, body: CodexLinkPrefsPatchSchema, response: CodexLinkPrefsSchema, successStatus: 200 }),
   defineEndpoint({ method: "POST", path: "/api/codex-link/redeem", summary: "连接器:用连接口令换这台电脑的凭证", tag, auth: false, body: CodexLinkRedeemSchema, response: CodexLinkRedeemResultSchema, successStatus: 201 }),
   defineEndpoint({ method: "POST", path: "/api/codex-link/heartbeat", summary: "连接器:心跳(报电脑情况、正在跑的任务,拿要取消的任务)", tag, auth: false, body: CodexLinkHeartbeatSchema, response: CodexLinkHeartbeatResultSchema, successStatus: 200 }),

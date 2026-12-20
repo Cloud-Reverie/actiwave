@@ -15,15 +15,17 @@ import { createHash, randomBytes } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { BadRequestException, ConflictException, ForbiddenException, GoneException, HttpException, Injectable, Logger, NotFoundException, UnauthorizedException, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
-import { and, asc, eq, gt, inArray, isNull, lt, sql } from "drizzle-orm";
-import { cAiChannels, cCodexLinkDevices, cCodexLinkJobs, cCodexLinkPrefs, cCodexLinkTokens, users, type AiChannelOptions, type CCodexLinkDeviceRow, type CCodexLinkJobRow, type CodexLinkJobKind } from "@actiwave/db";
+import { and, asc, desc, eq, gt, inArray, isNull, lt, sql } from "drizzle-orm";
+import { cAiChannels, cAiModels, cAiSkillSettings, cCodexLinkDevices, cProjects, cCodexLinkJobs, cCodexLinkPrefs, cCodexLinkTokens, users, type AiChannelOptions, type CAiChannelRow, type CAiModelRow, type CCodexLinkDeviceRow, type CCodexLinkJobRow, type CodexLinkJobKind } from "@actiwave/db";
 import type {
-  CodexLinkConnect, CodexLinkHeartbeatResult, CodexLinkJob, CodexLinkNextInput, CodexLinkPrefs, CodexLinkPrefsPatch, CodexLinkRedeemInput,
+  CodexLinkActivity, CodexLinkConnect, CodexLinkHeartbeatResult, CodexLinkJob, CodexLinkNextInput, CodexLinkPrefs, CodexLinkPrefsPatch, CodexLinkRedeemInput,
   CodexLinkRedeemResult, CodexLinkResultInput, CodexLinkSettings, CodexLinkStatus, CodexLinkTextPayload,
 } from "@actiwave/api";
 import { db, postgresClient } from "../../infra/db/client";
 import { env } from "../../config";
+import { skillLabel } from "@actiwave/db/skills";
 import { DONE_CHANNEL, JOBS_CHANNEL, hasCodexFeature, revokeDevicesOf } from "./devices";
+import { CREATOR_LOCAL, CodexLocalProvider, LOCAL_TEXT_MODEL, localModelError, platformForced, type LocalJobRunner } from "./local-text";
 
 /** 连接器的版本:读包里的 package.json(安装包按这个版本号打) */
 export const LINK_VERSION: string = (() => {
@@ -62,6 +64,26 @@ export function versionLess(a: string, b: string): boolean {
     if ((pa[i] ?? 0) !== (pb[i] ?? 0)) return (pa[i] ?? 0) < (pb[i] ?? 0);
   }
   return false;
+}
+
+/** 走本机的一次调用:哪台电脑、用 Codex 的哪个模型和思考强度(null = Codex 自己的默认),计费用的渠道和模型行 */
+export interface LocalTextRoute {
+  device: CCodexLinkDeviceRow;
+  channel: CAiChannelRow;
+  model: CAiModelRow;
+  codexModel: string | null;
+  effort: string | null;
+}
+
+/**
+ * 设置里选的模型和思考强度 → 这台电脑上实际用的:没选用推荐值;模型不在这台电脑的列表里用 Codex 自己的默认模型,
+ * 思考强度不在那个模型支持的里面也交给 Codex 默认。
+ */
+export function pickModel(device: Pick<CCodexLinkDeviceRow, "models">, model: string | null, effort: string | null, recommended: { model: string; effort: string }) {
+  const wanted = device.models.find((m) => m.id === (model ?? recommended.model));
+  const fallback = wanted ?? device.models.find((m) => m.isDefault) ?? null;
+  const e = effort ?? recommended.effort;
+  return { codexModel: wanted?.id ?? null, effort: fallback && fallback.efforts.includes(e) ? e : null };
 }
 
 export interface EnqueueInput {
@@ -170,6 +192,38 @@ export class CodexLinkService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
+  /** 本月(UTC 月初起)交给电脑的任务统计和最近 8 个任务 */
+  async activity(userId: string): Promise<CodexLinkActivity> {
+    const since = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1));
+    const ms = sql<number | null>`(extract(epoch from (${cCodexLinkJobs.finishedAt} - ${cCodexLinkJobs.claimedAt})) * 1000)`;
+    // 过期了还没被领走的,是电脑没连上
+    const code = sql<string>`case when ${cCodexLinkJobs.status} = 'expired' and ${cCodexLinkJobs.claimedAt} is null then 'offline' else coalesce(${cCodexLinkJobs.errorCode}, 'codex') end`;
+    const [stats, failures, recent] = await Promise.all([
+      db.select({ kind: cCodexLinkJobs.kind, n: sql<number>`count(*)::int`, avg: sql<number | null>`round(avg(${ms}))::int` })
+        .from(cCodexLinkJobs).where(and(eq(cCodexLinkJobs.userId, userId), eq(cCodexLinkJobs.status, "done"), gt(cCodexLinkJobs.createdAt, since)))
+        .groupBy(cCodexLinkJobs.kind),
+      db.select({ code, n: sql<number>`count(*)::int` })
+        .from(cCodexLinkJobs).where(and(eq(cCodexLinkJobs.userId, userId), inArray(cCodexLinkJobs.status, ["failed", "expired"]), gt(cCodexLinkJobs.createdAt, since)))
+        .groupBy(sql`1`),
+      db.select({ job: cCodexLinkJobs, title: cProjects.title, ms, code }).from(cCodexLinkJobs)
+        .leftJoin(cProjects, eq(cProjects.id, cCodexLinkJobs.projectId))
+        .where(eq(cCodexLinkJobs.userId, userId)).orderBy(desc(cCodexLinkJobs.createdAt)).limit(8),
+    ]);
+    const of = (kind: string) => stats.find((r) => r.kind === kind);
+    const steps = of("step");
+    return {
+      month: {
+        text: (of("text")?.n ?? 0) + (steps?.n ?? 0), textAvgMs: of("text")?.avg ?? null,
+        image: of("image")?.n ?? 0, imageAvgMs: of("image")?.avg ?? null,
+        failed: failures.reduce((n, r) => n + r.n, 0), failedBy: Object.fromEntries(failures.map((r) => [r.code, r.n])),
+      },
+      recent: recent.map(({ job, title, ms: took, code: failure }) => ({
+        id: job.id, kind: job.kind, skill: job.skill, project: job.projectId && title !== null ? { id: job.projectId, title } : null,
+        status: job.status, errorCode: job.status === "failed" || job.status === "expired" ? failure : null, ms: job.status === "done" && took !== null ? Math.round(Number(took)) : null, createdAt: iso(job.createdAt),
+      })),
+    };
+  }
+
   /** 生成连接口令和那段话;同一用户之前没用的口令作废 */
   async connect(userId: string, origin: string): Promise<CodexLinkConnect> {
     if (!await hasCodexFeature(db, userId)) throw new ForbiddenException("所在套餐没有开通「自带模型」");
@@ -182,12 +236,14 @@ export class CodexLinkService implements OnModuleInit, OnModuleDestroy {
     const command = `npx -y --package=${origin}/api/codex-link/pkg/codex-link-${LINK_VERSION}.tgz codex-link install --server ${origin} --token ${token}`;
     const host = new URL(origin).host;
     const paragraph = [
-      `请帮我把这台电脑上的 Codex 连接到凌波创作平台(${host}),用于给我自己的作品写文字和出图。`,
-      "请在终端里运行下面这条命令(需要 Node.js 20 或更高版本)。它会安装一个后台连接程序,登录电脑后自动运行,只负责把凌波发来的任务交给这台电脑上的 Codex,再把结果送回凌波;它不会运行其他命令,也不会读写我的文件。",
+      `请帮我把这台电脑上的 Codex 接入凌波（ActiWave）创作中心（${host}），让我用自己的 Codex 为我本人的作品生成文字和图片。`,
       "",
-      command,
+      "1. 检查 Node.js 是否为 20 或更新版本。如果没有，告诉我如何安装，先不要继续。",
+      "2. 运行下面的命令。它会安装凌波本机连接器，并设为登录电脑后在后台自动运行。连接器只负责把凌波发来的任务交给这台电脑上的 Codex，再把结果送回凌波，不会运行其他命令，也不会读写我的文件。命令需要联网，请先征得我的同意：",
+      `   ${command}`,
+      "3. 把命令输出的最后一行原样告诉我。",
       "",
-      "运行结束后,请把输出的最后一行原样告诉我。这条命令里的连接口令 10 分钟内有效,只能使用一次。",
+      "连接口令 10 分钟内有效，只能使用一次。日后要断开，在凌波的「自带模型」页点「断开」即可，连接器会自动停止并卸下。",
     ].join("\n");
     return { expiresAt: iso(expiresAt), command, paragraph };
   }
@@ -326,7 +382,69 @@ export class CodexLinkService implements OnModuleInit, OnModuleDestroy {
     return { ok: true };
   }
 
-  // ---------- 平台内部:排任务、等结果(第二期起文字技能和小秘书用) ----------
+  // ---------- 平台内部:选路、排任务、等结果(文字技能、出图和小秘书用) ----------
+
+  /**
+   * 这次文字调用走不走创作者本机(ADR-092 第二期)。named = 作品里点名了「我的 Codex」:用不了时抛错(不换平台模型)。
+   * 没点名时:套餐开了、渠道开着、技能允许、「创作时默认使用我的 Codex」开着、连着电脑,才走本机;否则返回 null 走平台模型。
+   * 网页「改用平台模型」(x-ai-route: platform)时一律返回 null。小秘书发起的调用第四期再接,这里返回 null。
+   */
+  async textRoute(userId: string | undefined, skill: string, opts: { named?: boolean; origin?: string } = {}): Promise<LocalTextRoute | null> {
+    if (!userId || platformForced() || (opts.origin && opts.origin !== "manual" && opts.origin !== "batch")) return null;
+    const named = opts.named === true;
+    const [allowed, device, prefs, [row], [settings]] = await Promise.all([
+      hasCodexFeature(db, userId), this.activeDevice(userId), this.prefs(userId),
+      db.select({ model: cAiModels, channel: cAiChannels }).from(cAiModels).innerJoin(cAiChannels, eq(cAiChannels.id, cAiModels.channelId))
+        .where(and(eq(cAiModels.key, LOCAL_TEXT_MODEL), eq(cAiChannels.protocol, CREATOR_LOCAL))).limit(1),
+      db.select({ allow: cAiSkillSettings.allowCreatorLocal }).from(cAiSkillSettings).where(eq(cAiSkillSettings.skill, skill)).limit(1),
+    ]);
+    const unusable = (detail: string) => {
+      if (named) throw localModelError("disabled", skill, detail);
+      return null;
+    };
+    if (!allowed) return unusable("所在套餐没有开通「自带模型」，请换一个模型");
+    if (!row || !row.channel.enabled || row.model.scope === "offline") return unusable("平台暂停了「我的 Codex」，请换一个模型");
+    if (settings && !settings.allow) return unusable(`「${skillLabel(skill)}」不能使用「我的 Codex」，请换一个模型`);
+    if (!device) return unusable("还没有连接电脑，请先在「自带模型」页连接，或者换一个模型");
+    if (!named && !prefs.createOn) return null;
+    return { device, channel: row.channel, model: row.model, ...pickModel(device, prefs.createModel, prefs.createEffort, RECOMMENDED.create) };
+  }
+
+  /**
+   * 选模型的地方列出的「我的 Codex（本机）」:套餐开了、平台没暂停、技能允许、连着电脑才能选;
+   * 用不了时给原因(选择器只在作品还选着它时显示,标「（已停用）」)。渠道不在(迁移前)、套餐没有这项功能且从没连过电脑时返回 null。
+   */
+  async textOption(userId: string, skill: string): Promise<{ name: string; device: string | null; online: boolean; problem: string | null } | null> {
+    const [allowed, device, [row], [settings]] = await Promise.all([
+      hasCodexFeature(db, userId), this.activeDevice(userId),
+      db.select({ model: cAiModels, channel: cAiChannels }).from(cAiModels).innerJoin(cAiChannels, eq(cAiChannels.id, cAiModels.channelId))
+        .where(and(eq(cAiModels.key, LOCAL_TEXT_MODEL), eq(cAiChannels.protocol, CREATOR_LOCAL))).limit(1),
+      db.select({ allow: cAiSkillSettings.allowCreatorLocal }).from(cAiSkillSettings).where(eq(cAiSkillSettings.skill, skill)).limit(1),
+    ]);
+    if (!row) return null;
+    // 套餐没有这项功能、也从没连过电脑的创作者:选项里不出现(连过的保留,作品还选着它时显示原因)
+    if (!allowed && !(await db.select({ id: cCodexLinkDevices.id }).from(cCodexLinkDevices).where(eq(cCodexLinkDevices.userId, userId)).limit(1)).length) return null;
+    const problem = !allowed ? "你的套餐已不包含「自带模型」，请换一个模型"
+      : !row.channel.enabled || row.model.scope === "offline" ? "平台暂停了「我的 Codex」，请换一个模型"
+      : settings && !settings.allow ? "写提示词现在不能使用「我的 Codex」，请换一个模型"
+      : !device ? "还没有连接电脑，请先在「自带模型」页连接"
+      : null;
+    return { name: row.model.name, device: device?.name ?? null, online: !!device && Date.now() - device.lastSeenAt.getTime() < ONLINE_MS, problem };
+  }
+
+  /** 交给本机写文字的模型适配器 */
+  localTextProvider(route: LocalTextRoute, job: { userId: string; skill: string; projectId?: string | null }): CodexLocalProvider {
+    const runner: LocalJobRunner = {
+      enqueue: (input) => this.enqueue(input),
+      wait: (id, signal) => this.wait(id, signal),
+      deviceName: async (id) => {
+        if (!id) return route.device.name;
+        const [d] = await db.select({ name: cCodexLinkDevices.name }).from(cCodexLinkDevices).where(eq(cCodexLinkDevices.id, id));
+        return d?.name ?? route.device.name;
+      },
+    };
+    return new CodexLocalProvider(runner, { ...job, model: route.codexModel, effort: route.effort });
+  }
 
   /** 这位用户现在有没有在线的电脑 */
   async online(userId: string): Promise<CCodexLinkDeviceRow | null> {

@@ -227,6 +227,11 @@ export function computeLayout(): Record<string, { x: number; y: number }> {
 export class WizardService {
   constructor(private readonly llm: LlmService) {}
 
+  /** 生成的并发名额:三段都走创作者本机时不占(ADR-092) */
+  slot(user: AuthUser, signal?: AbortSignal): Promise<() => void> {
+    return this.llm.textSlot("wizard.design", { userId: user.id }, signal);
+  }
+
   /** 第 1 步「让 AI 润色」:单次同步调用,结果填回表单可再编辑 */
   async polish(user: AuthUser, input: WizardPolishInput): Promise<WizardPolishResult> {
     const { data } = await this.llm.runSkillOnce("wizard.polish", input, {

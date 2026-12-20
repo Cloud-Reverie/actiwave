@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { useCan, useCreatorCredits } from "@actiwave/api/react";
+import { useCan, useCodexLinkStatus, useCreatorCredits } from "@actiwave/api/react";
 import { points } from "@/lib/usage-format";
 import { projectIdFromPath } from "@/lib/immersive";
 import { usePrefetchProjectTab } from "@/lib/project-prefetch";
@@ -32,6 +32,8 @@ export function CreateSidebar() {
   const prefetch = usePrefetchProjectTab(id);
   // 「规划中」的入口点进去没有东西,只给管理员看(UI 巡检 2026-12)
   const canAdmin = useCan("/admin").data?.allowed === true;
+  // 「自带模型」只给套餐开了这项功能的创作者看(ADR-092)
+  const ownModels = useCodexLinkStatus().data?.allowed === true;
   return (
     <SidebarShell
       areaName="创作中心"
@@ -139,6 +141,19 @@ export function CreateSidebar() {
           short: "额度",
           badge: <CreditsBadge />,
         },
+        ...(ownModels
+          ? [
+              {
+                label: "自带模型",
+                href: "/create/own-models",
+                matchPrefix: "/create/own-models",
+                live: true,
+                icon: <NavIcon name="own-models" />,
+                short: "自带",
+                badge: <span className="menu-tag">实验</span>,
+              },
+            ]
+          : []),
         {
           label: "资产库",
           href: "/create/assets",
