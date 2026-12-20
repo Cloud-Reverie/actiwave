@@ -91,16 +91,23 @@ export function readSettings(raw: unknown): { settings: AssistantSettings; inval
 export interface TurnLimits {
   maxSteps: number;
   turnCostLimitMilli: number;
+  /** 创作者自己设的每轮点数上限(毫点,小秘书区 · 设置):设了就代替平台的费用软上限(可高可低);没设按 turnCostLimitMilli */
+  turnPointLimitMpt?: number;
   effort: AssistantEffort;
   maxOutputTokens: number;
   repeatErrorLimit: number;
 }
 
-export function turnLimits(settings: AssistantSettings, planId?: string | null): TurnLimits {
+/** 创作者自设的每轮点数上限:1 到 1000 点(按毫点存) */
+export const OWN_TURN_LIMIT_MIN_MPT = 1_000;
+export const OWN_TURN_LIMIT_MAX_MPT = 1_000_000;
+
+export function turnLimits(settings: AssistantSettings, planId?: string | null, ownLimitMpt?: number | null): TurnLimits {
   const override = planId ? settings.planOverrides[planId] : undefined;
   return {
     maxSteps: override?.maxSteps ?? settings.maxSteps,
     turnCostLimitMilli: override?.turnCostLimitMilli ?? settings.turnCostLimitMilli,
+    ...(ownLimitMpt ? { turnPointLimitMpt: ownLimitMpt } : {}),
     effort: settings.effort,
     maxOutputTokens: settings.maxOutputTokens,
     repeatErrorLimit: settings.repeatErrorLimit,

@@ -1414,6 +1414,8 @@ export const cAssistantPrefs = pgTable(
     persona: text("persona").notNull().default("lan"),
     traits: text("traits").array().notNull().default(sql`'{}'::text[]`),
     mode: text("mode").$type<(typeof ASSISTANT_MODE_VALUES)[number]>().notNull().default("preview"),
+    /** 自己设的每轮点数上限(毫点),代替平台的费用软上限;空 = 按平台的(0055 起) */
+    turnLimitMpt: integer("turn_limit_mpt"),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [check("c_assistant_prefs_mode", sql`${t.mode} in ('preview', 'direct')`)],

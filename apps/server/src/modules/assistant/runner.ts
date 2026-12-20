@@ -539,7 +539,12 @@ export class AssistantRunner {
           .set({ steps: state.steps, usage: state.usage, modelKey: state.modelKey, heartbeatAt: new Date() })
           .where(eq(cAssistantRuns.id, run.id));
         if (state.endedBy === "repeat_error" || state.endedBy === "ask_user" || state.endedBy === "confirm") return "end";
-        if (state.costMilli + state.draftMilli >= limits.turnCostLimitMilli) {
+        // 创作者自己设了每轮点数上限就只按它(可高可低,Cynthia 2026-12-20),按这一轮已扣的点数(对话加起草);
+        // 没设就按平台的费用软上限(按成本)
+        const overLimit = limits.turnPointLimitMpt
+          ? state.chatMpt + state.draftMpt >= limits.turnPointLimitMpt
+          : state.costMilli + state.draftMilli >= limits.turnCostLimitMilli;
+        if (overLimit) {
           state.endedBy = "cost_limit";
           return "end";
         }

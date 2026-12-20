@@ -166,13 +166,16 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
       const model = await this.modelState();
       if (!model.ready) reason = `小秘书暂时用不了:${model.problem}`;
     }
-    return { enabled: reason === null, reason, persona: voice.view, traits: voice.traits, mode: voice.mode };
+    return { enabled: reason === null, reason, persona: voice.view, traits: voice.traits, mode: voice.mode, turnLimitMpt: voice.turnLimitMpt };
   }
 
-  async patchPrefs(user: AuthUser, patch: { persona?: string; traits?: string[]; mode?: "preview" | "direct" }): Promise<AssistantStatus> {
+  async patchPrefs(user: AuthUser, patch: { persona?: string; traits?: string[]; mode?: "preview" | "direct"; turnLimitMpt?: number | null }): Promise<AssistantStatus> {
     if (patch.persona) await this.personas.checkPersonaRef(user.id, patch.persona);
     const current = await this.personas.voiceOf(user.id);
-    const next = { persona: patch.persona ?? current.personaId, traits: patch.traits ?? current.traits, mode: patch.mode ?? current.mode };
+    const next = {
+      persona: patch.persona ?? current.personaId, traits: patch.traits ?? current.traits, mode: patch.mode ?? current.mode,
+      turnLimitMpt: patch.turnLimitMpt !== undefined ? patch.turnLimitMpt : current.turnLimitMpt,
+    };
     await db.insert(cAssistantPrefs).values({ userId: user.id, ...next, updatedAt: new Date() })
       .onConflictDoUpdate({ target: cAssistantPrefs.userId, set: { ...next, updatedAt: new Date() } });
     return this.status(user);
@@ -267,7 +270,8 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
       content = composeUserMessage({ workContext, memo: n === 0 ? memoBlock(memo) : undefined, updates, cue: body.cue, direct: voice.mode === "direct", text: body.text });
     }
     const [plan] = await db.select({ planId: cAiUserPlans.planId }).from(cAiUserPlans).where(eq(cAiUserPlans.userId, user.id));
-    const limits = turnLimits(settings, plan?.planId ?? null);
+    // 对话轮才用创作者自设的点数上限(代替平台的费用软上限);确认卡的动作轮按平台的,不按它停
+    const limits = turnLimits(settings, plan?.planId ?? null, voice.turnLimitMpt);
 
     const run = await db.transaction(async (tx) => {
       // 同一个用户的发起一个一个来:并发上限和「对话里已有一轮」的判断不会被同时到达的请求绕过

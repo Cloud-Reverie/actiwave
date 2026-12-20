@@ -3813,6 +3813,12 @@
           "notNull": true,
           "default": "'preview'"
         },
+        "turn_limit_mpt": {
+          "name": "turn_limit_mpt",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
         "updated_at": {
           "name": "updated_at",
           "type": "timestamp with time zone",

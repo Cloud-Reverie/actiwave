@@ -7,7 +7,7 @@
 import { z } from "zod";
 import { ASSISTANT_MODE_VALUES, ASSISTANT_RUN_STATUS_VALUES, ASSISTANT_THREAD_STATUS_VALUES } from "@actiwave/db/enums";
 import {
-  ActionProposalSchema, ACTION_KINDS, AssistantMemoSchema, AVATAR_COLORS, CustomPersonaFields, CustomPersonaInputSchema, MEDIA_KINDS, MediaAnswersSchema, AssistantSettingsPatchSchema, AssistantSettingsSchema, PERSONA_IDS, TEMPER_IDS, TRAIT_IDS, TraitsSchema, withTemperRule,
+  ActionProposalSchema, ACTION_KINDS, AssistantMemoSchema, OWN_TURN_LIMIT_MAX_MPT, OWN_TURN_LIMIT_MIN_MPT, AVATAR_COLORS, CustomPersonaFields, CustomPersonaInputSchema, MEDIA_KINDS, MediaAnswersSchema, AssistantSettingsPatchSchema, AssistantSettingsSchema, PERSONA_IDS, TEMPER_IDS, TRAIT_IDS, TraitsSchema, withTemperRule,
 } from "@actiwave/assistant/contract";
 import { defineEndpoint } from "./common";
 import { LedgerEntrySchema } from "./usage";
@@ -64,6 +64,8 @@ export const AssistantStatusSchema = z.object({
   /** 做事侧重,按优先级排 */
   traits: z.array(AssistantTraitSchema),
   mode: AssistantModeSchema,
+  /** 自己设的每轮点数上限(毫点),代替平台的费用软上限;null = 按平台的 */
+  turnLimitMpt: z.number().int().nullable(),
 });
 export type AssistantStatus = z.infer<typeof AssistantStatusSchema>;
 
@@ -71,6 +73,8 @@ export const AssistantPrefsPatchSchema = z.object({
   persona: AssistantPersonaRefSchema.optional(),
   traits: TraitsSchema.optional(),
   mode: AssistantModeSchema.optional(),
+  /** 每轮点数上限(毫点,1 到 1000 点);null 去掉 */
+  turnLimitMpt: z.number().int().min(OWN_TURN_LIMIT_MIN_MPT, "每轮上限至少 1 点").max(OWN_TURN_LIMIT_MAX_MPT, "每轮上限最多 1000 点").nullable().optional(),
 });
 export type AssistantPrefsPatch = z.input<typeof AssistantPrefsPatchSchema>;
 
@@ -574,7 +578,7 @@ export const assistantEndpoints = [
     response: AssistantStatusSchema, successStatus: 200,
   }),
   defineEndpoint({
-    method: "PATCH", path: "/api/creator/assistant/prefs", summary: "改我的人设或默认模式", tag: creatorTag, auth: true,
+    method: "PATCH", path: "/api/creator/assistant/prefs", summary: "改我的人设、做事侧重、默认模式或每轮点数上限", tag: creatorTag, auth: true,
     body: AssistantPrefsPatchSchema, response: AssistantStatusSchema, successStatus: 200,
   }),
   defineEndpoint({

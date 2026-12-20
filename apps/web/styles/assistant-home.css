@@ -1420,3 +1420,39 @@ button.ah-pp-chip-x {
 .ah-rows th {
   white-space: nowrap;
 }
+/* 设置 · 每轮花费上限:自定义点数 */
+.ah-limit-form {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+}
+.ah-limit-form label {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink);
+  font-size: 14px;
+}
+.ah-limit-form input {
+  width: 96px;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--bg-island);
+  color: var(--ink);
+  font: inherit;
+  font-size: 16px;
+}
+.ah-limit-form input:focus {
+  border-color: var(--wave);
+  outline: 0;
+}
+.ah-field-error {
+  color: var(--danger);
+  font-size: 13px;
+}

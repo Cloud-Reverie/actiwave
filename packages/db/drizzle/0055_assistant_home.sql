@@ -1,6 +1,6 @@
 -- 小秘书区(头像菜单里的「小秘书」,和创作端、管理端并列):创作备忘按作品存一份、自定义人设、做事侧重。
 -- 新建 c_assistant_memos(一位用户在一部作品上一份备忘)和 c_assistant_personas(自定义人设);
--- c_assistant_prefs 加 traits(做事侧重);c_assistant_runs 加 custom_persona(发起时抄下的自定义人设)和 traits。
+-- c_assistant_prefs 加 traits(做事侧重)和 turn_limit_mpt(自己设的每轮点数上限);c_assistant_runs 加 custom_persona(发起时抄下的自定义人设)和 traits。
 -- 备忘以前存在每个对话上(c_assistant_threads.memo,新对话抄最近一个对话的):先把每位用户在每部作品上最近一个对话的备忘
 -- 搬进 c_assistant_memos,再删掉那一列(memo_seen 留着:每个对话里模型最近看到的是哪一版)。
 -- 另给创作者角色加 /api/creator/assistant/* 的 PUT 授权(改作品备忘用 PUT;0054 只加了 GET、POST、PATCH、DELETE)。
@@ -29,6 +29,7 @@ CREATE TABLE "c_assistant_personas" (
 );
 --> statement-breakpoint
 ALTER TABLE "c_assistant_prefs" ADD COLUMN "traits" text[] DEFAULT '{}'::text[] NOT NULL;--> statement-breakpoint
+ALTER TABLE "c_assistant_prefs" ADD COLUMN "turn_limit_mpt" integer;--> statement-breakpoint
 ALTER TABLE "c_assistant_runs" ADD COLUMN "custom_persona" jsonb;--> statement-breakpoint
 ALTER TABLE "c_assistant_runs" ADD COLUMN "traits" text[] DEFAULT '{}'::text[] NOT NULL;--> statement-breakpoint
 ALTER TABLE "c_assistant_memos" ADD CONSTRAINT "c_assistant_memos_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint

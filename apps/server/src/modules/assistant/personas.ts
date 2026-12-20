@@ -29,6 +29,8 @@ export interface UserVoice {
   custom: CustomPersonaSpec | null;
   traits: TraitId[];
   mode: "preview" | "direct";
+  /** 自己设的每轮点数上限(毫点),代替平台的费用软上限;null = 按平台的 */
+  turnLimitMpt: number | null;
 }
 
 const specOf = (row: CAssistantPersonaRow): CustomPersonaSpec => ({
@@ -56,6 +58,7 @@ export class AssistantPersonasService {
     const [prefs] = await db.select().from(cAssistantPrefs).where(eq(cAssistantPrefs.userId, userId));
     const traits = readTraits(prefs?.traits);
     const mode = prefs?.mode ?? "preview";
+    const turnLimitMpt = prefs?.turnLimitMpt ?? null;
     const ref = prefs?.persona ?? DEFAULT_PERSONA;
     if (!isPresetId(ref)) {
       const [row] = /^[0-9a-f-]{36}$/i.test(ref)
@@ -63,11 +66,11 @@ export class AssistantPersonasService {
         : [];
       if (row) {
         const spec = specOf(row);
-        return { personaId: row.id, view: customView({ ...spec, id: row.id, sample: row.sample }), source: { kind: "custom", spec }, custom: spec, traits, mode };
+        return { personaId: row.id, view: customView({ ...spec, id: row.id, sample: row.sample }), source: { kind: "custom", spec }, custom: spec, traits, mode, turnLimitMpt };
       }
     }
     const id = isPresetId(ref) ? ref : DEFAULT_PERSONA;
-    return { personaId: id, view: presetView(id), source: { kind: "preset", persona: PERSONAS[id] }, custom: null, traits, mode };
+    return { personaId: id, view: presetView(id), source: { kind: "preset", persona: PERSONAS[id] }, custom: null, traits, mode, turnLimitMpt };
   }
 
   private async slotsOf(userId: string): Promise<number> {

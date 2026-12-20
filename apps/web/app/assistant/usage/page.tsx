@@ -5,7 +5,7 @@
  * 月份按北京时间划分(和账单的月份一致)。
  */
 import type { AssistantUsageRow } from "@actiwave/api";
-import { useAssistantUsage, useCreatorCredits } from "@actiwave/api/react";
+import { useAssistantStatus, useAssistantUsage, useCreatorCredits } from "@actiwave/api/react";
 import Link from "next/link";
 import { useState } from "react";
 import { ListPager } from "@/components/list-view";
@@ -59,6 +59,7 @@ export default function AssistantUsage() {
   const [projectId, setProjectId] = useState("");
   const [page, setPage] = useState(1);
   const usage = useAssistantUsage({ month, projectId: projectId || undefined, page, pageSize: PAGE_SIZE });
+  const own = useAssistantStatus().data?.turnLimitMpt ?? null;
   const credits = useCreatorCredits();
   const pools = (credits.data?.pools ?? []).filter((p) => p.assistantRank !== null);
   const balance = pools.reduce((n, p) => n + p.balanceMpt, 0);
@@ -118,8 +119,15 @@ export default function AssistantUsage() {
           <h2>单轮上限</h2>
           <p className="ah-limit">
             最多 <strong>{usage.data?.limits.maxSteps ?? "—"}</strong> 步
+            {own !== null && (
+              <>
+                {" · "}自设 <strong>{own / 1000}</strong> 点
+              </>
+            )}
           </p>
-          <p className="ah-note ah-flat">达到步数或费用上限时暂停，并询问是否继续。</p>
+          <p className="ah-note ah-flat">
+            达到步数或{own !== null ? "自设的点数" : "费用上限"}时暂停，并询问是否继续。<Link href="/assistant/settings">在设置中修改</Link>
+          </p>
         </section>
       </div>
       <div className="ah-toolbar">
