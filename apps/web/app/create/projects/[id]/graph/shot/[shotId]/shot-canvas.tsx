@@ -1133,7 +1133,7 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
   const edgeById = useMemo(() => new Map((canvas?.edges ?? []).map((e) => [e.id, e])), [canvas]);
   const flowEdges = useMemo<Edge[]>(() => {
     if (!canvas || !shown) return [];
-    return canvas.edges.flatMap((e) => {
+    return canvas.edges.flatMap((e): Edge[] => {
       let source = formatNodeRef(e.from.node);
       let sourceHandle = e.from.port;
       if (e.from.node.kind === "shot" && e.from.node.id === shown.id) {
@@ -1143,6 +1143,10 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
       }
       const target = formatNodeRef(e.to.node);
       if (!placedByKey.has(source) || !placedByKey.has(target)) return [];
+      // 主轴的顺序线只是读的:不能点、不能选,点上去等于点空白处
+      if (e.style === "axis") {
+        return [{ id: e.id, source, sourceHandle, target, targetHandle: e.to.port, className: "shc-edge axis", selectable: false, deletable: false, focusable: false, interactionWidth: 0, zIndex: 0 }];
+      }
       const deletable = !locked && edgeDeleteOps(e) !== null;
       // 画面连线:当前模型用不上的标琥珀色;二选一时没用的那一边变淡
       const port = imagePortOf(e.to);

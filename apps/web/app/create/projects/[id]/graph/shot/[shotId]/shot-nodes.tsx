@@ -278,7 +278,10 @@ export const BeatNode = memo(function BeatNode({ data, selected }: NodeProps) {
       {...(locked ? {} : drop.dropProps)}
       title={!locked && drop.armed ? "点这里设为这一拍的指定成片" : undefined}
     >
+      {/* 主轴:左边中间接入口线和上一拍的顺序线,右边中间接下一拍(最后一拍接播完去向);触发口放在右下,不和主轴叠在一起 */}
       <Handle type="target" id="entry" position={Position.Left} isConnectable={false} className="shc-anchor" />
+      <Handle type="target" id="prev" position={Position.Left} isConnectable={false} className="shc-anchor" />
+      <Handle type="source" id="next" position={Position.Right} isConnectable={false} className="shc-anchor" />
       <header className="shc-beat-head">
         <strong>{String(d.index + 1).padStart(2, "0")}</strong>
         <span>{b.shotSize}</span>
@@ -308,6 +311,7 @@ export const BeatNode = memo(function BeatNode({ data, selected }: NodeProps) {
         position={Position.Right}
         isConnectable={!locked && !d.triggerUsed}
         className="shc-port port-trigger"
+        style={{ top: "76%" }}
         title="触发：这一拍播完弹出交互（拖到选择卡上）"
       />
       <Handle
@@ -319,7 +323,7 @@ export const BeatNode = memo(function BeatNode({ data, selected }: NodeProps) {
         style={{ left: "auto", right: 24 }}
         title="视频：拖到选择卡的待机画面口"
       />
-      {d.last && <Handle type="source" id="out" position={Position.Right} isConnectable={false} className="shc-anchor" style={{ top: "70%" }} />}
+      {d.last && <Handle type="source" id="out" position={Position.Right} isConnectable={false} className="shc-anchor" />}
     </div>
   );
 });
