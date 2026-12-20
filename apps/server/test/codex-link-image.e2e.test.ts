@@ -215,7 +215,7 @@ describe("出图走我的 Codex", () => {
     expect((await runsOf(assetId))[0]).toMatchObject({ status: "succeeded", input: { appliedRequest: { local: true, device: "林夏的电脑", codexModel: "gpt-6.2-sol", outputWidth: 320 } } });
     const ledger = await ledgerOf(run!.id);
     expect(ledger).toMatchObject({ status: "settled", chargedMpt: 0, costMilli: 0, poolId: null, upstream: "gpt-6.2-sol", projectId });
-    expect(ledger.usage).toMatchObject({ images: 1, local: { device: "林夏的电脑", model: "gpt-6.2-sol", effort: "medium", ms: 41000 } });
+    expect(ledger.usage).toMatchObject({ images: 1, local: { device: "林夏的电脑", model: "gpt-6.2-sol", effort: "medium", ms: 41000, os: "darwin", link: "0.1.0", codex: "0.179.0" } });
   });
 
   it("交回的图不合格(太小):任务按没通过检查失败,预占释放;「改用平台模型重试」按平台模型出", async () => {

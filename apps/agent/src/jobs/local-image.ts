@@ -82,11 +82,12 @@ export async function advanceLocal(run: GenerationExecution, asset: typeof cAsse
     return fail(deps, run, token, codexFailureMessage('codex', '收到的图片没有保存好，请重试'));
   }
   const applied = (input.appliedRequest ?? {}) as Record<string, unknown>;
-  const [device] = job.deviceId ? await deps.db.select({ name: cCodexLinkDevices.name }).from(cCodexLinkDevices).where(eq(cCodexLinkDevices.id, job.deviceId)) : [];
+  const [device] = job.deviceId ? await deps.db.select({ name: cCodexLinkDevices.name, os: cCodexLinkDevices.os, link: cCodexLinkDevices.linkVersion, codex: cCodexLinkDevices.codexVersion })
+    .from(cCodexLinkDevices).where(eq(cCodexLinkDevices.id, job.deviceId)) : [];
   const ok = await updateExecution(deps.db, run.id, token, {
     status: 'succeeded', error: null, leaseExpiresAt: null,
     result: { url: '', storageKey, sha256, size, ext },
-    input: { ...input, appliedRequest: { ...applied, local: true, device: device?.name ?? null, codexModel: strOf(r.model) ?? null, codexEffort: strOf(r.effort) ?? null,
+    input: { ...input, appliedRequest: { ...applied, local: true, device: device?.name ?? null, deviceOs: device?.os ?? null, linkVersion: device?.link ?? null, codexVersion: device?.codex ?? null, codexModel: strOf(r.model) ?? null, codexEffort: strOf(r.effort) ?? null,
       ms: numOf(r.ms), outputWidth: numOf(r.width), outputHeight: numOf(r.height) } },
   });
   // 流水上的上游模型记实际用的 Codex 模型(和本机写文字一样)

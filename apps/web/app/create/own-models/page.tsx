@@ -68,6 +68,10 @@ function Unconnected({ onConnect }: { onConnect: () => void }) {
       <h3>使用前提</h3>
       <ol className="own-needs">
         <li>
+          <b>一台 macOS 电脑</b>
+          <span>目前只支持 macOS，Windows 和 Linux 稍后开放。</span>
+        </li>
+        <li>
           <b>电脑上已安装 Codex，并已使用 ChatGPT 账号登录</b>
           <span>命令行、桌面应用或编辑器插件均可；连接时由你的 Codex 自己完成检查和安装。</span>
         </li>
@@ -187,12 +191,17 @@ function Connected({ status, device, onConnect }: { status: CodexLinkStatus; dev
       <DeviceCard device={device} onDisconnect={() => setConfirm(true)} />
       {device.outdated && (
         <p className="own-warn" role="alert">
-          这台电脑上的连接器版本太旧（{device.linkVersion}，至少需要 {status.link.minVersion}），暂时收不到任务。请点「重新连接」，把新的一段话发给 Codex。
+          这台电脑上的连接器版本太旧（{device.linkVersion}，至少需要 {status.link.minVersion}），暂时收不到任务。连接器会自动更新；如果几分钟后仍是这样，请点「重新连接」，把新的一段话发给 Codex。
         </p>
       )}
       {!device.online && !device.outdated && (
         <p className="own-warn" role="status">
           电脑现在离线。交给它的任务不会自动改用平台模型，会先询问你。请确认电脑已开机、联网，连接器会自动重新连上。
+        </p>
+      )}
+      {device.agentsMdBytes != null && (
+        <p className="own-note" role="note">
+          这台电脑的 Codex 设有全局说明（Codex 目录下的 AGENTS.md），它会一并影响写出的文字和图片。如果结果的语言或风格不符合预期，可以先检查这个文件。凌波不读取它的内容。
         </p>
       )}
       <div className="own-device-actions">

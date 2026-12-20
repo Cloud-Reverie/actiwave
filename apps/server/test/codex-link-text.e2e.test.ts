@@ -121,13 +121,17 @@ describe("走我的 Codex", () => {
 
     const row = await lastLedger();
     expect(row).toMatchObject({ skill: SKILL, modelKey: "codex-local-text", upstream: "gpt-6.2-sol", status: "settled", chargedMpt: 0, poolId: null, projectId });
-    expect(row.usage).toMatchObject({ local: { device: "林夏的电脑", model: "gpt-6.2-sol", effort: "medium", ms: 8200 } });
+    expect(row.usage).toMatchObject({ local: { device: "林夏的电脑", model: "gpt-6.2-sol", effort: "medium", ms: 8200, os: "darwin", link: "0.1.0", codex: "0.179.0" } });
     const [job2] = await db.select().from(cCodexLinkJobs).where(eq(cCodexLinkJobs.id, job!.id));
     expect(job2).toMatchObject({ projectId, skill: SKILL, status: "done" });
 
     const mine = await app.inject({ method: "GET", url: "/api/creator/usage", headers: creator.headers });
     const item = mine.json().items.find((i: { id: string }) => i.id === row.id);
     expect(item).toMatchObject({ pool: null, local: { device: "林夏的电脑", model: "gpt-6.2-sol", effort: "medium" } });
+    // 后台调用详情:执行设备(系统、连接器和 Codex 版本)和用时
+    const detail = await app.inject({ method: "GET", url: `/api/admin/ai/usage/ledger/${row.id}`, headers: admin });
+    expect(detail.statusCode, detail.body).toBe(200);
+    expect(detail.json()).toMatchObject({ chargedMpt: 0, local: { device: "林夏的电脑", os: "darwin", link: "0.1.0", codex: "0.179.0", ms: 8200 } });
   });
 
   it("设置里选的模型和强度跟着走;选的模型电脑上没有时交给 Codex 默认", async () => {

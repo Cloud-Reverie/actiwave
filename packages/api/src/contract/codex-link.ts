@@ -64,6 +64,8 @@ export const CodexLinkDeviceSchema = z.object({
   lastSeenAt: z.string(),
   /** 连接器版本低于最低要求,收不到任务,要重新连接一次 */
   outdated: z.boolean(),
+  /** 这台电脑的 Codex 有全局说明(AGENTS.md)时它的大小(字节):会影响生成结果,页面上提示;没有为 null */
+  agentsMdBytes: z.number().int().nullable(),
 });
 export type CodexLinkDevice = z.infer<typeof CodexLinkDeviceSchema>;
 
@@ -97,6 +99,8 @@ const ReportSchema = z.object({
   linkVersion: z.string().trim().regex(/^\d+\.\d+\.\d+$/),
   planType: z.string().trim().max(40).nullable(),
   models: z.array(CodexLinkModelSchema).max(50),
+  /** Codex 的全局说明(~/.codex/AGENTS.md 或 AGENTS.override.md)有多大,没有为 null;只报大小,不传内容 */
+  agentsMdBytes: z.number().int().min(0).max(100_000_000).nullable().optional(),
 });
 export const CodexLinkRedeemSchema = ReportSchema.extend({
   token: z.string().trim().min(10).max(200),
@@ -117,6 +121,8 @@ export const CodexLinkSettingsSchema = z.object({
   pollSec: z.number().int(),
   minVersion: z.string(),
   latestVersion: z.string(),
+  /** 最新版安装包的 sha256(平台上有这个包时才有):连接器自动更新时下载 /api/codex-link/pkg/codex-link-<latestVersion>.tgz 并核对它 */
+  latestSha256: z.string().nullable(),
 });
 export type CodexLinkSettings = z.infer<typeof CodexLinkSettingsSchema>;
 export const CodexLinkRedeemResultSchema = z.object({

@@ -31,21 +31,13 @@ import { storage } from "../../infra/storage";
 import { env } from "../../config";
 import { skillLabel } from "@actiwave/db/skills";
 import { DONE_CHANNEL, JOBS_CHANNEL, hasCodexFeature, revokeDevicesOf } from "./devices";
-import { CREATOR_LOCAL, CodexLocalProvider, LOCAL_TEXT_MODEL, localModelError, platformForced, type LocalJobRunner } from "./local-text";
+import { CREATOR_LOCAL, CodexLocalProvider, LOCAL_TEXT_MODEL, localDeviceOf, localModelError, platformForced, type LocalJobRunner } from "./local-text";
 import { imageKeyOf, imageProblem, mimeOfKey } from "./local-image";
+import { LINK_VERSION, MIN_LINK_VERSION, SUPPORTED_OS } from "./version";
 import { parseStepReply, stepPayloadOf } from "./local-assistant";
 import type { KernelResponder } from "@actiwave/assistant-kernel";
 
-/** 连接器的版本:读包里的 package.json(安装包按这个版本号打) */
-export const LINK_VERSION: string = (() => {
-  for (const dir of [resolve(process.cwd(), "../../packages/codex-link"), resolve(__dirname, "../../../../../packages/codex-link")]) {
-    const file = resolve(dir, "package.json");
-    if (existsSync(file)) return (JSON.parse(readFileSync(file, "utf8")) as { version: string }).version;
-  }
-  return "0.0.0";
-})();
-/** 低于这个版本的连接器领不到任务(协议不兼容时调高,创作者重新连接一次即可) */
-export const MIN_LINK_VERSION = "0.1.0";
+export { LINK_VERSION, MIN_LINK_VERSION };
 
 const TOKEN_TTL_MS = 10 * 60_000;
 /** 最近这么久内有心跳算在线 */
@@ -184,7 +176,24 @@ export class CodexLinkService implements OnModuleInit, OnModuleDestroy {
 
   private async settings(): Promise<CodexLinkSettings> {
     const o = await this.options();
-    return { textLanes: o.textLanes, imageLanes: o.imageLanes, heartbeatSec: HEARTBEAT_SEC, pollSec: POLL_SEC, minVersion: MIN_LINK_VERSION, latestVersion: LINK_VERSION };
+    return {
+      textLanes: o.textLanes, imageLanes: o.imageLanes, heartbeatSec: HEARTBEAT_SEC, pollSec: POLL_SEC,
+      minVersion: MIN_LINK_VERSION, latestVersion: LINK_VERSION, latestSha256: this.packageSha256(),
+    };
+  }
+
+  private pkgSha: { at: number; sha: string | null } | null = null;
+  /** 最新版安装包的摘要(连接器自动更新时核对);包不在时为 null,连接器就不更新。读一次记一分钟 */
+  private packageSha256(): string | null {
+    if (this.pkgSha && Date.now() - this.pkgSha.at < 60_000) return this.pkgSha.sha;
+    let sha: string | null = null;
+    try {
+      sha = createHash("sha256").update(this.packageFile(`codex-link-${LINK_VERSION}.tgz`)).digest("hex");
+    } catch {
+      sha = null;
+    }
+    this.pkgSha = { at: Date.now(), sha };
+    return sha;
   }
 
   // ---------- 创作端 ----------
@@ -212,6 +221,7 @@ export class CodexLinkService implements OnModuleInit, OnModuleDestroy {
         online: Date.now() - device.lastSeenAt.getTime() < ONLINE_MS,
         connectedAt: iso(device.connectedAt), lastSeenAt: iso(device.lastSeenAt),
         outdated: versionLess(device.linkVersion, MIN_LINK_VERSION),
+        agentsMdBytes: device.agentsMdBytes,
       },
       prefs,
       recommended: { create: { ...RECOMMENDED.create }, assistant: { ...RECOMMENDED.assistant } },
@@ -265,7 +275,7 @@ export class CodexLinkService implements OnModuleInit, OnModuleDestroy {
     const paragraph = [
       `请帮我把这台电脑上的 Codex 接入凌波（ActiWave）创作中心（${host}），让我用自己的 Codex 为我本人的作品生成文字和图片。`,
       "",
-      "1. 检查 Node.js 是否为 20 或更新版本。如果没有，告诉我如何安装，先不要继续。",
+      "1. 确认这台电脑是 macOS（目前只支持 macOS），并检查 Node.js 是否为 20 或更新版本。不满足时告诉我原因和解决办法，先不要继续。",
       "2. 运行下面的命令。它会安装凌波本机连接器，并设为登录电脑后在后台自动运行。连接器只负责把凌波发来的任务交给这台电脑上的 Codex，再把结果送回凌波，不会运行其他命令，也不会读写我的文件。命令需要联网，请先征得我的同意：",
       `   ${command}`,
       "3. 把命令输出的最后一行原样告诉我。",
@@ -304,6 +314,7 @@ export class CodexLinkService implements OnModuleInit, OnModuleDestroy {
   }
 
   async redeem(input: CodexLinkRedeemInput): Promise<CodexLinkRedeemResult> {
+    if (!SUPPORTED_OS.includes(input.device.os)) throw new BadRequestException("目前只支持 macOS 电脑,Windows 和 Linux 稍后开放");
     const deviceToken = newSecret("cxl", 32);
     const result = await db.transaction(async (tx) => {
       const [row] = await tx.select().from(cCodexLinkTokens).where(eq(cCodexLinkTokens.tokenHash, sha256(input.token))).for("update");
@@ -314,7 +325,7 @@ export class CodexLinkService implements OnModuleInit, OnModuleDestroy {
       await revokeDevicesOf(tx, [row.userId], "replaced");
       const [device] = await tx.insert(cCodexLinkDevices).values({
         userId: row.userId, name: input.device.name, os: input.device.os, arch: input.device.arch,
-        codexVersion: input.codexVersion, linkVersion: input.linkVersion, planType: input.planType, models: input.models,
+        codexVersion: input.codexVersion, linkVersion: input.linkVersion, planType: input.planType, models: input.models, agentsMdBytes: input.agentsMdBytes ?? null,
         tokenHash: sha256(deviceToken),
       }).returning();
       await tx.update(cCodexLinkTokens).set({ usedAt: new Date(), deviceId: device!.id }).where(eq(cCodexLinkTokens.tokenHash, row.tokenHash));
@@ -331,7 +342,7 @@ export class CodexLinkService implements OnModuleInit, OnModuleDestroy {
     return row?.userId ?? "";
   }
 
-  async heartbeat(device: CCodexLinkDeviceRow, input: { codexVersion?: string; linkVersion?: string; planType?: string | null; models?: CCodexLinkDeviceRow["models"]; running: string[] }): Promise<CodexLinkHeartbeatResult> {
+  async heartbeat(device: CCodexLinkDeviceRow, input: { codexVersion?: string; linkVersion?: string; planType?: string | null; models?: CCodexLinkDeviceRow["models"]; agentsMdBytes?: number | null; running: string[] }): Promise<CodexLinkHeartbeatResult> {
     const now = new Date();
     await db.update(cCodexLinkDevices).set({
       lastSeenAt: now,
@@ -339,6 +350,7 @@ export class CodexLinkService implements OnModuleInit, OnModuleDestroy {
       ...(input.linkVersion !== undefined ? { linkVersion: input.linkVersion } : {}),
       ...(input.planType !== undefined ? { planType: input.planType } : {}),
       ...(input.models !== undefined ? { models: input.models } : {}),
+      ...(input.agentsMdBytes !== undefined ? { agentsMdBytes: input.agentsMdBytes } : {}),
     }).where(eq(cCodexLinkDevices.id, device.id));
     let cancel: string[] = [];
     if (input.running.length) {
@@ -582,10 +594,9 @@ export class CodexLinkService implements OnModuleInit, OnModuleDestroy {
     const runner: LocalJobRunner = {
       enqueue: (input) => this.enqueue(input),
       wait: (id, signal) => this.wait(id, signal),
-      deviceName: async (id) => {
-        if (!id) return route.device.name;
-        const [d] = await db.select({ name: cCodexLinkDevices.name }).from(cCodexLinkDevices).where(eq(cCodexLinkDevices.id, id));
-        return d?.name ?? route.device.name;
+      device: async (id) => {
+        const [d] = id && id !== route.device.id ? await db.select().from(cCodexLinkDevices).where(eq(cCodexLinkDevices.id, id)) : [];
+        return localDeviceOf(d ?? route.device);
       },
     };
     return new CodexLocalProvider(runner, { ...job, model: route.codexModel, effort: route.effort });
@@ -642,13 +653,13 @@ export class CodexLinkService implements OnModuleInit, OnModuleDestroy {
       }
       const u = result.usage;
       const cached = u?.cachedInputTokens ?? 0;
-      const device = row.deviceId && row.deviceId !== route.device.id
-        ? (await db.select({ name: cCodexLinkDevices.name }).from(cCodexLinkDevices).where(eq(cCodexLinkDevices.id, row.deviceId)))[0]?.name ?? route.device.name
-        : route.device.name;
+      const [other] = row.deviceId && row.deviceId !== route.device.id
+        ? await db.select().from(cCodexLinkDevices).where(eq(cCodexLinkDevices.id, row.deviceId)) : [];
+      const device = localDeviceOf(other ?? route.device);
       return {
         ...parseStepReply(result.text),
         ...(u ? { usage: { input: Math.max(0, (u.inputTokens ?? 0) - cached), output: u.outputTokens ?? 0, cacheRead: cached, cacheWrite: 0 } } : {}),
-        meta: { local: { device, model: typeof result.model === "string" ? result.model : route.codexModel ?? "",
+        meta: { local: { ...device, model: typeof result.model === "string" ? result.model : route.codexModel ?? "",
           effort: typeof result.effort === "string" ? result.effort : null, ms: typeof result.ms === "number" ? result.ms : 0 } },
       };
     };

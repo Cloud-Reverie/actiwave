@@ -4772,6 +4772,12 @@
           "notNull": true,
           "default": "'[]'::jsonb"
         },
+        "agents_md_bytes": {
+          "name": "agents_md_bytes",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
         "token_hash": {
           "name": "token_hash",
           "type": "text",

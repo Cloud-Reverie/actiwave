@@ -125,7 +125,11 @@ function toEntry(r: EntryRow): LedgerEntry {
     listMpt: l.listMpt, heldMpt: l.heldMpt, chargedMpt: l.chargedMpt,
     discountPermille: discounted(1_000_000, l.modelDiscountPermille, l.poolDiscountPermille, l.planDiscountPermille) / 1000,
     local: r.channelProtocol === CREATOR_LOCAL_PROTOCOL
-      ? { device: l.usage?.local?.device ?? null, model: l.usage?.local?.model ?? null, effort: l.usage?.local?.effort ?? null }
+      ? {
+          device: l.usage?.local?.device ?? null, model: l.usage?.local?.model ?? null, effort: l.usage?.local?.effort ?? null,
+          ms: typeof l.usage?.local?.ms === "number" ? Math.round(l.usage.local.ms) : null,
+          os: l.usage?.local?.os ?? null, link: l.usage?.local?.link ?? null, codex: l.usage?.local?.codex ?? null,
+        }
       : null,
   };
 }

@@ -29,6 +29,8 @@ import type {
 } from "@actiwave/api";
 import { db } from "../../infra/db/client";
 import { log } from "../../common/log";
+import { creatorLocalChannel } from "../codex-link/channel-info";
+import { CREATOR_LOCAL } from "../codex-link/local-text";
 
 // ---------- 密钥加密(实现在 @actiwave/llm,server/agent 共用;只写不读,接口永不回传明文) ----------
 
@@ -83,6 +85,9 @@ function modelTiers(protocol: string, modality: PriceModality, upstream: string)
   return { resolutions: caps?.resolutions ?? [], durations: caps?.durations ?? [] };
 }
 
+/** 「创作者本机」渠道上只有平台内置的两个模型(0056 种子) */
+const LOCAL_MODELS_FIXED = "「创作者本机」渠道上只有平台内置的「我的 Codex · 文字」和「我的 Codex · 图片」,不能新增或复制模型";
+
 /** 模态 → 后台显示用的中文 */
 const MODALITY_NAME: Record<PriceModality, string> = { chat: "文本", image: "图片", video: "视频", audio: "配音", embedding: "向量" };
 
@@ -98,10 +103,12 @@ export class AiConfigService {
     ]);
     const modelCount = new Map(models.map((m) => [m.channelId, Number(m.n)]));
     const usedSet = new Set(used.map((r) => r.channelId));
-    return { items: rows.map((r) => this.channelInfo(r, modelCount.get(r.id) ?? 0, usedSet.has(r.id))) };
+    const local = rows.find((r) => r.protocol === CREATOR_LOCAL);
+    const localInfo = local ? await creatorLocalChannel(db, local.options) : null;
+    return { items: rows.map((r) => this.channelInfo(r, modelCount.get(r.id) ?? 0, usedSet.has(r.id), r === local ? localInfo : null)) };
   }
 
-  private channelInfo(r: CAiChannelRow, modelCount: number, used: boolean): AiChannelInfo {
+  private channelInfo(r: CAiChannelRow, modelCount: number, used: boolean, local: AiChannelInfo["local"]): AiChannelInfo {
     return {
       id: r.id,
       name: r.name,
@@ -119,6 +126,8 @@ export class AiConfigService {
       modelCount,
       used,
       createdAt: r.createdAt.toISOString(),
+      builtin: r.protocol === CREATOR_LOCAL,
+      local,
     };
   }
 
@@ -157,6 +166,15 @@ export class AiConfigService {
   /** 就地改渠道。换密钥、改地址、重新启用时清掉连续失败和冷却(修好了就该能马上用) */
   async updateChannel(id: string, input: AiChannelUpdateInput): Promise<{ ok: true }> {
     const row = await this.channelOr404(id);
+    const local = row.protocol === CREATOR_LOCAL;
+    if (local) {
+      // 内置渠道没有供应商:不连地址、不存密钥、不结算,协议是平台认它的方式
+      const locked = (input.protocol !== undefined && input.protocol !== row.protocol) || (input.baseUrl !== undefined && input.baseUrl.trim() !== row.baseUrl)
+        || input.apiKey !== undefined || (input.currency !== undefined && input.currency !== row.currency);
+      if (locked) throw new BadRequestException("「创作者本机」是平台内置渠道,协议、地址、密钥和币种不能改");
+    } else if (input.options !== undefined) {
+      throw new BadRequestException("这个渠道没有可调的设置");
+    }
     const usage = await this.channelUsage(id);
     if (input.protocol !== undefined && input.protocol !== row.protocol && usage.models > 0) {
       throw new BadRequestException("渠道上还绑着模型,协议不能改(换协议请新建渠道,再把模型复制过去)");
@@ -179,6 +197,7 @@ export class AiConfigService {
           ...(input.apiKey !== undefined ? { apiKeyEnc: encryptApiKey(input.apiKey), keyUpdatedAt: new Date() } : {}),
           ...(input.currency !== undefined ? { currency: input.currency } : {}),
           ...(input.enabled !== undefined ? { enabled: input.enabled } : {}),
+          ...(local && input.options !== undefined ? { options: { ...row.options, ...input.options } } : {}),
           ...(reset ? { failStreak: 0, cooldownUntil: null } : {}),
           updatedAt: new Date(),
         })
@@ -199,7 +218,8 @@ export class AiConfigService {
 
   /** 只有没绑模型、没有调用记录的渠道能删;不想用了就停用 */
   async deleteChannel(id: string): Promise<{ ok: true }> {
-    await this.channelOr404(id);
+    const row = await this.channelOr404(id);
+    if (row.protocol === CREATOR_LOCAL) throw new BadRequestException("「创作者本机」是平台内置渠道,不能删;不想开放可以停用");
     const usage = await this.channelUsage(id);
     if (usage.models > 0) throw new BadRequestException("渠道上还绑着模型,先删掉或下线这些模型;不想用了可以停用渠道");
     if (usage.used) throw new BadRequestException("渠道已经有调用记录,不能删,可以停用");
@@ -220,6 +240,11 @@ export class AiConfigService {
   async testChannel(id: string): Promise<AiChannelTestResult> {
     const channel = await this.channelOr404(id);
     if (channel.protocol === "mock") return { ok: true, kind: "probe", latencyMs: 0, message: "连通 · 模拟渠道" };
+    if (channel.protocol === CREATOR_LOCAL) {
+      // 没有上游可测:报一下现在有几台电脑连着
+      const { devices } = await creatorLocalChannel(db, channel.options);
+      return { ok: true, kind: "probe", latencyMs: 0, message: `平台内置 · 已连接 ${devices.linked} 台电脑,在线 ${devices.online} 台` };
+    }
     let apiKey: string;
     try {
       apiKey = decryptApiKey(channel.apiKeyEnc);
@@ -384,7 +409,7 @@ export class AiConfigService {
     if (modality !== "chat" && modality !== "image" && modality !== "video") {
       throw new BadRequestException(`${MODALITY_NAME[modality]}模型在创作端没有地方选,只能「仅限技能内部」`);
     }
-    if (!modelKnown(protocol, modality, upstream)) {
+    if (protocol !== CREATOR_LOCAL && !modelKnown(protocol, modality, upstream)) {
       throw new BadRequestException(`能力表还不认识「${upstream}」(${protocol} 协议),不能开放给创作者;先适配再开放`);
     }
   }
@@ -400,6 +425,7 @@ export class AiConfigService {
 
   async createModel(input: AiModelCreateInput): Promise<{ key: string }> {
     const channel = await this.channelOr404(input.channelId);
+    if (channel.protocol === CREATOR_LOCAL) throw new BadRequestException(LOCAL_MODELS_FIXED);
     if (input.modality === "chat" && !supportsChat(channel.protocol)) {
       throw new BadRequestException(`「${channel.protocol}」协议的渠道还不能跑文本模型`);
     }
@@ -430,6 +456,10 @@ export class AiConfigService {
   /** 改价对之后受理的调用生效(已受理的按冻结的价目结算);下线前要先给用它做默认模型的技能换默认模型 */
   async updateModel(key: string, input: AiModelUpdateInput, actorId: string | null = null): Promise<{ ok: true }> {
     const { model, channel } = await this.modelOr404(key);
+    if (channel.protocol === CREATOR_LOCAL) {
+      const priceFields = ["cost", "priceMode", "priceCoefficientPermille", "sale", "discountPermille", "discountUntil"] as const;
+      if (priceFields.some((k) => input[k] !== undefined)) throw new BadRequestException("「我的 Codex」用的是创作者自己的 ChatGPT 套餐,不扣点数,价格固定为 0");
+    }
     if (input.scope !== undefined && input.scope !== model.scope) {
       this.checkScope(input.scope, channel.protocol, model.modality, model.upstream);
       if (input.scope === "offline") await this.assertNotDefault(key);
@@ -510,6 +540,7 @@ export class AiConfigService {
     const { model, channel } = await this.modelOr404(key);
     const target = await this.channelOr404(input.channelId);
     if (target.id === channel.id) throw new BadRequestException("要复制到另一个渠道");
+    if (target.protocol === CREATOR_LOCAL || channel.protocol === CREATOR_LOCAL) throw new BadRequestException(LOCAL_MODELS_FIXED);
     if (target.protocol !== channel.protocol) {
       throw new BadRequestException(`目标渠道是「${target.protocol}」协议,和原渠道(${channel.protocol})不同,上游模型名不一定通用;请在目标渠道上新增模型`);
     }
@@ -545,7 +576,8 @@ export class AiConfigService {
 
   /** 只有从没用过、没有技能指向它的能删;用过的下线 */
   async deleteModel(key: string): Promise<{ ok: true }> {
-    await this.modelOr404(key);
+    const { channel } = await this.modelOr404(key);
+    if (channel.protocol === CREATOR_LOCAL) throw new BadRequestException("「我的 Codex」的两个模型是平台内置的,不能删;不想开放可以下线或停用「创作者本机」渠道");
     await this.assertInNoSkill(key);
     const used = await db.select({ id: cGenerationExecutions.id }).from(cGenerationExecutions).where(eq(cGenerationExecutions.modelKey, key)).limit(1);
     if (used.length) throw new BadRequestException("这个模型已经有调用记录,不能删,可以下线");
