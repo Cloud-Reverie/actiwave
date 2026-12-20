@@ -55,10 +55,11 @@ import {
   type AiSkillUpdateInput,
 } from "@actiwave/api";
 import { streamOrChat, type StreamEvent } from "@actiwave/llm";
+import { CodexLinkFallbackQuerySchema } from "@actiwave/api";
 import { z } from "zod";
 import { CurrentUser, type AuthUser } from "../../common/decorators/current-user.decorator";
 import { ZodValidationPipe } from "../../common/pipes/zod-validation.pipe";
-import { LlmService } from "./llm.service";
+import { LlmService, isLocal, type ChatCandidate } from "./llm.service";
 import { AiConfigService } from "./ai-config.service";
 import { QuotaService } from "./quota.service";
 import { UsageService } from "./usage.service";
@@ -174,20 +175,34 @@ export class LlmSkillController {
       res.code(404).send({ message: `未知 skill "${skill}"` });
       return;
     }
-    // 并发上限(ADR-041):拿不到槽位排队 30s,超时在 SSE 响应头发出前返回 429
     const stream = new GenerationStream(res);
+    const fail = (err: unknown) => {
+      stream.finish();
+      if (stream.signal.aborted) return;
+      if (err instanceof HttpException) {
+        const body = err.getResponse();
+        res.code(err.getStatus()).send(typeof body === "object" ? body : { message: body });
+      } else res.code(500).send({ message: err instanceof Error ? err.message : "生成失败" });
+    };
+    // 归属校验 + 注入作品上下文(叙事根/画风,skill variables 按需消费)
+    let project: Awaited<ReturnType<LlmService["ownedProjectContext"]>>, candidates: ChatCandidate[], settings: Awaited<ReturnType<LlmService["skillSettings"]>>;
+    try {
+      project = await this.llm.ownedProjectContext(user, projectId);
+      [candidates, settings] = await Promise.all([this.llm.chatCandidates(skill, { userId: user.id, projectId }), this.llm.skillSettings(skill)]);
+    } catch (err) {
+      fail(err);
+      return;
+    }
+    // 并发上限(ADR-041):拿不到槽位排队 30s,超时在 SSE 响应头发出前返回 429;走创作者本机的不占名额(ADR-092)
     let release: () => void;
     try {
-      release = await generationSlots.acquire(stream.signal);
+      release = isLocal(candidates[0]!) ? () => undefined : await generationSlots.acquire(stream.signal);
     } catch (err) {
       stream.finish();
       if (!stream.signal.aborted) res.code(429).send({ message: err instanceof Error ? err.message : "生成并发已达上限" });
       return;
     }
     try {
-      // 归属校验 + 注入作品上下文(叙事根/画风,skill variables 按需消费)
-      const project = await this.llm.ownedProjectContext(user, projectId);
-      const [candidates, settings] = await Promise.all([this.llm.chatCandidates(skill), this.llm.skillSettings(skill)]);
       const input = { ...body.input, projectId, synopsis: project.synopsis ?? undefined, stylePrompt: project.stylePrompt ?? undefined };
       if (stream.signal.aborted) return;
       try {
@@ -212,8 +227,10 @@ export class LlmSkillController {
           await events.return?.();
         }
       } catch (err) {
-        if (!res.raw.headersSent) res.code(err instanceof HttpException ? err.getStatus() : 500).send({ message: err instanceof Error ? err.message : '生成失败' });
-        else stream.write({ type: "error", message: err instanceof Error ? err.message : "生成失败" });
+        if (!res.raw.headersSent) {
+          const body = err instanceof HttpException ? err.getResponse() : null;
+          res.code(err instanceof HttpException ? err.getStatus() : 500).send(body && typeof body === "object" ? body : { message: err instanceof Error ? err.message : '生成失败' });
+        } else stream.write({ type: "error", message: err instanceof Error ? err.message : "生成失败" });
       }
     } finally {
       stream.finish();
@@ -235,15 +252,23 @@ export class CreatorVideoModelsController {
 export class CreatorImageModelsController {
   constructor(private readonly llm: LlmService) {}
   @Get()
-  list() { return this.llm.listImageModels(); }
+  list(@CurrentUser() user: AuthUser) { return this.llm.listImageModels(user.id); }
 }
 
-/** 写提示词可选的文本模型(分镜改版第 2B 期) */
+/** 写提示词可选的文本模型(分镜改版第 2B 期);有「自带模型」的创作者多一项「我的 Codex（本机）」(ADR-092) */
 @Controller('creator/text-models')
 export class CreatorTextModelsController {
   constructor(private readonly llm: LlmService) {}
   @Get()
-  list() { return this.llm.listTextModels(); }
+  list(@CurrentUser() user: AuthUser) { return this.llm.listTextModels(user.id); }
+}
+
+/** 「我的 Codex」失败时可以改用的平台模型(ADR-092;路径和自带模型的其余接口放在一起) */
+@Controller('creator/codex-link')
+export class CodexFallbackController {
+  constructor(private readonly llm: LlmService) {}
+  @Get('fallback')
+  fallback(@Query(new ZodValidationPipe(CodexLinkFallbackQuerySchema)) q: z.infer<typeof CodexLinkFallbackQuerySchema>) { return this.llm.platformFallback(q.skill); }
 }
 
 /** 用量与对账(ADR-084):后台「用量与对账」各页签 */

@@ -13,6 +13,7 @@ import { Select } from "@/components/select";
 import { localStamp, pickOrder, poolScope, poolUse, poolWhen } from "@/lib/credits-format";
 import { CREATOR_STATE_LABEL, CREATOR_STATE_TONE, discount, points, stamp } from "@/lib/usage-format";
 import { Tabs } from "@/components/tabs";
+import { localRunText } from "@/lib/codex-link";
 
 type Row = MyUsage["items"][number];
 type UsageType = NonNullable<MyUsageQuery["type"]>;
@@ -230,13 +231,13 @@ export default function MyQuotaPage() {
             <span className="ai-cell-two">
               <span>{r.modelName}</span>
               <span className="row-sub">
-                {r.spec ?? ""}
+                {r.local ? localRunText(r.local) : r.spec ?? ""}
                 {r.switched ? `${r.spec ? " · " : ""}已切换模型` : ""}
               </span>
             </span>
           ),
         },
-        { key: "pool", header: "额度池", render: (r) => r.pool?.name ?? <span className="ai-dim">—</span> },
+        { key: "pool", header: "额度池", render: (r) => (r.local ? <span className="ai-chip self">自带</span> : r.pool?.name ?? <span className="ai-dim">—</span>) },
         { key: "amount", header: "点数", align: "right", render: amount },
         {
           key: "state",

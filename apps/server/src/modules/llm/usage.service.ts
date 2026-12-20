@@ -10,7 +10,7 @@ import {
   cAiAdjustments, cAiChannelBills, cAiChannelMonths, cAiChannels, cAiConfigChanges, cAiCreditMoves, cAiLedger, cAiModels, cAiPlans, cAiPools,
   cAiPoolTypes, cGenerationExecutions, cProjects, users, type CAiChannelRow, type LedgerUsage,
 } from "@actiwave/db";
-import { BudgetError, fuseSnapshot, reconcile, refreshUsageDaily } from "@actiwave/db/budget";
+import { BudgetError, CREATOR_LOCAL_PROTOCOL, fuseSnapshot, reconcile, refreshUsageDaily } from "@actiwave/db/budget";
 import { discounted } from "@actiwave/db/price";
 import { beijingDay, refreshChannelBills, type BillReader } from "@actiwave/db/ai";
 import { cnyMilliToMicro, UNIT_LABEL, type PriceTable } from "@actiwave/db/price";
@@ -90,6 +90,7 @@ const entrySelect = {
   projectTitle: cProjects.title,
   modelName: cAiModels.name,
   channelName: cAiChannels.name,
+  channelProtocol: cAiChannels.protocol,
   callStatus: cGenerationExecutions.status,
   callInput: cGenerationExecutions.input,
   vendorTaskId: cGenerationExecutions.vendorTaskId,
@@ -123,6 +124,13 @@ function toEntry(r: EntryRow): LedgerEntry {
     pool: l.poolTypeId ? { id: l.poolTypeId, name: r.poolName ?? "" } : null,
     listMpt: l.listMpt, heldMpt: l.heldMpt, chargedMpt: l.chargedMpt,
     discountPermille: discounted(1_000_000, l.modelDiscountPermille, l.poolDiscountPermille, l.planDiscountPermille) / 1000,
+    local: r.channelProtocol === CREATOR_LOCAL_PROTOCOL
+      ? {
+          device: l.usage?.local?.device ?? null, model: l.usage?.local?.model ?? null, effort: l.usage?.local?.effort ?? null,
+          ms: typeof l.usage?.local?.ms === "number" ? Math.round(l.usage.local.ms) : null,
+          os: l.usage?.local?.os ?? null, link: l.usage?.local?.link ?? null, codex: l.usage?.local?.codex ?? null,
+        }
+      : null,
   };
 }
 

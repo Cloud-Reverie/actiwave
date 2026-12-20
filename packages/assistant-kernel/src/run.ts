@@ -5,8 +5,8 @@
 import { Agent, type AgentEvent, type AgentMessage, type AgentTool, type StreamFn } from '@earendil-works/pi-agent-core';
 import { createAssistantMessageEventStream, createModels, createProvider, type AssistantMessage, type Message, type Model, type Usage } from '@earendil-works/pi-ai';
 import { openAICompletionsApi } from '@earendil-works/pi-ai/api/openai-completions.lazy';
-import { scriptedStream } from './scripted';
-import type { CallMeter, KernelEvent, KernelMessage, KernelModel, KernelOutcome, KernelRunOptions, KernelStop, KernelTool, KernelUsage } from './types';
+import { replyStream, scriptedStream } from './scripted';
+import type { CallMeter, KernelEvent, ResponderReply, KernelMessage, KernelModel, KernelOutcome, KernelRunOptions, KernelStop, KernelTool, KernelUsage } from './types';
 
 const PROVIDER_ID = 'actiwave';
 const DEFAULT_MAX_TOKENS = 8192;
@@ -65,7 +65,7 @@ function piModel(m: KernelModel): Model<any> {
     return { ...base, api: 'openai-completions', compat: {
       supportsStore: false, supportsDeveloperRole: false, maxTokensField: 'max_tokens', supportsReasoningEffort: m.supportsEffort ?? false } };
   }
-  return { ...base, api: 'scripted', baseUrl: 'scripted://local' };
+  return { ...base, api: m.api, baseUrl: `${m.api}://local` };
 }
 
 /** 失败的模型回答:StreamFn 不能抛错,失败要编码成以 error(或 aborted)结束的回答 */
@@ -138,6 +138,7 @@ export async function runKernel(opts: KernelRunOptions): Promise<KernelOutcome> 
   const settling: Array<Promise<void>> = [];
   const messages: KernelMessage[] = [];
   const toolNames = opts.tools.map((t) => t.name);
+  const toolDefs = opts.tools.map((t) => ({ name: t.name, description: t.description, parameters: t.parameters }));
   // 要求停下的工具调用(ask_user 这类):一批工具全都要求停下时,本轮在这批之后结束
   const stopCalls = new Set<string>();
   // 最近一次模型调用的结算:afterStep 之前等它完成,钩子据此看到的累计费用包含这一步
@@ -156,16 +157,29 @@ export async function runKernel(opts: KernelRunOptions): Promise<KernelOutcome> 
       hookError = errorText(err);
       return failedStream(m, hookError);
     }
+    // responder:回答里的附加信息和「没发生费用」交给结算
+    let answered: ResponderReply | null = null;
+    const respond = opts.model.respond;
+    const signal = options?.signal ?? opts.signal;
     const stream = opts.model.api === 'scripted'
-      ? scriptedStream(m, context, step, toolNames, opts.model.script, options?.signal ?? opts.signal)
+      ? scriptedStream(m, context, step, toolNames, opts.model.script, signal)
+      : opts.model.api === 'responder'
+        ? replyStream(m, context, async ({ messages, systemPrompt }) => {
+          if (!respond) return { error: '没有配置回答函数' };
+          answered = await respond({ step, systemPrompt, messages, tools: toolDefs, ...(signal ? { signal } : {}) });
+          return answered;
+        }, signal)
       : models.streamSimple(m, context, { ...options, maxTokens, ...(opts.model.supportsEffort && opts.effort ? { reasoning: opts.effort } : {}) });
     if (meter) {
       const done = (stream as { result(): Promise<AssistantMessage> }).result().then(async (msg) => {
         const u = usageOf(msg.usage);
         const outcome = msg.stopReason === 'error' ? 'error' : msg.stopReason === 'aborted' ? 'aborted' : 'ok';
         const refused = outcome === 'error' ? refusal(msg) : null;
+        const reply = answered as ResponderReply | null;
         await meter.finish({ outcome, usage: outcome === 'ok' && !reported(u) ? null : u, ...(msg.errorMessage ? { error: msg.errorMessage } : {}),
-          ...(refused ? { notAccepted: true, ...(refused.status ? { status: refused.status } : {}) } : {}) });
+          ...(refused ? { notAccepted: true, ...(refused.status ? { status: refused.status } : {}) } : {}),
+          ...(outcome === 'error' && reply?.notAccepted ? { notAccepted: true } : {}),
+          ...(reply?.meta ? { meta: reply.meta } : {}) });
       });
       stepSettled = done.catch((err) => { hookError ??= `结算失败:${errorText(err)}`; });
       settling.push(stepSettled);

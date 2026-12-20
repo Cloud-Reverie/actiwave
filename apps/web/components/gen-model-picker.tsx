@@ -117,6 +117,25 @@ export interface TextModelCardsProps {
   onPick: (modelKey: string | undefined) => void;
 }
 
+/** 写提示词的模型的名字:「我的 Codex（本机）」用不了时标「（已停用）」,平台模型下线标「（已下线）」 */
+export function textModelLabel(m: TextModelOption): string {
+  if (m.local) return m.offline ? `${m.label}（已停用）` : m.label;
+  return offlineLabel(m);
+}
+
+/** 选择器按钮上的一行:名字 · 每次大约多少点 */
+export function textModelSummary(m: TextModelOption): string {
+  if (m.offline) return m.local ? `${m.label}（已停用，请换一个）` : `${m.label}（已下线，请换一个）`;
+  if (m.local) return `${m.label} · 0 点`;
+  return [m.label, m.estimateMpt !== null ? estimateText({ listMpt: m.estimateListMpt ?? m.estimateMpt, mpt: m.estimateMpt }) : undefined].filter(Boolean).join(" · ");
+}
+
+/** 「我的 Codex（本机）」那张卡的说明:哪台电脑、在不在线(ADR-092) */
+function localNote(local: NonNullable<TextModelOption["local"]>): string {
+  if (local.problem) return local.problem;
+  return `${local.device ?? "你的电脑"} · ${local.online ? "在线" : "离线"} · 使用你的 ChatGPT 额度`;
+}
+
 /** 写提示词的模型:每张写名字、后台写的一句特点、每次大约多少点 */
 export function TextModelCards(props: TextModelCardsProps) {
   const route = props.models.find((m) => m.isDefault);
@@ -126,6 +145,7 @@ export function TextModelCards(props: TextModelCardsProps) {
       <span className="gen-model-body">{body}</span>
     </label>
   );
+  const visible = props.models.filter((m) => !m.offline || props.selected === m.key);
   return (
     <div className="gen-model-cards" role="radiogroup">
       {card("lead", !props.selected, () => props.onPick(undefined), (
@@ -134,10 +154,17 @@ export function TextModelCards(props: TextModelCardsProps) {
           <small>{route ? `现在是 ${route.label}，后台换了跟着换` : "用后台给写提示词配的模型"}</small>
         </>
       ))}
-      {props.models
-        .filter((m) => !m.offline || props.selected === m.key)
-        .map((m) =>
-          card(m.key, props.selected === m.key, () => props.onPick(m.key), (
+      {visible.map((m) =>
+          card(m.key, props.selected === m.key, () => props.onPick(m.key), m.local ? (
+            <>
+              <strong>
+                {textModelLabel(m)}
+                <em className="gen-model-tag self">自带</em>
+              </strong>
+              <small>{localNote(m.local)}</small>
+              {!m.offline && <small className="gen-model-price">0 点</small>}
+            </>
+          ) : (
             <>
               <strong>
                 {offlineLabel(m)}
@@ -154,6 +181,7 @@ export function TextModelCards(props: TextModelCardsProps) {
             </>
           ), m.offline),
         )}
+      {visible.some((m) => m.local) && <p className="gen-model-foot">选择「我的 Codex」时，电脑离线不会自动改用其他模型。</p>}
     </div>
   );
 }

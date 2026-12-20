@@ -66,6 +66,19 @@ export const AssistantStatusSchema = z.object({
   mode: AssistantModeSchema,
   /** 自己设的每轮点数上限(毫点),代替平台的费用软上限;null = 按平台的 */
   turnLimitMpt: z.number().int().nullable(),
+  /**
+   * 我的 Codex(接入我的 Codex 第四期,ADR-092):套餐没有这项功能、也从没连过电脑时为 null。
+   * problem:用不了的原因(没连电脑、套餐不含、平台暂停);defaultOn:「小秘书默认使用我的 Codex」;
+   * model / effort:这台电脑上实际用的 Codex 模型(显示名)和思考强度(交给 Codex 默认时为 null)
+   */
+  codex: z.object({
+    device: z.string().nullable(),
+    online: z.boolean(),
+    problem: z.string().nullable(),
+    defaultOn: z.boolean(),
+    model: z.string().nullable(),
+    effort: z.string().nullable(),
+  }).nullable().optional(),
 });
 export type AssistantStatus = z.infer<typeof AssistantStatusSchema>;
 
@@ -83,7 +96,10 @@ export const AssistantRunSchema = z.object({
   id: z.string().uuid(),
   threadId: z.string().uuid(),
   status: AssistantRunStatusSchema,
-  /** 结束原因:completed / max_steps / cost_limit / terminated / length / repeat_error / cancelled / failed / interrupted */
+  /**
+   * 结束原因:completed / max_steps / cost_limit / terminated / length / repeat_error / cancelled / failed / interrupted;
+   * 我的 Codex 没做成时是 local_ 加原因(local_offline、local_lost、local_timeout、local_quota、local_codex、local_disabled…,ADR-092)
+   */
   stopReason: z.string().nullable(),
   error: z.string().nullable(),
   steps: z.number().int(),
@@ -114,11 +130,12 @@ export type AssistantActionProposal = z.infer<typeof AssistantActionProposalSche
 /** 网页按卡上的回答合计、判断哪张卡还算数,和服务端用同一份 */
 export {
   MEDIA_KINDS, mediaAsks, mediaItemGoes, mediaTotals, proposalScope,
-  type MediaAnswers, type MediaItem, type MediaItemCategory, type MediaKind, type MediaProposal, type TranslateProposal,
+  type LocalPlan, type MediaAnswers, type MediaItem, type MediaItemCategory, type MediaKind, type MediaProposal, type TranslateProposal,
 } from "@actiwave/assistant/contract";
 
 /** 确认一张卡:媒体生成卡上用户选的回答(没接图、接的图用不上、首尾帧和参考图二选一) */
-export const AssistantActionConfirmSchema = z.object({ answers: MediaAnswersSchema.optional() }).strict();
+/** 确认一张卡:媒体生成卡上的回答;route = 选了「改用平台模型」(这次不交给我的 Codex,ADR-092 第四期) */
+export const AssistantActionConfirmSchema = z.object({ answers: MediaAnswersSchema.optional(), route: z.enum(["platform"]).optional() }).strict();
 export type AssistantActionConfirm = z.infer<typeof AssistantActionConfirmSchema>;
 
 /**
@@ -148,6 +165,8 @@ export const AssistantActionStateSchema = z.object({
   /** 花了的点数(千分之一点;媒体生成还没结算的按预占的算) */
   spentMpt: z.number().int(),
   error: z.string().nullable(),
+  /** 确认时选了「改用平台模型」(卡交给我的 Codex 时才有,ADR-092 第四期) */
+  platform: z.boolean().optional(),
 });
 export type AssistantActionState = z.infer<typeof AssistantActionStateSchema>;
 
@@ -193,6 +212,8 @@ export const AssistantThreadSchema = z.object({
   projectId: z.string().uuid().nullable(),
   title: z.string(),
   status: AssistantThreadStatusSchema,
+  /** 这个对话用哪边的模型(ADR-092 第四期):local 我的 Codex / platform 平台模型;null = 按默认设置 */
+  modelRoute: z.enum(["local", "platform"]).nullable().optional(),
   lastRunAt: z.string().nullable(),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -314,10 +335,11 @@ export const AssistantThreadListSchema = z.object({
 });
 export type AssistantThreadList = z.infer<typeof AssistantThreadListSchema>;
 export const AssistantThreadCreateSchema = z.object({ projectId: z.uuid() });
-/** 改标题、归档或取消归档 */
+/** 改标题、归档或取消归档;切换这个对话用哪边的模型(null = 回到默认设置) */
 export const AssistantThreadPatchSchema = z.object({
   title: z.string().trim().min(1).max(60).optional(),
   status: AssistantThreadStatusSchema.optional(),
+  modelRoute: z.enum(["local", "platform"]).nullable().optional(),
 });
 
 /** 创作备忘(一位用户在一部作品上一份):一行一条,所有对话共用 */

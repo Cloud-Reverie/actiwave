@@ -894,10 +894,45 @@
   border-color: var(--line-strong);
   color: var(--ink-faint);
 }
+/* 接入我的 Codex(ADR-092):在创作者自己电脑上跑的调用 */
+.ai-chip.self {
+  background: color-mix(in srgb, var(--dream) 14%, transparent);
+  color: var(--dream-deep);
+}
 .ai-chips {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+/* 「内置」小标签跟在渠道名后面 */
+.ai-chip-gap {
+  margin-left: 6px;
+  font-weight: 400;
+  vertical-align: 1px;
+}
+/* 「创作者本机」渠道抽屉(ADR-092) */
+.ai-local-plans {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+}
+.ai-link {
+  font-size: 12.5px;
+  color: var(--action);
+  align-self: flex-start;
+}
+.ai-link:hover {
+  text-decoration: underline;
+}
+.ai-field-hint.ai-bad {
+  color: var(--danger);
+}
+.ai-local-day {
+  font-size: 13.5px;
+}
+.ai-local-grid .ai-money input {
+  width: 96px;
 }
 .ai-field {
   display: flex;
@@ -1609,6 +1644,10 @@
 .task-spend-bar small {
   font-size: 12px;
   color: var(--ink-faint);
+}
+/* 我的 Codex 在线(ADR-092) */
+.task-spend-bar .task-local.on {
+  color: var(--dream-deep);
 }
 .task-spend-sep {
   width: 1px;

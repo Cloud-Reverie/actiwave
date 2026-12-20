@@ -54,6 +54,10 @@ const EnvSchema = z.object({
   ASSISTANT_EXECUTION: z.enum(["inline", "worker"]).optional(),
   /** worker 的实例名(心跳和领走的轮次上记它);默认主机名 */
   ASSISTANT_WORKER_INSTANCE: z.string().optional(),
+  /** 站点对外地址(接入我的 Codex 给创作者的安装命令里用,ADR-092);生产默认 https://actiwave.ai,开发按请求的 Host 推 */
+  PUBLIC_ORIGIN: z.string().url().optional(),
+  /** 本机连接器安装包目录(npm pack 的 codex-link-<版本>.tgz;镜像构建时生成,ADR-092) */
+  CODEX_LINK_PKG_DIR: z.string().optional(),
   /** 日志级别(pino,ADR-041;默认 info) */
   LOG_LEVEL: z
     .enum(["fatal", "error", "warn", "info", "debug", "trace"])
@@ -100,6 +104,8 @@ export const env = {
   // 本地与镜像里服务端的工作目录都是 apps/server(镜像为 /repo/apps/server),素材在仓库 packages/theme/assets
   PACK_ASSET_DIR: e.PACK_ASSET_DIR ?? resolve(process.cwd(), "../../packages/theme/assets"),
   PORT: e.PORT,
+  PUBLIC_ORIGIN: (e.PUBLIC_ORIGIN ?? (isProduction ? "https://actiwave.ai" : "")).replace(/\/+$/, "") || null,
+  CODEX_LINK_PKG_DIR: e.CODEX_LINK_PKG_DIR ?? resolve(process.cwd(), "codex-link-pkg"),
   DATABASE_URL: e.DATABASE_URL,
   JWT_SECRET: e.JWT_SECRET,
   JWT_EXPIRES_IN: e.JWT_EXPIRES_IN,

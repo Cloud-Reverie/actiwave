@@ -33,6 +33,8 @@ import type {
   AiModelCopyInput,
   AiSkillUpdateInput,
   AssistantPrefsPatch,
+  CodexLinkPrefsPatch,
+  CodexLinkStatus,
   AssistantSettingsPatch,
   AssistantAuditQuery,
   AssistantChangeListQuery,
@@ -790,6 +792,48 @@ export function useCreatorVideoModels() { return useQuery({ queryKey: ['creator'
 /** 写提示词可选的文本模型(第 2B 期) */
 export function useCreatorImageModels() { return useQuery({ queryKey: ['creator', 'image-models'], queryFn: () => api.creatorImageModels(), staleTime: 5 * 60_000 }); }
 export function useCreatorTextModels() { return useQuery({ queryKey: ['creator', 'text-models'], queryFn: () => api.creatorTextModels(), staleTime: 5 * 60_000 }); }
+// ---------- 接入我的 Codex(ADR-092) ----------
+const codexLinkStatusKey = ['creator', 'codex-link', 'status'] as const;
+/** 自带模型:能不能用、连着的电脑、两个开关。pollMs 给了就定时刷新(连接弹层等电脑连上、页面看在线状态) */
+export function useCodexLinkStatus(opts: { enabled?: boolean; pollMs?: number } = {}) {
+  return useQuery({ queryKey: codexLinkStatusKey, queryFn: () => api.codexLinkStatus(), enabled: opts.enabled ?? true, staleTime: 30_000,
+    ...(opts.pollMs ? { refetchInterval: opts.pollMs } : {}) });
+}
+/** 电脑连上、断开、设置改了以后:状态和写提示词的模型选项(「我的 Codex（本机）」那一项)都要重读 */
+function useInvalidateCodexLink() {
+  const qc = useQueryClient();
+  return () => {
+    void qc.invalidateQueries({ queryKey: [...codexLinkStatusKey] });
+    void qc.invalidateQueries({ queryKey: ['creator', 'text-models'] });
+  };
+}
+/** 本月交给电脑的任务和最近的任务(自带模型页右侧) */
+export function useCodexLinkActivity(enabled = true) {
+  return useQuery({ queryKey: ['creator', 'codex-link', 'activity'], queryFn: () => api.codexLinkActivity(), enabled, refetchInterval: 30_000 });
+}
+export function useCodexLinkConnect() {
+  return useMutation({ mutationFn: () => api.codexLinkConnect() });
+}
+export function useCodexLinkDisconnect() {
+  const invalidate = useInvalidateCodexLink();
+  return useMutation({ mutationFn: () => api.codexLinkDisconnect(), onSuccess: invalidate });
+}
+/** 改设置:先把状态里的设置换成改后的(开关和下拉立即变),失败时换回去 */
+export function useCodexLinkSavePrefs() {
+  const qc = useQueryClient();
+  const invalidate = useInvalidateCodexLink();
+  return useMutation({
+    mutationFn: (patch: CodexLinkPrefsPatch) => api.codexLinkSavePrefs(patch),
+    onMutate: (patch) => {
+      const before = qc.getQueryData<CodexLinkStatus>(codexLinkStatusKey);
+      if (before) qc.setQueryData<CodexLinkStatus>(codexLinkStatusKey, { ...before, prefs: { ...before.prefs, ...patch } });
+      return { before };
+    },
+    onError: (_e, _patch, ctx) => { if (ctx?.before) qc.setQueryData(codexLinkStatusKey, ctx.before); },
+    onSettled: invalidate,
+  });
+}
+
 /** 我的点数(顶栏胶囊、「我的额度」、生成前选额度池;ADR-085) */
 export function useCreatorCredits() { return useQuery({ queryKey: ['creator', 'credits'], queryFn: () => api.creatorCredits(), refetchInterval: 30_000 }); }
 
@@ -979,7 +1023,7 @@ export function useAssistantCreateThread() {
 export function useAssistantPatchThread() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (v: { id: string; patch: { title?: string; status?: "active" | "archived" } }) => api.assistantPatchThread(v.id, v.patch),
+    mutationFn: (v: { id: string; patch: { title?: string; status?: "active" | "archived"; modelRoute?: "local" | "platform" | null } }) => api.assistantPatchThread(v.id, v.patch),
     onSuccess: (thread) => {
       void qc.invalidateQueries({ queryKey: assistantThreadsRoot });
       void qc.invalidateQueries({ queryKey: assistantThreadKey(thread.id) });

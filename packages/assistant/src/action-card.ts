@@ -9,6 +9,19 @@ export type ActionKind = (typeof ACTION_KINDS)[number];
 /** 按挑池顺序会先扣的额度池和它现在的余额 */
 const PoolSchema = z.object({ name: z.string(), balanceMpt: z.number().int() });
 
+/**
+ * 交给创作者电脑上的 Codex 来做(接入我的 Codex 第四期,ADR-092):这一项不扣点数。
+ * 卡上可以「改用平台模型」:那时的预估点数、先扣的额度池、够不够(媒体生成按各项的 platformMpt 重算合计)
+ */
+export const LocalPlanSchema = z.object({
+  device: z.string().nullable(),
+  online: z.boolean(),
+  platformMpt: z.number().int().nullable(),
+  pool: PoolSchema.nullable(),
+  short: z.boolean(),
+});
+export type LocalPlan = z.infer<typeof LocalPlanSchema>;
+
 /** 确认卡的内容(工具结果的 details.action);点数都是千分之一点 */
 export const TranslateProposalSchema = z.object({
   kind: z.literal("l10n_translate"),
@@ -25,6 +38,8 @@ export const TranslateProposalSchema = z.object({
   pool: PoolSchema.nullable(),
   /** 能用的额度池里没有一个够付预估 */
   short: z.boolean(),
+  /** 交给我的 Codex 译(这时 estimateMpt 为 0、pool 为空);没有时用平台模型 */
+  local: LocalPlanSchema.nullable().optional(),
 });
 export type TranslateProposal = z.infer<typeof TranslateProposalSchema>;
 
@@ -68,6 +83,9 @@ export const MediaItemSchema = z.object({
   /** 标价和折后的预估点数(按挑中的额度池);算不出时为 null */
   estimateListMpt: z.number().int().nullable(),
   estimateMpt: z.number().int().nullable(),
+  /** 在创作者电脑上出(我的 Codex):estimateMpt 为 0;platformMpt 是改用平台模型时的预估 */
+  local: z.boolean().optional(),
+  platformMpt: z.number().int().nullable().optional(),
 });
 export type MediaItem = z.infer<typeof MediaItemSchema>;
 
@@ -86,6 +104,8 @@ export const MediaProposalSchema = z.object({
   short: z.boolean(),
   /** 出卡时这几镜还有暂存的改动:要先应用或放弃,才能确认生成 */
   pending: z.boolean(),
+  /** 有的项交给我的 Codex 出(第四期);没有时为空 */
+  local: LocalPlanSchema.nullable().optional(),
 });
 export type MediaProposal = z.infer<typeof MediaProposalSchema>;
 
@@ -108,14 +128,17 @@ export function mediaItemGoes(item: Pick<MediaItem, "category">, answers: MediaA
   }
 }
 
-/** 按回答合计:生成几项、几张 / 几秒 / 几个字、预估点数(算不出的项不计) */
-export function mediaTotals(items: readonly MediaItem[], answers: MediaAnswers): { count: number; amount: number; estimateMpt: number } {
+/**
+ * 按回答合计:生成几项、几张 / 几秒 / 几个字、预估点数(算不出的项不计)。
+ * platform = 卡上选了「改用平台模型」:交给我的 Codex 的项按 platformMpt 算
+ */
+export function mediaTotals(items: readonly MediaItem[], answers: MediaAnswers, platform = false): { count: number; amount: number; estimateMpt: number } {
   let count = 0, amount = 0, estimateMpt = 0;
   for (const it of items) {
     if (!mediaItemGoes(it, answers)) continue;
     count++;
     amount += it.amount;
-    estimateMpt += it.estimateMpt ?? 0;
+    estimateMpt += (platform && it.local ? it.platformMpt : it.estimateMpt) ?? 0;
   }
   return { count, amount, estimateMpt };
 }

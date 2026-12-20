@@ -43,13 +43,16 @@ import { db } from "../../infra/db/client";
 import { queue } from "../../infra/queue";
 import { dispatchGeneration, ensureGenerationExecutions, keptRuns, latestExecutions, syncGenerationAsset } from "@actiwave/db/jobs";
 import type { JobTransaction } from "@actiwave/db/jobs";
-import { BudgetError, reserveGeneration, type GenerationKind } from '@actiwave/db/budget';
+import { BudgetError, CREATOR_LOCAL_PROTOCOL, reserveGeneration, type GenerationKind } from '@actiwave/db/budget';
+import { LOCAL_IMAGE_MODEL } from '@actiwave/db/codex-link';
 import { storage } from "../../infra/storage";
 import { CurrentUser, type AuthUser } from "../../common/decorators/current-user.decorator";
 import { Public } from "../../common/decorators/public.decorator";
 import { ZodValidationPipe } from "../../common/pipes/zod-validation.pipe";
 import { LlmService } from "../llm/llm.service";
 import { QuotaService, budgetHttpError } from "../llm/quota.service";
+import { CodexLinkService } from "../codex-link/codex-link.service";
+import { platformForced } from "../codex-link/local-text";
 import { UsageService } from "../llm/usage.service";
 import { IMAGESET_SKILL_OF_TYPE, SKILLS, renderTemplate, tidyPrompt } from "../llm/skills";
 import { imageStorageKey, imageUsable } from "./usable-image";
@@ -173,6 +176,7 @@ export class AssetsService implements OnModuleInit {
     private readonly llm: LlmService,
     private readonly quota: QuotaService,
     private readonly usage: UsageService,
+    private readonly codexLink: CodexLinkService,
   ) {}
 
   /**
@@ -416,9 +420,19 @@ export class AssetsService implements OnModuleInit {
    * agent 只补缺 ext 的槽位(按槽位失败语义,ADR-022);单张任务整体重生成。
    * 视频任务(ADR-027):provenance.vendorTaskId 已在渠道侧的,重试只续传轮询(不重提交,防重复扣费);
    * 且对「generating 但轮询 job 丢失」的在途任务允许手动续传(status 保持 generating)。
+   * 在创作者电脑上出的图(我的 Codex,ADR-092 第三期):没做成就是没花钱,重试重新排一个任务;
+   * 网页「改用平台模型重试」(x-ai-route: platform)时新的一次按技能默认的平台模型出,不再走本机;
+   * 还走本机时先看「我的 Codex」现在能不能用,用不了直接告诉创作者。
    */
   async retry(user: AuthUser, projectId: string, assetId: string): Promise<{ ok: boolean }> {
     await this.assertOwnedProject(user, projectId);
+    const toPlatform = platformForced();
+    const [pre] = await db.select({ kind: cAssets.kind, provenance: cAssets.provenance }).from(cAssets).where(and(eq(cAssets.id, assetId), eq(cAssets.projectId, projectId)));
+    const pv = (pre?.provenance ?? {}) as Record<string, unknown>;
+    if (pre?.kind === "image" && pv.modelKey === LOCAL_IMAGE_MODEL && !toPlatform) {
+      const route = await this.codexLink.imageRoute(user.id, String(pv.skill ?? "shot.beat.frame"), { named: true });
+      if (route && "unusable" in route) throw new BadRequestException(`「我的 Codex」用不了：${route.unusable}`);
+    }
     return db.transaction(async tx => {
       const [asset] = await tx.select().from(cAssets).where(and(eq(cAssets.id, assetId), eq(cAssets.projectId, projectId))).for('update');
       if (!asset) throw new NotFoundException("资产不存在(或不属于你)");
@@ -431,8 +445,12 @@ export class AssetsService implements OnModuleInit {
       if (runs.some(r => r.status === 'running' || r.status === 'calling')) throw new ConflictException("任务仍在执行或等待恢复,请稍后刷新");
       for (const run of runs) {
         if (run.status === 'succeeded') continue;
-        if (run.status === 'failed' && !run.vendorTaskId && !run.result) {
-          await tx.insert(cGenerationExecutions).values({ assetId, projectId, slot: run.slot, attempt: run.attempt + 1, input: run.input });
+        const local = run.context?.protocol === CREATOR_LOCAL_PROTOCOL || run.input.modelKey === LOCAL_IMAGE_MODEL;
+        if (run.status === 'failed' && ((!run.vendorTaskId && !run.result) || local)) {
+          // 改用平台模型:去掉点名的「我的 Codex」和交给 Codex 的设置,新的一次跟着技能默认的平台模型走
+          const { modelKey: _m, codexModel: _cm, codexEffort: _ce, ...rest } = run.input;
+          const input = local && toPlatform ? rest : run.input;
+          await tx.insert(cGenerationExecutions).values({ assetId, projectId, slot: run.slot, attempt: run.attempt + 1, input });
         } else {
           await tx.update(cGenerationExecutions).set({
             status: run.result ? 'materializing' : run.vendorTaskId ? 'submitted' : 'queued',
@@ -444,8 +462,11 @@ export class AssetsService implements OnModuleInit {
       for (const run of keptRuns(asset.provenance, await latestExecutions(tx, assetId))) {
         if (run.status !== 'succeeded') await this.quota.reserveGeneration(tx, run, asset.kind as GenerationKind);
       }
+      // 改用平台模型重试的本机出图:溯源也去掉「我的 Codex」(任务队列按它显示「自带」)
+      const { modelKey: _m, codexModel: _cm, codexEffort: _ce, vendorTaskId: _v, ...platformP } = p;
+      const nextP = toPlatform && p.modelKey === LOCAL_IMAGE_MODEL ? platformP : p;
       await tx.update(cAssets).set({ status: videoResume ? 'generating' : 'pending', meta: null,
-        provenance: { ...p, ...(videoResume ? { pollStartedAt: new Date().toISOString() } : {}) }, updatedAt: new Date(),
+        provenance: { ...nextP, ...(videoResume ? { pollStartedAt: new Date().toISOString() } : {}) }, updatedAt: new Date(),
       }).where(eq(cAssets.id, assetId));
       const sent = await dispatchGeneration(tx, queue, asset.kind === 'video' ? assetVideoJob : assetGenerateJob, assetId);
       if (!sent) throw new ServiceUnavailableException("生成服务暂时不可用,状态未改变,请稍后重试");
@@ -946,6 +967,30 @@ export class AssetsService implements OnModuleInit {
     // 每行的花费(ADR-084):按资产汇总它在账本里的调用
     const spend = await this.usage.taskSpend(assetTasks.map((t) => t.id));
     for (const t of assetTasks) t.spend = spend.get(t.id) ?? null;
+    // 在创作者自己电脑上出的图(我的 Codex,ADR-092 第三期):看每个任务最近一次执行走的渠道,任务 id = 执行记录 id
+    if (assetTasks.length > 0) {
+      const runs = await db
+        .select({ id: cGenerationExecutions.id, assetId: cGenerationExecutions.assetId, attempt: cGenerationExecutions.attempt, context: cGenerationExecutions.context })
+        .from(cGenerationExecutions)
+        .where(inArray(cGenerationExecutions.assetId, assetTasks.filter((t) => t.kind === "image").map((t) => t.id)));
+      const latest = new Map<string, (typeof runs)[number]>();
+      for (const r of runs) {
+        const seen = r.assetId ? latest.get(r.assetId) : undefined;
+        if (r.assetId && (!seen || r.attempt > seen.attempt)) latest.set(r.assetId, r);
+      }
+      const localRuns = [...latest.values()].filter((r) => r.context?.protocol === CREATOR_LOCAL_PROTOCOL);
+      const states = await this.codexLink.imageTasks(user.id, localRuns.map((r) => r.id));
+      for (const r of localRuns) {
+        const t = assetTasks.find((x) => x.id === r.assetId);
+        if (!t) continue;
+        const terminal = t.status === "ready" ? "done" : t.status === "failed" ? "failed" : null;
+        const state = states.get(r.id);
+        t.local = state ? { ...state, ...(terminal ? { state: terminal } : {}) }
+          : { state: terminal ?? "queued", device: null, online: false, startedAt: null, ahead: 0 };
+        // 平台的排队估算对电脑上出的图没有意义
+        t.queue = null;
+      }
+    }
 
     // ---- 导出构建任务(c_export_jobs,归属=项目 owner;倒序 20 条) ----
     const exportRows = await db

@@ -711,6 +711,7 @@ test("all route families and viewport sizes keep the footer, content and cards i
     "/create/assets",
     "/create/tasks",
     "/create/quota",
+    "/create/own-models",
     base,
     base + "/overview",
     base + "/publish",

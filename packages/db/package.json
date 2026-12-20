@@ -62,6 +62,16 @@
       "types": "./dist/skills.d.ts",
       "import": "./dist/skills.js",
       "require": "./dist/skills.cjs"
+    },
+    "./features": {
+      "types": "./dist/features.d.ts",
+      "import": "./dist/features.js",
+      "require": "./dist/features.cjs"
+    },
+    "./codex-link": {
+      "types": "./dist/codex-link.d.ts",
+      "import": "./dist/codex-link.js",
+      "require": "./dist/codex-link.cjs"
     }
   },
   "files": [
@@ -120,6 +130,12 @@
       ],
       "credits": [
         "./dist/credits.d.ts"
+      ],
+      "features": [
+        "./dist/features.d.ts"
+      ],
+      "codex-link": [
+        "./dist/codex-link.d.ts"
       ]
     }
   }

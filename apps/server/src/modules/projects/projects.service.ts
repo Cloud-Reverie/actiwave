@@ -1737,7 +1737,7 @@ export class ProjectsService {
     if (patch.narratorVoice !== undefined) fields.narratorVoice = patch.narratorVoice;
     if (patch.chapters !== undefined) fields.chapters = await this.checkedChapters(id, existing, patch);
     if (patch.languages !== undefined) fields.languages = await this.checkedLanguages(id, existing, patch.languages);
-    if (patch.genDefaults !== undefined) fields.genDefaults = await this.checkedGenDefaults(patch.genDefaults);
+    if (patch.genDefaults !== undefined) fields.genDefaults = await this.checkedGenDefaults(patch.genDefaults, user.id);
     if (patch.coverAssetId !== undefined) {
       if (patch.coverAssetId) await this.checkImageAsset(id, patch.coverAssetId, "封面");
       fields.coverAssetId = patch.coverAssetId;
@@ -1757,7 +1757,7 @@ export class ProjectsService {
    * 之后模型下线时,读的时候显示「（已下线）」,生成时拦下来让创作者换一个,这里不管。
    * AI 小秘书应用改作品生成默认的改动时也调它(在应用的事务里,ADR-089)。
    */
-  async checkedGenDefaults(next: NonNullable<ProjectUpdateInput["genDefaults"]>): Promise<NonNullable<ProjectUpdateInput["genDefaults"]>> {
+  async checkedGenDefaults(next: NonNullable<ProjectUpdateInput["genDefaults"]>, userId?: string): Promise<NonNullable<ProjectUpdateInput["genDefaults"]>> {
     const { items } = await this.llm.listVideoModels();
     const chosen = next.videoModelKey ? items.find((m) => m.key === next.videoModelKey) : undefined;
     if (next.videoModelKey && !chosen) throw new BadRequestException("genDefaults.videoModelKey: 这个视频模型现在不能选(没开放给创作者或分镜页还不认识)");
@@ -1772,9 +1772,10 @@ export class ProjectsService {
       out.resolution = hit ?? next.resolution;
     }
     if (next.promptModelKey) {
-      const { items: text } = await this.llm.listTextModels();
+      const { items: text } = await this.llm.listTextModels(userId);
       const hit = text.find((m) => m.key === next.promptModelKey);
       if (!hit) throw new BadRequestException("genDefaults.promptModelKey: 这个模型现在不能用来写提示词(没开放给创作者)");
+      if (hit.local?.problem) throw new BadRequestException(`genDefaults.promptModelKey: ${hit.local.problem}`);
       if (hit.offline) throw new BadRequestException(`genDefaults.promptModelKey: 模型「${hit.label}」已下线,请换一个模型`);
       out.promptModelKey = hit.key;
     }

@@ -61,6 +61,12 @@ export const LedgerEntrySchema = z.object({
   chargedMpt: z.number().int().nullable(),
   /** 折扣(千分比):模型 × 额度池 × 套餐 */
   discountPermille: z.number().int(),
+  /** 在创作者自己电脑上跑的(ADR-092,标「自带」,0 点):哪台电脑、实际用的 Codex 模型和思考强度(还没结束时为 null) */
+  local: z.object({
+    device: z.string().nullable(), model: z.string().nullable(), effort: z.string().nullable(),
+    /** 用时(毫秒)、电脑的系统、连接器和 Codex 的版本(第五期起记) */
+    ms: z.number().int().nullable(), os: z.string().nullable(), link: z.string().nullable(), codex: z.string().nullable(),
+  }).nullable(),
 });
 export type LedgerEntry = z.infer<typeof LedgerEntrySchema>;
 

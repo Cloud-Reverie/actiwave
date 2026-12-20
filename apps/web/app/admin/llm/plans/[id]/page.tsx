@@ -5,7 +5,7 @@
  * 额度池的修改、添加和移除先标记为待保存;点「保存修改」时统一预览受影响的人和余额(增加补发差额、减少扣减差额最低到 0、
  * 新增的本期就发、移除的保留到本期结束),填原因后一起生效,记一条改动。
  */
-import { PERIOD_LABEL, PERIOD_UNIT, type PlanDetail, type PlanPoolInput, type PlanPreview, type PoolPeriod, type PoolType } from "@actiwave/api";
+import { PERIOD_LABEL, PERIOD_UNIT, type FeatureKey, type PlanDetail, type PlanPoolInput, type PlanPreview, type PoolPeriod, type PoolType } from "@actiwave/api";
 import { useAdminArchivePlan, useAdminCreatePlan, useAdminPlan, useAdminPoolTypes, useAdminSavePlan } from "@actiwave/api/react";
 import { api } from "@actiwave/api/client";
 import { skillLabel } from "@actiwave/api";
@@ -20,11 +20,12 @@ import { ChangePlanDialog } from "../change-plan";
 import { ChangeLog, fullCostMilli, ReasonField, reasonOk, useRunner } from "../shared";
 import { Tabs } from "@/components/tabs";
 
-type Draft = { name: string; note: string; discount: string; pools: PlanPoolInput[] };
+type Draft = { name: string; note: string; discount: string; pools: PlanPoolInput[]; features: FeatureKey[] };
 const draftOf = (p: PlanDetail): Draft => ({
   name: p.name,
   note: p.note,
   discount: (p.discountPermille / 1000).toFixed(2),
+  features: p.features as FeatureKey[],
   pools: p.pools.map((x) => ({ poolTypeId: x.poolTypeId, pointsMpt: x.pointsMpt, period: x.period, discountPermille: x.discountPermille })),
 });
 const samePool = (a: PlanPoolInput, b: PlanPoolInput) => a.pointsMpt === b.pointsMpt && a.period === b.period && a.discountPermille === b.discountPermille;
@@ -66,6 +67,7 @@ function PlanEditor({ plan, q, setQ, page, setPage }: { plan: PlanDetail; q: str
     draft.name.trim() !== original.name ||
     draft.note.trim() !== original.note ||
     discountPermille !== plan.discountPermille ||
+    [...draft.features].sort().join() !== [...original.features].sort().join() ||
     removed.length > 0 ||
     draft.pools.length !== original.pools.length ||
     draft.pools.some((p, i) => {
@@ -96,7 +98,7 @@ function PlanEditor({ plan, q, setQ, page, setPage }: { plan: PlanDetail; q: str
               disabled={head.busy}
               onClick={() =>
                 head.run(async () => {
-                  const { id } = await copy.mutateAsync({ ...original, name: `${plan.name} 副本`.slice(0, 40), discountPermille: plan.discountPermille, reason: `复制套餐「${plan.name}」` });
+                  const { id } = await copy.mutateAsync({ ...original, features: [], name: `${plan.name} 副本`.slice(0, 40), discountPermille: plan.discountPermille, reason: `复制套餐「${plan.name}」` });
                   router.push(`/admin/llm/plans/${id}`);
                 })
               }
@@ -265,6 +267,36 @@ function PlanEditor({ plan, q, setQ, page, setPage }: { plan: PlanDetail; q: str
             </p>
           </section>
 
+          <section className="usage-card" id="features">
+            <h2>功能权限</h2>
+            {plan.featureCatalog.map((f) => {
+              const on = draft.features.includes(f.key as FeatureKey);
+              const changed = on !== original.features.includes(f.key as FeatureKey);
+              return (
+                <div className="ai-switch-row" key={f.key}>
+                  <span className="ai-cell-two">
+                    <b>
+                      {f.label}
+                      {changed && <span className="ai-chip"> 待保存</span>}
+                    </b>
+                    <span className="row-sub">{f.description}</span>
+                  </span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={on}
+                    aria-label={f.label}
+                    className="ai-switch"
+                    onClick={() => setDraft((d) => ({ ...d, features: on ? d.features.filter((k) => k !== f.key) : [...d.features, f.key as FeatureKey] }))}
+                  >
+                    <span />
+                  </button>
+                </div>
+              );
+            })}
+            <p className="row-sub">只有这个套餐里的用户能使用开启的功能；新功能和新套餐默认不开启。开关改动在点击「保存修改」后生效。</p>
+          </section>
+
           <section className="usage-card" id="members">
             <h2>
               人员 <span className="usage-card-sub">{plan.memberPage.total} 人</span>
@@ -369,7 +401,7 @@ function PlanEditor({ plan, q, setQ, page, setPage }: { plan: PlanDetail; q: str
       {saving && discountPermille !== null && (
         <SaveDialog
           plan={plan}
-          input={{ name: draft.name.trim(), note: draft.note.trim(), discountPermille, pools: draft.pools }}
+          input={{ name: draft.name.trim(), note: draft.note.trim(), discountPermille, pools: draft.pools, features: draft.features }}
           onClose={() => setSaving(false)}
         />
       )}
@@ -495,7 +527,7 @@ const CHANGE_TEXT: Record<PlanPreview["rows"][number]["change"], string> = {
 };
 
 /** 保存前的统一预览:每个额度池怎么变、本期已发的每人怎么动、成本怎么变;填原因后确认 */
-function SaveDialog({ plan, input, onClose }: { plan: PlanDetail; input: { name: string; note: string; discountPermille: number; pools: PlanPoolInput[] }; onClose: () => void }) {
+function SaveDialog({ plan, input, onClose }: { plan: PlanDetail; input: { name: string; note: string; discountPermille: number; pools: PlanPoolInput[]; features: FeatureKey[] }; onClose: () => void }) {
   const save = useAdminSavePlan();
   const { busy, error, run } = useRunner(onClose);
   const [reason, setReason] = useState("");
@@ -516,7 +548,7 @@ function SaveDialog({ plan, input, onClose }: { plan: PlanDetail; input: { name:
   const rows = preview?.rows.filter((r) => r.change !== "none") ?? [];
   const period = (r: PlanPreview["rows"][number]) => (r.after ? `每${PERIOD_UNIT[r.after.period]} ${points(r.after.pointsMpt)}` : "不再发放");
   return (
-    <Modal title="确认变更额度池点数" onClose={onClose} width={780}>
+    <Modal title="确认保存修改" onClose={onClose} width={780}>
       <p className="graph-panel-hint">套餐「{plan.name}」· 本页对额度池的增加、减少、新增和移除，保存时在此统一确认</p>
       {previewError && <p className="form-error">{previewError}</p>}
       {!preview && !previewError && <p className="row-sub">正在计算…</p>}
@@ -597,6 +629,12 @@ function SaveDialog({ plan, input, onClose }: { plan: PlanDetail; input: { name:
             </table>
           )}
           {preview.other.length > 0 && <p className="row-sub">其他：{preview.other.join("；")}</p>}
+          {preview.features.map((f) => (
+            <p key={f.key} className={f.change === "off" && f.connected > 0 ? "form-error" : "row-sub"}>
+              {f.change === "on" ? "开启" : "关闭"}功能「{f.label}」
+              {f.change === "off" && <>：{f.offEffect}{f.connected > 0 ? `本次将断开 ${f.connected} 台电脑。` : "目前没有已连接的电脑。"}</>}
+            </p>
+          ))}
           <dl className="plan-rules">
             <dt>增加点数</dt>
             <dd>本期已发放的额度为每人补发差额；本期尚未领取的用户，首次使用时按新点数领取。</dd>

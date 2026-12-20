@@ -2,13 +2,14 @@
 import { HttpException, Injectable } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
-import { cGenerationExecutions, type CAiLedgerRow, type GenerationContext } from '@actiwave/db';
-import { BudgetError, chatCost, markReservation, quote, recordFuseTrip, reserve, reserveGeneration, settle, type CallOrigin, type ChatUsage, type GenerationKind } from '@actiwave/db/budget';
+import { cAiLedger, cGenerationExecutions, type CAiLedgerRow, type GenerationContext } from '@actiwave/db';
+import { BudgetError, CREATOR_LOCAL_PROTOCOL, chatCost, markReservation, quote, recordFuseTrip, reserve, reserveGeneration, settle, type CallOrigin, type ChatUsage, type GenerationKind } from '@actiwave/db/budget';
 import type { GenerationExecution, JobTransaction } from '@actiwave/db/jobs';
 import { isNotAccepted, recordChannelFailure, recordChannelSuccess } from '@actiwave/db/ai';
 import { contentBytes, type ChatRequest, type ChatResult, type LLMProvider, type TokenUsage } from '@actiwave/llm';
 import { db } from '../../infra/db/client';
 import { log } from '../../common/log';
+import { localRunOf, type LocalRun } from '../codex-link/local-text';
 export { windowStart } from '@actiwave/db/budget';
 /** 一次文本调用要用的模型:适配器实例、渠道 id、模型标识和冻结的上下文(ADR-082) */
 export interface MeteredRoute { provider: LLMProvider; channelId: string; modelKey: string; context: GenerationContext }
@@ -25,8 +26,8 @@ export interface CallInput { inputBytes: number; maxTokens: number; promptSha256
  */
 export interface MeteredCall {
   id: string;
-  /** 按实际用量结算;返回账本行(没回报用量、转了待核对时为 null) */
-  settle(usage: ChatUsage | undefined): Promise<CAiLedgerRow | null>;
+  /** 按实际用量结算;返回账本行(没回报用量、转了待核对时为 null)。local = 在创作者电脑上跑的那台电脑和实际模型(ADR-092) */
+  settle(usage: ChatUsage | undefined, local?: LocalRun): Promise<CAiLedgerRow | null>;
   /** 渠道确定没收下请求:没发生费用,释放预占,记一次渠道失败 */
   release(error: unknown): Promise<void>;
   /** 中断、出错、结算没确认:保留预占等待核对 */
@@ -87,14 +88,16 @@ export class QuotaService {
       closed = true;
       try { return await fn(); } finally { stop(); }
     };
+    // 在创作者电脑上跑的调用(我的 Codex)不计入渠道健康
+    const local = route.context.protocol === CREATOR_LOCAL_PROTOCOL;
     return {
       id,
-      settle: (usage) => once(async () => {
-        this.healthy(route.channelId);
-        try { return await this.settleCall(route.context, id, usage); }
+      settle: (usage, run) => once(async () => {
+        if (!local) this.healthy(route.channelId);
+        try { return await this.settleCall(route.context, id, usage, run); }
         catch (e) { await this.uncertainCall(id); throw e; }
       }),
-      release: (error) => once(async () => { this.faulty(route.channelId, error); await this.releaseCall(id, error); }),
+      release: (error) => once(async () => { if (!local) this.faulty(route.channelId, error); await this.releaseCall(id, error); }),
       uncertain: () => once(() => this.uncertainCall(id)),
     };
   }
@@ -111,14 +114,15 @@ export class QuotaService {
       .where(and(eq(cGenerationExecutions.id, id), eq(cGenerationExecutions.status, 'calling'))).catch(() => {}); }, 10_000);
     return () => clearInterval(timer);
   }
-  /** 按用量结算;渠道没回报用量(又不是免费模型)转待核对 */
-  private async settleCall(context: GenerationContext, id: string, usage?: ChatUsage): Promise<CAiLedgerRow | null> {
+  /** 按用量结算;渠道没回报用量(又不是免费模型)转待核对。local = 在创作者电脑上跑的那台电脑和实际模型(ADR-092) */
+  private async settleCall(context: GenerationContext, id: string, usage?: ChatUsage, local?: LocalRun): Promise<CAiLedgerRow | null> {
     const cost = chatCost(context, usage);
     return db.transaction(async tx => {
       await tx.select().from(cGenerationExecutions).where(eq(cGenerationExecutions.id, id)).for('update');
       let row: CAiLedgerRow | null = null;
       if (cost === null) await markReservation(tx, id, 'needs_reconciliation', '渠道已返回但缺少 token 用量,费用待核对');
-      else row = await settle(tx, id, cost.milli, cost);
+      else row = await settle(tx, id, cost.milli, local ? { ...cost, usage: { ...cost.usage, local } } : cost);
+      if (row && local?.model) row = (await tx.update(cAiLedger).set({ upstream: local.model }).where(eq(cAiLedger.callId, id)).returning())[0] ?? row;
       await tx.update(cGenerationExecutions).set({ status: cost === null ? 'needs_reconciliation' : 'succeeded', leaseExpiresAt: null, updatedAt: new Date() }).where(eq(cGenerationExecutions.id, id));
       return row;
     });
@@ -151,20 +155,22 @@ export class QuotaService {
       if (prepared) { usedPrepared = true; return prepared; }
       return service.beginChat(route, req, owner);
     };
-    const track = async (id: string, usage?: TokenUsage) => { await service.settleCall(route.context, id, usage); };
+    // 创作者本机(ADR-092):平台不花钱,失败、取消一律释放(不进待核对,免得拦住全平台),也不算渠道的好坏(一个人的电脑离线不该让渠道冷却)
+    const local = route.context.protocol === CREATOR_LOCAL_PROTOCOL;
+    const track = async (id: string, usage?: TokenUsage, run?: LocalRun) => { await service.settleCall(route.context, id, usage, run); };
     const start = (id: string, req: ChatRequest) => service.claim(id, req.signal);
     const uncertain = (id: string) => service.uncertainCall(id);
     const notAccepted = (id: string, e: unknown) => service.releaseCall(id, e);
-    const failed = (id: string, e: unknown) => isNotAccepted(e) ? notAccepted(id, e) : uncertain(id);
-    const healthy = () => service.healthy(route.channelId);
-    const faulty = (e: unknown) => service.faulty(route.channelId, e);
+    const failed = (id: string, e: unknown) => local || isNotAccepted(e) ? notAccepted(id, e) : uncertain(id);
+    const healthy = () => { if (!local) service.healthy(route.channelId); };
+    const faulty = (e: unknown) => { if (!local) service.faulty(route.channelId, e); };
     const chat = async (req: ChatRequest, direct = false): Promise<ChatResult> => {
       const id = await begin(req), stop = await start(id, req);
       let out: ChatResult;
       try { out = await (direct && raw.chatDirect ? raw.chatDirect(req) : raw.chat(req)); }
-      catch (e) { if (!req.signal?.aborted) faulty(e); await (req.signal?.aborted ? uncertain(id) : failed(id, e)); stop(); throw e; }
+      catch (e) { if (!req.signal?.aborted) faulty(e); await (req.signal?.aborted && !local ? uncertain(id) : failed(id, e)); stop(); throw e; }
       healthy();
-      try { await track(id, out.usage); return out; }
+      try { await track(id, out.usage, localRunOf(out)); return out; }
       catch (e) { await uncertain(id); throw e; } finally { stop(); }
     };
     return { name: raw.name, capabilities: () => raw.capabilities(), chat: req => chat(req),

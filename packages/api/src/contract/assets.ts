@@ -70,6 +70,17 @@ export const AssetTaskSchema = z.object({
   queue: z.object({ ahead: z.number().int().nonnegative(), etaSec: z.number().nullable() }).nullable().optional(),
   /** 这个任务的花费(ADR-084,账本按调用汇总;上传资产和没记账的旧任务为 null) */
   spend: TaskSpendSchema.nullable().optional(),
+  /**
+   * 在创作者自己的电脑上出的图(我的 Codex,ADR-092 第三期);平台模型出的为空。
+   * state:queued 排队等电脑(ahead = 前面还有几张)/ running 电脑在出(startedAt = 电脑领走的时间)/ done / failed
+   */
+  local: z.object({
+    state: z.enum(["queued", "running", "done", "failed"]),
+    device: z.string().nullable(),
+    online: z.boolean(),
+    startedAt: z.string().nullable(),
+    ahead: z.number().int().nonnegative(),
+  }).nullable().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
@@ -343,6 +354,11 @@ export const ImageModelOptionSchema = z.object({
   perImageMpt: z.number().int(),
   /** 人物参考图最多几张,0 = 不收参考图 */
   subjectRefs: z.number().int(),
+  /**
+   * 「我的 Codex（本机）」才有(ADR-092 第三期):连着的电脑、在不在线、用不了的原因;
+   * defaultOn = 「创作时默认使用我的 Codex」开着并且能用,节点选「默认」时出图走它。
+   */
+  local: z.object({ device: z.string().nullable(), online: z.boolean(), problem: z.string().nullable(), defaultOn: z.boolean() }).optional(),
 });
 export type ImageModelOption = z.infer<typeof ImageModelOptionSchema>;
 
@@ -725,6 +741,11 @@ export const BoardBatchSchema = z.object({
   poolTypeId: z.string().uuid().optional(),
   /** 缺省:noImage、unusable 跳过;prefer 没有缺省,有这一类的拍时不给就只返回汇总 */
   answers: BoardBatchAnswersSchema.optional(),
+  /**
+   * 出首帧时这一批统一用哪个出图模型(模型标识,含 codex-local-image = 我的 Codex);只对这一批有效,不改节点上的设置。
+   * 不给 = 按各拍节点的设置(节点没选的跟着默认)
+   */
+  frameModel: z.string().min(1).max(80).optional(),
 }).strict();
 export type BoardBatchInput = z.infer<typeof BoardBatchSchema>;
 
@@ -749,6 +770,8 @@ export const BoardBatchSummaryItemSchema = z.object({
   estimateMpt: z.number().int().nullable(),
   /** 预计从哪种额度池扣;没有额度池够时为 null */
   pool: z.object({ id: z.string().uuid(), name: z.string() }).nullable().optional(),
+  /** 在创作者自己的电脑上出(我的 Codex,ADR-092):不扣点数,不占额度池 */
+  local: z.boolean().optional(),
 });
 export type BoardBatchSummaryItem = z.infer<typeof BoardBatchSummaryItemSchema>;
 
@@ -762,7 +785,9 @@ export const BoardBatchResultSchema = z.discriminatedUnion("status", [
       listMpt: z.number().int(), chargeMpt: z.number().int(), balanceMpt: z.number().int(), discountPermille: z.number().int() })),
     totalMpt: z.number().int(), totalListMpt: z.number().int(), shortMpt: z.number().int(),
     /** 能选的额度池(手动发起的挑池顺序里、能用于这个技能的) */
-    options: z.array(z.object({ id: z.string().uuid(), name: z.string(), balanceMpt: z.number().int(), discountPermille: z.number().int() })) }),
+    options: z.array(z.object({ id: z.string().uuid(), name: z.string(), balanceMpt: z.number().int(), discountPermille: z.number().int() })),
+    /** 在创作者自己电脑上出的那一组(我的 Codex):几拍、几张,哪台电脑、在不在线;没有时为 null */
+    local: z.object({ beats: z.number().int(), amount: z.number().int(), device: z.string().nullable(), online: z.boolean() }).nullable().optional() }),
   z.object({
     status: z.literal("accepted"),
     replayed: z.boolean(),

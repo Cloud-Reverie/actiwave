@@ -6,6 +6,7 @@
  */
 import { z } from "zod";
 import { AI_FUSE_VALUES, AI_INITIATOR_VALUES, AI_POOL_PERIOD_VALUES, AI_POOL_SOURCE_VALUES, BUDGET_MODE_VALUES } from "@actiwave/db/enums";
+import { FEATURE_CATALOG, FEATURE_KEYS } from "@actiwave/db/features";
 import { defineEndpoint } from "./common";
 
 export const PoolPeriodSchema = z.enum(AI_POOL_PERIOD_VALUES);
@@ -94,6 +95,13 @@ export const PlanPoolSchema = z.object({
   issued: z.number().int(),
 });
 export type PlanPool = z.infer<typeof PlanPoolSchema>;
+/** 套餐功能权限(ADR-092):清单在代码里,后台只能开关 */
+export { FEATURE_CATALOG, FEATURE_KEYS, featureLabel } from "@actiwave/db/features";
+export type { FeatureKey } from "@actiwave/db/features";
+export const FeatureKeySchema = z.enum(FEATURE_KEYS);
+export const FeatureInfoSchema = z.object({ key: z.string(), label: z.string(), description: z.string(), offEffect: z.string() });
+export type FeatureInfo = z.infer<typeof FeatureInfoSchema>;
+
 export const PlanSummarySchema = z.object({
   id: z.string().uuid(),
   name: z.string(),
@@ -103,10 +111,14 @@ export const PlanSummarySchema = z.object({
   members: z.number().int(),
   isNewUserDefault: z.boolean(),
   pools: z.array(PlanPoolSchema),
+  /** 开着的功能(功能清单的 key) */
+  features: z.array(z.string()),
 });
 export type PlanSummary = z.infer<typeof PlanSummarySchema>;
 export const PlansSchema = z.object({
   items: z.array(PlanSummarySchema),
+  /** 功能清单(代码定义) */
+  featureCatalog: z.array(FeatureInfoSchema),
   /** 售价设置(估「额度用满时的成本」用) */
   usdRatePermille: z.number().int(),
   saleCoefficientPermille: z.number().int(),
@@ -127,6 +139,7 @@ export const PlanDetailSchema = PlanSummarySchema.extend({
   changes: z.array(ConfigChangeSchema),
   usdRatePermille: z.number().int(),
   saleCoefficientPermille: z.number().int(),
+  featureCatalog: z.array(FeatureInfoSchema),
 });
 export type PlanDetail = z.infer<typeof PlanDetailSchema>;
 export const PlanDetailQuerySchema = z.object({
@@ -148,6 +161,8 @@ export const PlanInputSchema = z.object({
   note: z.string().trim().max(200).default(""),
   discountPermille: PermilleSchema,
   pools: z.array(PlanPoolInputSchema).max(20),
+  /** 开着的功能;不带 = 不开任何功能(新套餐默认都不开) */
+  features: z.array(FeatureKeySchema).max(FEATURE_CATALOG.length).default([]),
 });
 export type PlanInput = z.input<typeof PlanInputSchema>;
 export const PlanSaveSchema = PlanInputSchema.extend({ reason: Reason });
@@ -177,6 +192,8 @@ export const PlanPreviewSchema = z.object({
   totalMpt: z.number().int(),
   /** 不动余额的改动(名称、备注、套餐折扣) */
   other: z.array(z.string()),
+  /** 功能权限的变化;关掉时 connected = 这个套餐里现在连着的电脑台数(保存后会断开) */
+  features: z.array(z.object({ key: z.string(), label: z.string(), change: z.enum(["on", "off"]), connected: z.number().int(), offEffect: z.string() })),
 });
 export type PlanPreview = z.infer<typeof PlanPreviewSchema>;
 

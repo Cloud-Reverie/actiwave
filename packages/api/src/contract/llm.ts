@@ -18,6 +18,37 @@ export type { SkillCatalogEntry, SkillCategory, SkillModality } from "@actiwave/
 export const AI_PROTOCOLS = ["minimax", "anthropic", "aicloud", "mock"] as const;
 export type AiProtocol = (typeof AI_PROTOCOLS)[number];
 
+/** 「创作者本机」渠道(ADR-092)的设置:后台能调的范围 */
+export const CreatorLocalOptionsSchema = z.object({
+  /** 一次文字任务最长等多少秒(含排队) */
+  textTimeoutSec: z.number().int().min(30).max(1800),
+  /** 一次出图任务最长等多少秒(从电脑领走算起) */
+  imageTimeoutSec: z.number().int().min(60).max(3600),
+  /** 每台电脑同时处理几个文字任务(小秘书的一步也算文字) */
+  textLanes: z.number().int().min(1).max(4),
+  /** 每台电脑同时出几张图 */
+  imageLanes: z.number().int().min(1).max(2),
+  /** 电脑不在线时任务在队列里等多少秒,过了就以失败结束(不扣点数) */
+  offlineWaitSec: z.number().int().min(0).max(600),
+});
+export type CreatorLocalOptions = z.infer<typeof CreatorLocalOptionsSchema>;
+
+/** 「创作者本机」渠道的概况:连着的电脑、开了「自带模型」的套餐、最近 24 小时的任务 */
+export const CreatorLocalChannelSchema = z.object({
+  options: CreatorLocalOptionsSchema,
+  devices: z.object({ linked: z.number().int(), online: z.number().int() }),
+  plans: z.array(z.object({ id: z.string().uuid(), name: z.string(), users: z.number().int() })),
+  day: z.object({
+    /** 交给电脑的任务(不算取消的) */
+    jobs: z.number().int(),
+    failed: z.number().int(),
+    reasons: z.array(z.object({ code: z.string(), label: z.string(), n: z.number().int() })),
+  }),
+  /** 连接器:服务端随包的最新版、能领任务的最低版本 */
+  link: z.object({ version: z.string(), minVersion: z.string() }),
+});
+export type CreatorLocalChannel = z.infer<typeof CreatorLocalChannelSchema>;
+
 /** 渠道(ADR-082):密钥只写不读,只有掩码 */
 export const AiChannelInfoSchema = z.object({
   id: z.string().uuid(),
@@ -40,6 +71,10 @@ export const AiChannelInfoSchema = z.object({
   /** 有过调用记录(有就不能删、币种不能改) */
   used: z.boolean(),
   createdAt: z.string(),
+  /** 平台内置的渠道(「创作者本机」):不能删,协议、地址、密钥、币种不能改 */
+  builtin: z.boolean(),
+  /** 「创作者本机」渠道的概况;其他渠道为 null */
+  local: CreatorLocalChannelSchema.nullable(),
 });
 export type AiChannelInfo = z.infer<typeof AiChannelInfoSchema>;
 
@@ -65,6 +100,8 @@ export const AiChannelUpdateSchema = z
     apiKey: z.string().min(1).max(500).optional(),
     currency: CurrencySchema.optional(),
     enabled: z.boolean().optional(),
+    /** 协议专属设置(只有「创作者本机」有):只带要改的项 */
+    options: CreatorLocalOptionsSchema.partial().strict().optional(),
   })
   .strict()
   .refine((v) => Object.keys(v).length > 0, "至少改一项");
@@ -244,6 +281,8 @@ export const AiSkillInfoSchema = z.object({
   models: z.array(AiSkillModelSchema),
   defaultModel: z.string().nullable(),
   creatorChoice: z.boolean(),
+  /** 允许使用创作者的 Codex(ADR-092,不进模型顺序、不参与自动切换);文字、出图和小秘书技能才有,其余为 null */
+  allowCreatorLocal: z.boolean().nullable(),
   /** 文本技能的参数:后台设的值(null = 用代码默认)和代码默认;其他技能为 null */
   params: z
     .object({ maxTokens: z.number().int().nullable(), temperature: z.number().nullable(), defaultMaxTokens: z.number().int(), defaultTemperature: z.number() })
@@ -269,6 +308,7 @@ export const AiSkillUpdateSchema = z
     models: z.array(AiModelKeySchema).max(20).optional(),
     defaultModel: AiModelKeySchema.nullable().optional(),
     creatorChoice: z.boolean().optional(),
+    allowCreatorLocal: z.boolean().optional(),
     maxTokens: z.number().int().min(16).max(32000).nullable().optional(),
     temperature: z.number().min(0).max(2).nullable().optional(),
     prompt: z

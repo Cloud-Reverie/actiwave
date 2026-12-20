@@ -11,7 +11,8 @@ import {
 } from "@actiwave/api";
 import { CurrentUser, type AuthUser } from "../../common/decorators/current-user.decorator";
 import { ZodValidationPipe } from "../../common/pipes/zod-validation.pipe";
-import { generationSlots, GenerationStream } from "../../common/generation-stream";
+import { GenerationStream } from "../../common/generation-stream";
+import { LocalModelError } from "../codex-link/local-text";
 import { WizardService } from "./wizard.service";
 
 /**
@@ -42,7 +43,7 @@ export class WizardController {
     let release: (() => void) | undefined;
     try {
       try {
-        release = await generationSlots.acquire(stream.signal);
+        release = await this.wizard.slot(user, stream.signal);
       } catch (err) {
         if (!stream.signal.aborted) res.code(429).send({ message: err instanceof Error ? err.message : "生成并发已达上限" });
         return;
@@ -52,7 +53,9 @@ export class WizardController {
       try {
         await this.wizard.generate(user, input, ev => stream.write(ev), stream.signal);
       } catch (err) {
-        stream.write({ type: "error", message: err instanceof Error ? err.message : "生成失败,请重试" });
+        // 「我的 Codex」失败(ADR-092)带上原因,网页给「重试」和「改用平台模型」
+        const local = err instanceof LocalModelError ? { code: "local_model", reason: err.reason, skill: err.skill } : {};
+        stream.write({ type: "error", message: err instanceof Error ? err.message : "生成失败,请重试", ...local });
       }
     } finally {
       stream.finish();
