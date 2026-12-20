@@ -63,7 +63,8 @@ let token = null;
 async function api(method, path, body) {
   const res = await fetch(`${args.base}/api${path}`, {
     method,
-    headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    // 没有请求体时不带 content-type:Fastify 对带 JSON 类型的空请求体回 400(停止、删除人设、放弃改动都不带体)
+    headers: { ...(body === undefined ? {} : { "content-type": "application/json" }), ...(token ? { authorization: `Bearer ${token}` } : {}) },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
   const text = await res.text();
