@@ -925,6 +925,122 @@
   gap: 8px;
 }
 
+/* ---------- 浮动图标和浮层面板(从顶栏把入口拖下来) ---------- */
+.asst-entry.lifting {
+  opacity: 0.45;
+}
+.asst-entry-slot {
+  justify-content: center;
+  padding: 0 14px;
+  border-style: dashed;
+  border-color: var(--wave);
+  background: var(--wave-tint);
+  color: var(--action);
+  cursor: default;
+}
+.asst-float-btn,
+.asst-drag-ghost {
+  position: fixed;
+  width: 52px;
+  height: 52px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  background: var(--bg-island);
+  color: var(--ink);
+  box-shadow: var(--shadow-pop);
+}
+.asst-float-btn {
+  z-index: 98;
+  cursor: grab;
+  transition:
+    left 0.18s ease,
+    top 0.18s ease,
+    transform 0.12s ease;
+}
+.asst-float-btn[hidden] {
+  display: none;
+}
+.asst-float-btn:hover {
+  transform: scale(1.04);
+}
+.asst-float-btn.open,
+.asst-float-btn.to-header {
+  border-color: var(--wave);
+  box-shadow:
+    0 0 0 3px var(--wave-tint),
+    var(--shadow-pop);
+}
+.asst-float-btn.dragging {
+  cursor: grabbing;
+  transition: none;
+  transform: scale(1.06);
+}
+.asst-float-btn.busy::after {
+  content: "";
+  position: absolute;
+  inset: -5px;
+  border: 2px solid transparent;
+  border-top-color: var(--wave);
+  border-radius: 50%;
+  animation: asst-spin 0.9s linear infinite;
+  pointer-events: none;
+}
+.asst-float-face {
+  position: relative;
+  display: inline-flex;
+}
+.asst-float-btn .asst-entry-dot {
+  top: -1px;
+  right: -1px;
+  width: 11px;
+  height: 11px;
+}
+.asst-drag-ghost {
+  z-index: 170;
+  border-color: var(--wave);
+  pointer-events: none;
+}
+.asst-drag-hint {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 3px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--bg-island);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: var(--shadow-pop);
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .asst-float-btn {
+    transition: none;
+  }
+  .asst-float-btn.busy::after {
+    animation-duration: 2.4s;
+  }
+}
+/* 浮层面板:位置和大小由图标算出来(行内样式),盖在页面上,不挤开内容 */
+@media (min-width: 761px) {
+  .assistant-dock.floating {
+    position: fixed;
+    right: auto;
+    bottom: auto;
+    z-index: 97;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    box-shadow: var(--shadow-pop);
+    overflow: hidden;
+  }
+}
+
 /* ---------- 折叠屏:盖在内容右侧 ---------- */
 @media (min-width: 761px) and (max-width: 1199px) {
   .assistant-dock {
