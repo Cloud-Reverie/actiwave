@@ -72,6 +72,7 @@ interface DragState {
 /**
  * 按住拖动:没拖过 DRAG_SLOP 像素算点(交给 onClick),拖过了跟着指针走,松手时回调指针位置。
  * 拖动过的这一下吞掉随后的 click。
+ * 指针被浏览器收走(lostpointercapture 而没有 pointerup,比如拖到一半切了窗口)按取消算,不留半截拖动。
  */
 function usePointerDrag(opts: { onMove: (p: { x: number; y: number }) => void; onDrop: (p: { x: number; y: number }) => void; onStart?: () => void; onCancel?: () => void }) {
   const drag = useRef<DragState | null>(null);
@@ -79,6 +80,8 @@ function usePointerDrag(opts: { onMove: (p: { x: number; y: number }) => void; o
   const handlers = {
     onPointerDown: (e: ReactPointerEvent<HTMLElement>) => {
       if (e.button !== 0) return;
+      // 上一次拖完没等来 click(松手处不在按钮上时浏览器可能不发):别把这一次的点击吞掉
+      swallowClick.current = false;
       drag.current = { id: e.pointerId, startX: e.clientX, startY: e.clientY, moved: false };
       // 一按下就接住指针(P-140):拖得快时指针一下就离开了按钮,不接住就收不到后面的移动。
       // 不让浏览器起原生拖放和选字:不然从侧边栏链接上方拖过去时浏览器会去拖那条链接,把这次拖动取消掉(点击照样触发)
@@ -107,6 +110,13 @@ function usePointerDrag(opts: { onMove: (p: { x: number; y: number }) => void; o
       const moved = drag.current?.moved;
       drag.current = null;
       if (moved) opts.onCancel?.();
+    },
+    // pointerup 之后也会来一次(那时 drag 已经清掉);没有 pointerup 就被收走时按取消算
+    onLostPointerCapture: (e: ReactPointerEvent<HTMLElement>) => {
+      const d = drag.current;
+      if (!d || d.id !== e.pointerId) return;
+      drag.current = null;
+      if (d.moved) opts.onCancel?.();
     },
     onClickCapture: (e: React.MouseEvent) => {
       if (!swallowClick.current) return;
@@ -162,6 +172,8 @@ export function AssistantBubble({ persona, hidden }: { persona: PersonaView; hid
   const [mac, setMac] = useState(true);
   useEffect(() => setMac(/Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)), []);
   const [point, setPoint] = useState<{ x: number; y: number } | null>(null);
+  // 拖到一半图标没了(离开作品、小秘书被关掉):别让顶栏一直留着「放回顶栏」的空位
+  useEffect(() => () => assistantDock.setDragging(false), []);
   const handlers = usePointerDrag({
     onStart: () => assistantDock.setDragging(true),
     onMove: setPoint,
@@ -195,6 +207,7 @@ export function AssistantBubble({ persona, hidden }: { persona: PersonaView; hid
       onPointerMove={handlers.onPointerMove}
       onPointerUp={handlers.onPointerUp}
       onPointerCancel={handlers.onPointerCancel}
+      onLostPointerCapture={handlers.onLostPointerCapture}
       onClickCapture={handlers.onClickCapture}
       onClick={() => assistantDock.toggle()}
     >

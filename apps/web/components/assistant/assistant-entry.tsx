@@ -40,6 +40,7 @@ export function AssistantEntry() {
         onPointerMove={drag.handlers.onPointerMove}
         onPointerUp={drag.handlers.onPointerUp}
         onPointerCancel={drag.handlers.onPointerCancel}
+        onLostPointerCapture={drag.handlers.onLostPointerCapture}
         onClickCapture={drag.handlers.onClickCapture}
         onClick={() => assistantDock.toggle()}
       >
