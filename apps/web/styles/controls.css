@@ -1255,6 +1255,16 @@ button.ghost {
   background: color-mix(in srgb, var(--action) 14%, transparent);
   color: var(--action);
 }
+/* 「我的 Codex（本机）」(ADR-092):在创作者自己电脑上跑,0 点 */
+.gen-model-tag.self {
+  background: color-mix(in srgb, var(--dream) 14%, transparent);
+  color: var(--dream-deep);
+}
+.gen-model-foot {
+  margin: 2px 0 0;
+  font-size: 11.5px;
+  color: var(--ink-faint);
+}
 .gen-res-chips {
   display: flex;
   flex-wrap: wrap;

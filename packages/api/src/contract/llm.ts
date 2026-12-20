@@ -244,6 +244,8 @@ export const AiSkillInfoSchema = z.object({
   models: z.array(AiSkillModelSchema),
   defaultModel: z.string().nullable(),
   creatorChoice: z.boolean(),
+  /** 允许使用创作者的 Codex(ADR-092,不进模型顺序、不参与自动切换);文字、出图和小秘书技能才有,其余为 null */
+  allowCreatorLocal: z.boolean().nullable(),
   /** 文本技能的参数:后台设的值(null = 用代码默认)和代码默认;其他技能为 null */
   params: z
     .object({ maxTokens: z.number().int().nullable(), temperature: z.number().nullable(), defaultMaxTokens: z.number().int(), defaultTemperature: z.number() })
@@ -269,6 +271,7 @@ export const AiSkillUpdateSchema = z
     models: z.array(AiModelKeySchema).max(20).optional(),
     defaultModel: AiModelKeySchema.nullable().optional(),
     creatorChoice: z.boolean().optional(),
+    allowCreatorLocal: z.boolean().optional(),
     maxTokens: z.number().int().min(16).max(32000).nullable().optional(),
     temperature: z.number().min(0).max(2).nullable().optional(),
     prompt: z

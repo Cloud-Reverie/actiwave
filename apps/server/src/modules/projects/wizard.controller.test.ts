@@ -18,12 +18,14 @@ function reply() {
 const user = { id: 'u', roles: ['creator'] } as Parameters<WizardController['generate']>[0];
 const input = {} as Parameters<WizardController['generate']>[1];
 afterEach(() => vi.restoreAllMocks());
+/** 走平台模型时的槽位(走创作者本机的不占名额,见 WizardService.slot) */
+const slot = (_user: unknown, signal?: AbortSignal) => generationSlots.acquire(signal);
 
 describe('wizard SSE lifetime', () => {
   it('槽位超时返回 429,此前不能发 SSE 响应头', async () => {
     vi.spyOn(generationSlots, 'acquire').mockRejectedValueOnce(new Error('排队超时'));
     const generate = vi.fn();
-    const controller = new WizardController({ generate } as unknown as WizardService);
+    const controller = new WizardController({ generate, slot } as unknown as WizardService);
     const r = reply();
     await controller.generate(user, input, r.asReply);
     expect(r.res.code).toHaveBeenCalledWith(429);
@@ -44,7 +46,7 @@ describe('wizard SSE lifetime', () => {
       signal = s; write = writer; started();
       await new Promise<void>(resolve => { complete = resolve; });
     });
-    const controller = new WizardController({ generate } as unknown as WizardService);
+    const controller = new WizardController({ generate, slot } as unknown as WizardService);
     const r = reply();
     const task = controller.generate(user, input, r.asReply);
     await start;

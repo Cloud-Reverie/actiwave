@@ -790,8 +790,8 @@ export const cAiSkillSettings = pgTable("c_ai_skill_settings", {
   defaultModel: text("default_model").references(() => cAiModels.key, { onDelete: "restrict" }),
   /** 创作者能不能自己选模型(只对有选择器的技能有意义);关掉后统一用默认模型 */
   creatorChoice: boolean("creator_choice").notNull().default(true),
-  /** 允许创作者用自己电脑上的模型(「创作者本机」渠道,ADR-092);不在模型顺序里,单独一个开关,默认关 */
-  allowCreatorLocal: boolean("allow_creator_local").notNull().default(false),
+  /** 允许创作者用自己电脑上的模型(「创作者本机」渠道,ADR-092);不在模型顺序里,单独一个开关,默认开(真正的开关是套餐功能权限) */
+  allowCreatorLocal: boolean("allow_creator_local").notNull().default(true),
   maxTokens: integer("max_tokens"),
   temperature: integer("temperature"), // ×100 存整数(0.7 → 70)
   systemBackground: text("system_background"), // 背景设定:你是谁/现在做什么
@@ -898,7 +898,12 @@ export const cAiLedger = pgTable('c_ai_ledger', {
   index('c_ai_ledger_updated').on(t.updatedAt),
 ]);
 /** 账本里记的实际用量:计价用量(price.ts)加上规格,给明细和对账看 */
-export type LedgerUsage = PriceUsage & { resolution?: string; durationSec?: number };
+export type LedgerUsage = PriceUsage & {
+  resolution?: string;
+  durationSec?: number;
+  /** 在创作者自己电脑上跑的(ADR-092):哪台电脑、实际用的 Codex 模型和思考强度、用时 */
+  local?: { device: string; model: string; effort: string | null; ms?: number };
+};
 
 /** 人工核对(ADR-084,取代 c_budget_adjustments):只追加;幂等键防止网络重试重复核对。outcome = 核对后的账本状态 */
 export const cAiAdjustments = pgTable('c_ai_adjustments', {

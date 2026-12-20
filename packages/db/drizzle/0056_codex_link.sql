@@ -2,9 +2,9 @@
 -- 新表:c_ai_plan_features(套餐开了哪些功能;功能清单在代码里,新套餐、新功能默认都不开)、
 -- c_codex_link_tokens(连接口令,10 分钟一次性)、c_codex_link_devices(连上的电脑,每人同一时间一台)、
 -- c_codex_link_prefs(创作时、小秘书默认用不用我的 Codex,各自的模型和思考强度)、c_codex_link_jobs(交给电脑的任务)。
--- 新列:c_ai_channels.options(协议专属设置)、c_ai_skill_settings.allow_creator_local(技能是否允许创作者本机模型,默认关)。
+-- 新列:c_ai_channels.options(协议专属设置)、c_ai_skill_settings.allow_creator_local(技能是否允许创作者本机模型,默认开;真正的开关是套餐功能权限)。
 -- 种子:「创作者本机」渠道(协议 creator-local,没有地址和密钥)和两个 0 价模型 codex-local-text / codex-local-image,
--- 第一期先下线(offline),第二期接好调用后再开放;创作者角色的 /api/creator/codex-link/* 授权。
+-- 两个模型开放给创作者(creator;后台改成下线即暂停全部本机调用);创作者角色的 /api/creator/codex-link/* 授权。
 -- 注意:c_codex_entities 是作品的设定集,和这里无关。
 -- 回退:packages/db/rollback/0056_codex_link.down.sql。
 CREATE TABLE "c_ai_plan_features" (
@@ -76,7 +76,7 @@ CREATE TABLE "c_codex_link_tokens" (
 );
 --> statement-breakpoint
 ALTER TABLE "c_ai_channels" ADD COLUMN "options" jsonb DEFAULT '{}'::jsonb NOT NULL;--> statement-breakpoint
-ALTER TABLE "c_ai_skill_settings" ADD COLUMN "allow_creator_local" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+ALTER TABLE "c_ai_skill_settings" ADD COLUMN "allow_creator_local" boolean DEFAULT true NOT NULL;--> statement-breakpoint
 ALTER TABLE "c_ai_plan_features" ADD CONSTRAINT "c_ai_plan_features_plan_id_c_ai_plans_id_fk" FOREIGN KEY ("plan_id") REFERENCES "public"."c_ai_plans"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "c_codex_link_devices" ADD CONSTRAINT "c_codex_link_devices_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "c_codex_link_jobs" ADD CONSTRAINT "c_codex_link_jobs_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
@@ -97,11 +97,11 @@ INSERT INTO "c_ai_models" ("key", "name", "modality", "channel_id", "upstream", 
 VALUES
   ('codex-local-text', '我的 Codex · 文字', 'chat', '019b3c60-0000-7000-8000-00000000c0de', 'codex-local-text',
     '[{"unit":"input_mtok","price":0},{"unit":"output_mtok","price":0}]'::jsonb, 'd326f8663bad9e9c123c964f48296fd3107f1b350f4c719ec8242691bc9ffd98',
-    'offline', '用创作者自己电脑上的 Codex 和自己的 ChatGPT 额度,不扣点数', 900, 'manual',
+    'creator', '用创作者自己电脑上的 Codex 和自己的 ChatGPT 额度,不扣点数', 900, 'manual',
     '[{"unit":"input_mtok","price":0},{"unit":"output_mtok","price":0}]'::jsonb, 'd326f8663bad9e9c123c964f48296fd3107f1b350f4c719ec8242691bc9ffd98'),
   ('codex-local-image', '我的 Codex · 图片', 'image', '019b3c60-0000-7000-8000-00000000c0de', 'codex-local-image',
     '[{"unit":"image","price":0}]'::jsonb, '7c5d47b3f6d7ba227410725236c20aab40a7d9a6dfaff17b3a65a3fe6e6655fb',
-    'offline', '用创作者自己电脑上的 Codex 和自己的 ChatGPT 额度,不扣点数', 900, 'manual',
+    'creator', '用创作者自己电脑上的 Codex 和自己的 ChatGPT 额度,不扣点数', 900, 'manual',
     '[{"unit":"image","price":0}]'::jsonb, '7c5d47b3f6d7ba227410725236c20aab40a7d9a6dfaff17b3a65a3fe6e6655fb')
 ON CONFLICT DO NOTHING;--> statement-breakpoint
 INSERT INTO "c_ai_prices" ("id", "model_key", "version", "mode", "table")

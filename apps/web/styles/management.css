@@ -894,6 +894,11 @@
   border-color: var(--line-strong);
   color: var(--ink-faint);
 }
+/* 接入我的 Codex(ADR-092):在创作者自己电脑上跑的调用 */
+.ai-chip.self {
+  background: color-mix(in srgb, var(--dream) 14%, transparent);
+  color: var(--dream-deep);
+}
 .ai-chips {
   display: flex;
   flex-wrap: wrap;

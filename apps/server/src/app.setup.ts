@@ -44,10 +44,11 @@ export function configureApp(app: NestFastifyApplication): void {
   });
   // reqId 上下文贯穿(ADR-041):Fastify genReqId 已把 req.id 归一,
   // 此中间件把后续整条挂起链路包进 ALS,业务 log.* 自动携带
-  app.use((req: { id?: unknown }, _res: unknown, next: () => void) => {
+  // 请求头 x-ai-route: platform = 网页的「改用平台模型」(ADR-092):这次文字调用不走创作者本机
+  app.use((req: { id?: unknown; headers?: Record<string, unknown> }, _res: unknown, next: () => void) => {
     const id = req.id;
     requestContext.run(
-      { reqId: typeof id === "string" && id ? id : randomUUID() },
+      { reqId: typeof id === "string" && id ? id : randomUUID(), ...(req.headers?.["x-ai-route"] === "platform" ? { aiRoute: "platform" as const } : {}) },
       next,
     );
   });

@@ -10,9 +10,9 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { PROMPT_TEXT_MAX, type GenPrompt } from "@actiwave/dsl";
-import { PROMPT_SOURCE_LABELS, estimateText, setOp, type OpTarget, type PromptSourceKind, type ResolvedPrompt } from "@actiwave/canvas-model";
+import { PROMPT_SOURCE_LABELS, setOp, type OpTarget, type PromptSourceKind, type ResolvedPrompt } from "@actiwave/canvas-model";
 import type { PromptWriteTarget } from "@actiwave/api";
-import { TextModelCards } from "@/components/gen-model-picker";
+import { textModelSummary, TextModelCards } from "@/components/gen-model-picker";
 import { Section, TextBox, conflictOf, ConflictBox, targetKey, useEditorEnv } from "./editor-kit";
 
 export interface PromptEditorProps {
@@ -162,13 +162,7 @@ function TextModelPill() {
 
   const route = models?.find((m) => m.isDefault);
   const current = (workModelKey ? models?.find((m) => m.key === workModelKey) : undefined) ?? route;
-  const summary = !current
-    ? "后台默认的模型"
-    : current.offline
-      ? `${current.label}（已下线，请换一个）`
-      : [current.label, current.estimateMpt !== null ? estimateText({ listMpt: current.estimateListMpt ?? current.estimateMpt, mpt: current.estimateMpt }) : undefined]
-          .filter(Boolean)
-          .join(" · ");
+  const summary = !current ? "后台默认的模型" : textModelSummary(current);
   const locked = env.lockReason !== null || env.prompt.choosing;
 
   return (

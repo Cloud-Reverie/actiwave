@@ -18,6 +18,7 @@ import { PromptWriteInputSchema, readGenDefaults, type PromptWriteInput, type Pr
 import { CurrentUser, type AuthUser } from "../../common/decorators/current-user.decorator";
 import { ZodValidationPipe } from "../../common/pipes/zod-validation.pipe";
 import { LlmService } from "../llm/llm.service";
+import { LOCAL_TEXT_MODEL } from "../codex-link/local-text";
 import { BoardGenerateService } from "../assets/board-generate";
 import { ProjectsRepository } from "./projects.repository";
 import { applyShotOps, readShotDoc } from "./shot-ops";
@@ -182,6 +183,8 @@ export class PromptWriteService {
   private async modelFor(requested: string | undefined, work: string | undefined): Promise<string | undefined> {
     const key = requested ?? work;
     if (!key) return undefined;
+    // 「我的 Codex」能不能用由选路判断(用不了时说明原因,不换平台模型;「改用平台模型」时按技能默认)
+    if (key === LOCAL_TEXT_MODEL) return key;
     const { items } = await this.llm.listTextModels();
     const hit = items.find((m) => m.key === key);
     if (!hit) {

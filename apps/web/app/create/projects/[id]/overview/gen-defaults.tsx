@@ -13,7 +13,7 @@ import type { ProjectDetail, ProjectGenDefaults, TextModelOption } from "@actiwa
 import { resolutionFor, workVideoModelOf, type GenVideoModel } from "@actiwave/canvas-model";
 import { saveGenDefaults, withGenDefault } from "@/lib/gen-defaults";
 import { Modal } from "@/components/modal";
-import { ModelCards, ResolutionChips, TextModelCards, modelPriceText } from "@/components/gen-model-picker";
+import { ModelCards, ResolutionChips, TextModelCards, modelPriceText, textModelLabel } from "@/components/gen-model-picker";
 
 export function GenDefaultsPanel({ projectId, project }: { projectId: string; project: ProjectDetail }) {
   const models = useCreatorVideoModels();
@@ -57,13 +57,19 @@ export function GenDefaultsPanel({ projectId, project }: { projectId: string; pr
           </dd>
           <dt>写提示词的模型</dt>
           <dd className={promptModel.stale ? "dim" : undefined}>
-            {promptModel.stale ? `${promptModel.model?.label ?? work.promptModelKey}（已下线）` : (promptModel.model?.label ?? "后台默认")}
+            {promptModel.stale ? (promptModel.model ? textModelLabel(promptModel.model) : `${work.promptModelKey}（已下线）`) : (promptModel.model?.label ?? "后台默认")}
             {promptModel.model && !promptModel.chosen ? <small>后台默认</small> : null}
           </dd>
         </dl>
       )}
       {staleVideo && <p className="hint warn">作品默认的视频模型已下线：没单独选过模型的拍生成时会被拦下，请点「修改」换一个。</p>}
-      {promptModel.stale && <p className="hint warn">作品默认的写提示词模型已下线：AI 写提示词会被拦下，请点「修改」换一个。</p>}
+      {promptModel.stale && (
+        <p className="hint warn">
+          {promptModel.model?.local
+            ? `本作品写提示词的模型原为「我的 Codex」。${promptModel.model.local.problem ?? ""}`
+            : "作品默认的写提示词模型已下线：AI 写提示词会被拦下，请点「修改」换一个。"}
+        </p>
+      )}
       <p className="hint">分镜里没单独改过的拍都按这里生成；单独改过的拍在节拍弹层的「本拍生成设置」里恢复。</p>
       {open && models.data && (
         <GenDefaultsDialog projectId={projectId} project={project} models={list} route={route} textModels={textModels.data?.items} onClose={() => setOpen(false)} />

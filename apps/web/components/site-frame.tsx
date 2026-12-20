@@ -7,6 +7,7 @@ import { SiteHeader } from "./site-header";
 import { SiteFooter } from "./site-footer";
 import { SidebarShell } from "./sidebar-shell";
 import { DiscardConfirmation } from "./discard-confirmation";
+import { LocalModelPrompt } from "./local-model-prompt";
 import { useToken } from "@/lib/token";
 
 export function SiteFrame({ children }: { children: ReactNode }) {
@@ -18,6 +19,7 @@ export function SiteFrame({ children }: { children: ReactNode }) {
       <div className="player-surface" data-surface="player">
         {children}
         <DiscardConfirmation />
+        <LocalModelPrompt />
       </div>
     );
   const publicArea = path === "/" || path.startsWith("/creator/");
@@ -71,6 +73,7 @@ export function SiteFrame({ children }: { children: ReactNode }) {
       </div>
       <SiteFooter />
       <DiscardConfirmation />
+      <LocalModelPrompt />
     </div>
   );
 }

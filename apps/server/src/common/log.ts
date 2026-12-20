@@ -9,7 +9,8 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import pino from "pino";
 import { env } from "../config";
 
-export const requestContext = new AsyncLocalStorage<{ reqId: string }>();
+/** 请求上下文:reqId 串日志;aiRoute = platform 是网页的「改用平台模型」(这次文字调用不走创作者本机,ADR-092) */
+export const requestContext = new AsyncLocalStorage<{ reqId: string; aiRoute?: "platform" }>();
 
 /** 非 Nest 管辖代码共用的 pino 实例(与 nestjs-pino 同 base 配置,输出可混排) */
 export const logger = pino({
@@ -26,8 +27,8 @@ export function currentReqId(): string | null {
 type Level = "debug" | "info" | "warn" | "error";
 
 function emit(level: Level, msg: string, extra?: Record<string, unknown>): void {
-  const store = requestContext.getStore();
-  logger[level]({ ...(store ?? {}), ...(extra ?? {}) }, msg);
+  const reqId = requestContext.getStore()?.reqId;
+  logger[level]({ ...(reqId ? { reqId } : {}), ...(extra ?? {}) }, msg);
 }
 
 /** 业务日志入口:替代裸 console.*,自动带 reqId */

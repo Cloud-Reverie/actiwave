@@ -7,7 +7,7 @@ import type { FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import {
   CodexLinkHeartbeatSchema, CodexLinkNextSchema, CodexLinkPrefsPatchSchema, CodexLinkRedeemSchema, CodexLinkResultSchema,
-  type CodexLinkConnect, type CodexLinkHeartbeatInput, type CodexLinkHeartbeatResult, type CodexLinkNextInput, type CodexLinkNextResult,
+  type CodexLinkActivity, type CodexLinkConnect, type CodexLinkHeartbeatInput, type CodexLinkHeartbeatResult, type CodexLinkNextInput, type CodexLinkNextResult,
   type CodexLinkPrefs, type CodexLinkPrefsPatch, type CodexLinkRedeemInput, type CodexLinkRedeemResult, type CodexLinkResultInput, type CodexLinkStatus,
 } from "@actiwave/api";
 import { CurrentUser, type AuthUser } from "../../common/decorators/current-user.decorator";
@@ -33,6 +33,11 @@ export class CodexLinkController {
   @Get("status")
   status(@CurrentUser() user: AuthUser): Promise<CodexLinkStatus> {
     return this.link.status(user.id);
+  }
+
+  @Get("activity")
+  activity(@CurrentUser() user: AuthUser): Promise<CodexLinkActivity> {
+    return this.link.activity(user.id);
   }
 
   @Post("connect")

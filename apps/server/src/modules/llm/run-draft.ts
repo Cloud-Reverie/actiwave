@@ -6,7 +6,6 @@ import { BadGatewayException, HttpException, NotFoundException, ServiceUnavailab
 import type { ZodType } from "zod";
 import { AnthropicRefusalError } from "@actiwave/llm";
 import { log } from "../../common/log";
-import { generationSlots } from "../../common/generation-stream";
 import type { LlmService } from "./llm.service";
 import type { CallOwner } from "./quota.service";
 
@@ -17,7 +16,7 @@ export async function runDraftSkill<T>(
   opts: { userId: string; projectId: string; schema: ZodType<T>; what?: string; signal?: AbortSignal; origin?: CallOwner["origin"]; originRef?: string },
 ): Promise<T> {
   const what = opts.what ?? "AI 起草";
-  const release = await generationSlots.acquire(opts.signal).catch((err: unknown) => {
+  const release = await llm.textSlot(skill, { userId: opts.userId, origin: opts.origin }, opts.signal).catch((err: unknown) => {
     throw new HttpException(err instanceof Error ? err.message : "生成并发已达上限", 429);
   });
   try {

@@ -32,7 +32,7 @@ const MAX_TOKENS_RANGE = [16, 32000] as const;
 const errorText = (err: unknown, fallback: string) => (err instanceof Error ? err.message : fallback);
 
 const configKey = (s: AiSkillInfo) =>
-  JSON.stringify([s.models.map((m) => m.key), s.defaultModel, s.creatorChoice, s.params, s.prompt]);
+  JSON.stringify([s.models.map((m) => m.key), s.defaultModel, s.creatorChoice, s.allowCreatorLocal, s.params, s.prompt]);
 
 function move<T>(list: T[], from: number, to: number): T[] {
   const next = [...list];
@@ -72,6 +72,7 @@ function SkillDetail({ skill }: { skill: AiSkillInfo }) {
   const [order, setOrder] = useState<string[]>(() => skill.models.map((m) => m.key));
   const [defaultKey, setDefaultKey] = useState<string | null>(skill.defaultModel);
   const [creatorChoice, setCreatorChoice] = useState(skill.creatorChoice);
+  const [allowLocal, setAllowLocal] = useState(skill.allowCreatorLocal);
   const [maxTokensText, setMaxTokensText] = useState(skill.params?.maxTokens != null ? String(skill.params.maxTokens) : "");
   const [temperatureText, setTemperatureText] = useState(skill.params?.temperature != null ? String(skill.params.temperature) : "");
   const [dragging, setDragging] = useState<number | null>(null);
@@ -109,7 +110,7 @@ function SkillDetail({ skill }: { skill: AiSkillInfo }) {
 
   const orderChanged = order.join("\n") !== skill.models.map((m) => m.key).join("\n") || defaultKey !== skill.defaultModel;
   const paramsChanged = !!skill.params && (maxTokens !== skill.params.maxTokens || temperature !== skill.params.temperature);
-  const dirty = orderChanged || creatorChoice !== skill.creatorChoice || paramsChanged;
+  const dirty = orderChanged || creatorChoice !== skill.creatorChoice || allowLocal !== skill.allowCreatorLocal || paramsChanged;
   useUnsavedChanges(dirty);
 
   const showChoice = skill.creatorPick && !skill.pickWith;
@@ -148,6 +149,7 @@ function SkillDetail({ skill }: { skill: AiSkillInfo }) {
       input.defaultModel = defaultKey;
     }
     if (creatorChoice !== skill.creatorChoice) input.creatorChoice = creatorChoice;
+    if (allowLocal !== null && allowLocal !== skill.allowCreatorLocal) input.allowCreatorLocal = allowLocal;
     if (paramsChanged && maxTokens !== "invalid" && temperature !== "invalid") {
       input.maxTokens = maxTokens;
       input.temperature = temperature;
@@ -324,6 +326,23 @@ function SkillDetail({ skill }: { skill: AiSkillInfo }) {
                   」共用，是否允许创作者选择在该技能中设置。
                 </p>
               )}
+            </section>
+          )}
+
+          {allowLocal !== null && (
+            <section className="ai-skill-card">
+              <div className="ai-switch-row">
+                <span className="ai-cell-two">
+                  <b>允许使用创作者的 Codex（本机）</b>
+                  <span className="row-sub">模型：{skill.modality === "image" ? "我的 Codex · 图片" : "我的 Codex · 文字"} · 0 点</span>
+                </span>
+                <button type="button" role="switch" aria-checked={allowLocal} aria-label="允许使用创作者的 Codex" className="ai-switch" onClick={() => setAllowLocal((v) => !v)}>
+                  <span />
+                </button>
+              </div>
+              <p className="admin-page-hint ai-note">
+                仅对套餐包含「自带模型 · 我电脑上的 Codex」且已连接电脑的创作者生效。不进入上方的模型顺序，也不参与自动切换：创作者的电脑离线时，任务不受理，由创作者决定是否改用平台模型。不扣额度池，不计入平台保险丝。
+              </p>
             </section>
           )}
 

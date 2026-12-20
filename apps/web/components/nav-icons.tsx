@@ -9,6 +9,7 @@ export type NavIconName =
   | "projects"
   | "tasks"
   | "quota"
+  | "own-models"
   | "assets"
   | "templates"
   | "overview"
@@ -49,6 +50,14 @@ const PATHS: Record<NavIconName, ReactNode> = {
       <ellipse cx="12" cy="6.5" rx="6.5" ry="2.5" />
       <path d="M5.5 6.5v5c0 1.4 2.9 2.5 6.5 2.5s6.5-1.1 6.5-2.5v-5" />
       <path d="M5.5 11.5v5c0 1.4 2.9 2.5 6.5 2.5s6.5-1.1 6.5-2.5v-5" />
+    </>
+  ),
+  // 自带模型:插头
+  "own-models": (
+    <>
+      <path d="M9 3.5v4M15 3.5v4" />
+      <path d="M6.5 7.5h11v3a5.5 5.5 0 0 1-11 0Z" />
+      <path d="M12 16v4.5" />
     </>
   ),
   // 资产库:图片 + 文件夹
