@@ -3,6 +3,8 @@
 # 还原最新一份生产备份,跑 0056 迁移,写几条连接器数据,再跑回退 SQL,确认库回到迁移前的样子;
 # 再迁一次、再回退一次,最后删掉容器。不碰生产的容器、数据卷、目录和命令。不打印任何密钥。
 # 用法:bash codex-link-0056.sh <放 0056_codex_link.sql 和 0056_codex_link.down.sql 的目录> [快照目录]
+# 备份如果拍在 0055 上线之前(只到 0054,比如 0055 那次部署前的快照),目录里再放 0055_assistant_home.sql,
+# 脚本先把它补上(和那次部署一样一个事务、写迁移记录),再演练 0056。
 # 本地试跑:PGX_LOCAL=1 REHEARSAL_DB=<库名> bash codex-link-0056.sh <目录> <快照目录>(用本机的 psql 和 pg_dump)
 set -euo pipefail
 FILES=$(cd "$1" && pwd)
@@ -10,6 +12,8 @@ UP="$FILES/0056_codex_link.sql"
 DOWN="$FILES/0056_codex_link.down.sql"
 WHEN=1797774974254
 PREV_WHEN=1797738678759
+OLDER_WHEN=1797688744371
+PREV_UP="$FILES/0055_assistant_home.sql"
 NAME=actiwave-rehearsal-codex-pg
 DB=${REHEARSAL_DB:-actiwave}
 [[ -f "$UP" && -f "$DOWN" ]] || { echo "缺 0056 的迁移或回退文件"; exit 1; }
@@ -43,6 +47,11 @@ gunzip -c "$SNAP/database.sql.gz" | pgx -d "$DB" >/dev/null
 echo "   用时 $((SECONDS - start)) 秒;已有的连接器表:$(val "select count(*) from information_schema.tables where table_name like 'c_codex_link_%' or table_name = 'c_ai_plan_features'")"
 
 LAST=$(val "select max(created_at) from drizzle.__drizzle_migrations")
+if [[ "$LAST" == "$OLDER_WHEN" && -f "$PREV_UP" ]]; then
+  echo "== 备份只到 0054(拍在 0055 上线之前),先补上 0055"
+  { echo "BEGIN;"; cat "$PREV_UP"; echo ";"; echo "INSERT INTO drizzle.__drizzle_migrations (hash, created_at) VALUES ('$(sha256sum "$PREV_UP" | cut -d' ' -f1)', $PREV_WHEN);"; echo "COMMIT;"; } | pgx -d "$DB" >/dev/null
+  LAST=$(val "select max(created_at) from drizzle.__drizzle_migrations")
+fi
 [[ "$LAST" == "$PREV_WHEN" ]] || { echo "   备份里最后一条迁移是 $LAST,不是 0055($PREV_WHEN),停下"; exit 1; }
 
 counts() { val "select (select count(*) from users)||' 用户 / '||(select count(*) from c_projects)||' 作品 / '||(select count(*) from c_shots)||' 分镜 / '||(select count(*) from c_ai_ledger)||' 账本 / '||(select count(*) from c_ai_channels)||' 渠道 / '||(select count(*) from c_ai_models)||' 模型 / '||(select count(*) from c_ai_prices)||' 价目 / '||(select count(*) from c_ai_skill_settings)||' 技能设置 / '||(select count(*) from c_assistant_threads)||' 小秘书对话 / '||(select count(*) from casbin_rule)||' 授权规则 / '||(select count(*) from drizzle.__drizzle_migrations)||' 迁移记录'"; }
