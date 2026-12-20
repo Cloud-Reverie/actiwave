@@ -1,0 +1,21 @@
+{
+  "name": "codex-link",
+  "version": "0.1.0",
+  "private": true,
+  "description": "凌波(Actiwave)本机连接器:把创作者自己电脑上的 OpenAI Codex 接到凌波,给自己的作品写文字、出图",
+  "type": "module",
+  "bin": {
+    "codex-link": "bin/codex-link.js"
+  },
+  "files": [
+    "bin",
+    "lib"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "pack:server": "npm pack --pack-destination ../../apps/server/codex-link-pkg"
+  }
+}

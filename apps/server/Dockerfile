@@ -13,6 +13,8 @@ RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store pnpm install --frozen-lo
 COPY apps/server/ apps/server/
 # 先建依赖包(dsl 的 dist),再建 server(tsc → dist/)
 RUN pnpm --filter @actiwave/server... run build
+# 接入我的 Codex(ADR-092):本机连接器打成 npm 安装包,server 在 /api/codex-link/pkg/ 下提供给创作者的 npx 下载
+RUN cd packages/codex-link && npm pack --pack-destination /repo/apps/server/codex-link-pkg
 
 FROM node:22-bookworm-slim
 WORKDIR /repo
@@ -40,6 +42,7 @@ COPY --from=build /repo/packages/generation/dist/ packages/generation/dist/
 COPY --from=build /repo/packages/assistant/dist/ packages/assistant/dist/
 COPY --from=build /repo/packages/assistant-kernel/dist/ packages/assistant-kernel/dist/
 COPY --from=build /repo/apps/server/dist/ apps/server/dist/
+COPY --from=build /repo/apps/server/codex-link-pkg/ apps/server/codex-link-pkg/
 # 生产依赖按 lockfile 精确安装(workspace 依赖以 symlink 链入,自带 dist)
 RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store pnpm install --frozen-lockfile --filter @actiwave/server... --prod --store-dir /pnpm/store
 # 播放器网页字体的源文件(A3b):发布时按作品文字生成子集。霞鹜文楷 v1.530,OFL-1.1,按 sha256 校验

@@ -636,6 +636,8 @@ export const cAiChannels = pgTable(
     /** 账单接口(ADR-084):最近一次读取成功的时间、最近一次读取的错误(有账单接口的协议才有) */
     billReadAt: timestamp("bill_read_at", { withTimezone: true }),
     billError: text("bill_error"),
+    /** 渠道的协议专属设置(ADR-092 起;「创作者本机」渠道:超时、每台电脑同时跑几个、离线等多久) */
+    options: jsonb("options").$type<AiChannelOptions>().notNull().default(sql`'{}'::jsonb`),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -644,6 +646,20 @@ export const cAiChannels = pgTable(
     check("c_ai_channels_currency", sql`${t.currency} in ('CNY', 'USD')`),
   ],
 );
+
+/** 渠道的协议专属设置;目前只有「创作者本机」(creator-local)用,其他协议是空对象 */
+export interface AiChannelOptions {
+  /** 一次文字任务最长等多少秒(含排队) */
+  textTimeoutSec?: number;
+  /** 一次出图任务最长等多少秒(含排队) */
+  imageTimeoutSec?: number;
+  /** 每台电脑同时跑几个文字任务 */
+  textLanes?: number;
+  /** 每台电脑同时跑几张图 */
+  imageLanes?: number;
+  /** 电脑不在线时任务在队列里等多少秒,过了就算失败 */
+  offlineWaitSec?: number;
+}
 
 /** 模型的开放范围:创作者可选 / 只给技能内部用 / 下线 */
 export const AI_MODEL_SCOPES = ["creator", "internal", "offline"] as const;
@@ -774,6 +790,8 @@ export const cAiSkillSettings = pgTable("c_ai_skill_settings", {
   defaultModel: text("default_model").references(() => cAiModels.key, { onDelete: "restrict" }),
   /** 创作者能不能自己选模型(只对有选择器的技能有意义);关掉后统一用默认模型 */
   creatorChoice: boolean("creator_choice").notNull().default(true),
+  /** 允许创作者用自己电脑上的模型(「创作者本机」渠道,ADR-092);不在模型顺序里,单独一个开关,默认关 */
+  allowCreatorLocal: boolean("allow_creator_local").notNull().default(false),
   maxTokens: integer("max_tokens"),
   temperature: integer("temperature"), // ×100 存整数(0.7 → 70)
   systemBackground: text("system_background"), // 背景设定:你是谁/现在做什么
@@ -1042,6 +1060,13 @@ export const cAiPlanPools = pgTable('c_ai_plan_pools', {
   check('c_ai_plan_pools_points', sql`${t.pointsMpt} >= 0`),
   check('c_ai_plan_pools_discount', sql`${t.discountPermille} between 0 and 1000`),
 ]);
+
+/** 套餐开了哪些功能(ADR-092):功能清单在代码里(features.ts),这里只存开着的;新套餐、新功能默认都不开 */
+export const cAiPlanFeatures = pgTable('c_ai_plan_features', {
+  planId: uuid('plan_id').notNull().references(() => cAiPlans.id, { onDelete: 'cascade' }),
+  feature: text('feature').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, t => [primaryKey({ columns: [t.planId, t.feature] })]);
 
 /** 用户当前的套餐(ADR-085):每人最多一个;没开通创作者的用户没有 */
 export const cAiUserPlans = pgTable('c_ai_user_plans', {
@@ -1479,3 +1504,128 @@ export type CAssistantMessageRow = typeof cAssistantMessages.$inferSelect;
 export type CAssistantRunRow = typeof cAssistantRuns.$inferSelect;
 export type CAssistantChangesetRow = typeof cAssistantChangesets.$inferSelect;
 export type CAssistantPersonaRow = typeof cAssistantPersonas.$inferSelect;
+
+// ---------- 接入我的 Codex(ADR-092):创作者把自己电脑上的 OpenAI Codex 接进来 ----------
+// 注意:c_codex_entities 是作品的设定集,和这里无关;这里的表都以 c_codex_link_ 开头。
+
+/**
+ * 连接口令:创作者在「自带模型」页点连接时生成,10 分钟内有效、只能用一次;库里只存哈希。
+ * 本机连接器拿它换一台电脑的长期凭证(c_codex_link_devices.token_hash)。
+ */
+export const cCodexLinkTokens = pgTable(
+  "c_codex_link_tokens",
+  {
+    tokenHash: text("token_hash").primaryKey(),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    usedAt: timestamp("used_at", { withTimezone: true }),
+    deviceId: uuid("device_id"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("c_codex_link_tokens_user").on(t.userId, t.createdAt)],
+);
+
+/** 连接器在电脑上读到的一个 Codex 模型(model/list 的结果,只留界面要用的) */
+export interface CodexLinkModel {
+  id: string;
+  displayName: string;
+  /** 支持的思考强度,按 Codex 的取值(low / medium / high / xhigh / max …) */
+  efforts: string[];
+  defaultEffort: string | null;
+  isDefault: boolean;
+}
+
+/**
+ * 连上的电脑:每位用户同一时间只有一台(新连一台,旧的作废,revoke_reason = replaced)。
+ * token_hash 是电脑长期凭证的哈希;断开、套餐关掉功能、被新电脑替换时写 revoked_at,凭证随即失效。
+ */
+export const cCodexLinkDevices = pgTable(
+  "c_codex_link_devices",
+  {
+    id: id(),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    /** 电脑名(连接器报的主机名,界面上显示) */
+    name: text("name").notNull(),
+    /** darwin / win32 / linux */
+    os: text("os").notNull(),
+    arch: text("arch").notNull().default(""),
+    codexVersion: text("codex_version").notNull().default(""),
+    linkVersion: text("link_version").notNull().default(""),
+    /** ChatGPT 套餐类型(account/read 的 planType,如 plus / pro);只用来提示出图能不能用 */
+    planType: text("plan_type"),
+    models: jsonb("models").$type<CodexLinkModel[]>().notNull().default(sql`'[]'::jsonb`),
+    tokenHash: text("token_hash").notNull(),
+    connectedAt: timestamp("connected_at", { withTimezone: true }).notNull().defaultNow(),
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    /** user = 自己断开;feature_off = 套餐关掉了功能;replaced = 连了另一台 */
+    revokeReason: text("revoke_reason"),
+  },
+  (t) => [
+    uniqueIndex("c_codex_link_devices_token").on(t.tokenHash),
+    uniqueIndex("c_codex_link_devices_active").on(t.userId).where(sql`${t.revokedAt} is null`),
+    check("c_codex_link_devices_reason", sql`${t.revokeReason} is null or ${t.revokeReason} in ('user', 'feature_off', 'replaced')`),
+  ],
+);
+
+/**
+ * 创作者的「自带模型」设置:创作时、小秘书默认用不用我的 Codex(都默认开),各自的模型和思考强度
+ * (空 = 用推荐值;推荐值不在这台电脑的模型列表里时用 Codex 自己的默认模型)。
+ */
+export const cCodexLinkPrefs = pgTable("c_codex_link_prefs", {
+  userId: uuid("user_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),
+  createOn: boolean("create_on").notNull().default(true),
+  createModel: text("create_model"),
+  createEffort: text("create_effort"),
+  assistantOn: boolean("assistant_on").notNull().default(true),
+  assistantModel: text("assistant_model"),
+  assistantEffort: text("assistant_effort"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const CODEX_LINK_JOB_KINDS = ["text", "image", "step"] as const;
+export const CODEX_LINK_JOB_STATUSES = ["queued", "running", "done", "failed", "cancelled", "expired"] as const;
+export type CodexLinkJobKind = (typeof CODEX_LINK_JOB_KINDS)[number];
+export type CodexLinkJobStatus = (typeof CODEX_LINK_JOB_STATUSES)[number];
+
+/**
+ * 交给电脑的任务:平台写一行(queued)并 NOTIFY codex_link_jobs,连接器长轮询领走(running,租约随心跳续),
+ * 跑完回传结果(done / failed);超过 deadline_at 还没完成的算 expired。text = 文字,image = 出图,step = 小秘书的一步。
+ * payload 是发给电脑的全部内容(系统提示、正文、输出格式、参考图地址);result 是电脑交回的(文字、用量、图片的存储键)。
+ */
+export const cCodexLinkJobs = pgTable(
+  "c_codex_link_jobs",
+  {
+    id: id(),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    deviceId: uuid("device_id").references(() => cCodexLinkDevices.id, { onDelete: "set null" }),
+    kind: text("kind").$type<CodexLinkJobKind>().notNull(),
+    status: text("status").$type<CodexLinkJobStatus>().notNull().default("queued"),
+    /** 发起的技能(和账本的 skill 同一套取值) */
+    skill: text("skill").notNull(),
+    projectId: uuid("project_id").references(() => cProjects.id, { onDelete: "set null" }),
+    model: text("model"),
+    effort: text("effort"),
+    payload: jsonb("payload").notNull(),
+    result: jsonb("result"),
+    error: text("error"),
+    /** 出错的类别(offline / timeout / codex / rejected / cancelled …),界面按它给提示 */
+    errorCode: text("error_code"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    claimedAt: timestamp("claimed_at", { withTimezone: true }),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    deadlineAt: timestamp("deadline_at", { withTimezone: true }).notNull(),
+    leaseUntil: timestamp("lease_until", { withTimezone: true }),
+  },
+  (t) => [
+    index("c_codex_link_jobs_queue").on(t.userId, t.status, t.createdAt),
+    index("c_codex_link_jobs_deadline").on(t.status, t.deadlineAt),
+    check("c_codex_link_jobs_kind", sql`${t.kind} in ('text', 'image', 'step')`),
+    check("c_codex_link_jobs_status", sql`${t.status} in ('queued', 'running', 'done', 'failed', 'cancelled', 'expired')`),
+  ],
+);
+
+export type CAiPlanFeatureRow = typeof cAiPlanFeatures.$inferSelect;
+export type CCodexLinkDeviceRow = typeof cCodexLinkDevices.$inferSelect;
+export type CCodexLinkJobRow = typeof cCodexLinkJobs.$inferSelect;
+export type CCodexLinkPrefsRow = typeof cCodexLinkPrefs.$inferSelect;
