@@ -16,6 +16,6 @@
   },
   "scripts": {
     "test": "node --test test/*.test.mjs",
-    "pack:server": "npm pack --pack-destination ../../apps/server/codex-link-pkg"
+    "pack:server": "mkdir -p ../../apps/server/codex-link-pkg && npm pack --pack-destination ../../apps/server/codex-link-pkg"
   }
 }
