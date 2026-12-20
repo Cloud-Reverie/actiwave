@@ -5,6 +5,9 @@
 import { createAssistantMessageEventStream, type AssistantMessage, type Model, type TextContent, type ThinkingContent, type ToolCall, type TranscriptContext } from '@earendil-works/pi-ai';
 import type { KernelMessage, ScriptedReply, ScriptedResponder } from './types';
 
+/** 按一个函数的回答生成一步模型输出(scripted 和 responder 共用) */
+export type ReplyFn = (call: { messages: KernelMessage[]; systemPrompt: string }) => Promise<ScriptedReply>;
+
 /** 默认脚本:先读一次作品,再回答 */
 export const defaultScript: ScriptedResponder = ({ step, messages, tools }) => {
   const lastUser = [...messages].reverse().find((m) => m.role === 'user');
@@ -31,6 +34,14 @@ function systemOf(context: TranscriptContext): string {
 
 export function scriptedStream(model: Model<any>, context: TranscriptContext, step: number, tools: string[], script: ScriptedResponder | undefined,
   signal?: AbortSignal) {
+  return replyStream(model, context, async ({ messages, systemPrompt }) =>
+    (script ?? defaultScript)({ step, messages, tools, systemPrompt, ...(signal ? { signal } : {}) }), signal);
+}
+
+/** 系统提示(responder 要单独拿) */
+export const systemPromptOf = systemOf;
+
+export function replyStream(model: Model<any>, context: TranscriptContext, ask: ReplyFn, signal?: AbortSignal) {
   const stream = createAssistantMessageEventStream();
   const messages = (context.messages ?? []).filter((m) => m.role !== 'system') as unknown as KernelMessage[];
   const empty = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
@@ -39,7 +50,7 @@ export function scriptedStream(model: Model<any>, context: TranscriptContext, st
   void (async () => {
     let reply: ScriptedReply;
     try {
-      reply = await (script ?? defaultScript)({ step, messages, tools, systemPrompt: systemOf(context), ...(signal ? { signal } : {}) });
+      reply = await ask({ messages, systemPrompt: systemOf(context) });
     } catch (err) {
       reply = { error: err instanceof Error ? err.message : String(err) };
     }

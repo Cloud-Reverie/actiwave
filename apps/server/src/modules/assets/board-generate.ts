@@ -93,7 +93,8 @@ const FRAME_PROMPT_LIMIT = 2000;
 /** 进程内调用的参数(HTTP 的请求体加上小秘书用的来源运行 id) */
 export type BoardGenerateCall = BoardGenerateInput & { originRunId?: string };
 /** 批量生成的进程内参数:小秘书发起时带来源运行 id(估价按小秘书发起的挑池顺序,受理的任务记在那一轮名下,ADR-089) */
-export type BoardBatchCall = BoardBatchInput & { originRunId?: string };
+/** platform:小秘书的确认卡上选了「改用平台模型」(这一批不交给我的 Codex) */
+export type BoardBatchCall = BoardBatchInput & { originRunId?: string; platform?: boolean };
 
 interface ModelPick {
   /** 模型标识 */
@@ -109,8 +110,11 @@ interface ModelPick {
   local?: { model: string | null; effort: string | null };
 }
 
-/** 谁发起的这次出图(选不选本机要看创作者的设置) */
-interface Caller { userId?: string; origin?: "manual" | "batch" | "assistant" }
+/**
+ * 谁发起的这次出图(选不选本机要看创作者的设置);小秘书发起的带那一轮的 id(按那个对话用哪边的模型),
+ * platform = 确认卡上选了平台模型
+ */
+interface Caller { userId?: string; origin?: "manual" | "batch" | "assistant"; runId?: string; platform?: boolean }
 
 /** 一轮出几张(节点上记的每轮张数,缺省一轮 2 张) */
 function roundSizeOf(node: Extract<BoardNode, { kind: "imageAi" }>): number {
@@ -271,13 +275,16 @@ export class BoardGenerateService {
   /**
    * 出图模型:节点上选了就用它(不能用时拦下来让创作者换),否则「AI 图片节点」技能调用顺序里第一个能用的。
    * 我的 Codex(ADR-092 第三期):节点选了它、或者没选而创作者开着「创作时默认使用我的 Codex」并且能用,就在创作者电脑上出;
-   * 选了它却用不了时拦下(不换成平台模型);「改用平台模型」和小秘书发起的(第四期再接)当作没选。
+   * 选了它却用不了时拦下(不换成平台模型);「改用平台模型」当作没选。
+   * 小秘书发起的(第四期)按那个对话:对话选了平台模型当作没选;选了我的 Codex 时用不了也拦下。
    */
   private async imageModel(chosen: string | undefined, _notices: string[], caller: Caller = {}): Promise<(ModelPick & { subjectRefs: number }) | { blocked: string }> {
     if (!chosen || chosen === LOCAL_IMAGE_MODEL) {
       const named = chosen === LOCAL_IMAGE_MODEL;
-      const route = await this.codexLink.imageRoute(caller.userId, "shot.beat.frame", { named, origin: caller.origin });
-      if (route && "unusable" in route) return { blocked: `这个节点选的出图模型「我的 Codex」用不了：${route.unusable}` };
+      const route = await this.codexLink.imageRoute(caller.userId, "shot.beat.frame", { named, origin: caller.origin, originRef: caller.runId, platform: caller.platform });
+      if (route && "unusable" in route) {
+        return { blocked: named ? `这个节点选的出图模型「我的 Codex」用不了：${route.unusable}` : `这次对话使用「我的 Codex」，但它现在出不了图：${route.unusable}` };
+      }
       if (route) {
         return { key: LOCAL_IMAGE_MODEL, named: true, label: "我的 Codex（本机）", protocol: CREATOR_LOCAL, upstream: LOCAL_IMAGE_MODEL,
           subjectRefs: LOCAL_IMAGE_REFS, local: { model: route.codexModel, effort: route.effort } };
@@ -414,7 +421,7 @@ export class BoardGenerateService {
     if (!node) throw new NotFoundException("这个节点已经不在了");
     if (node.kind !== "imageAi") throw new BadRequestException("只有 AI 图片节点能出图");
     const notices: string[] = [];
-    const model = await this.imageModel(node.modelKey, notices, { userId: user.id, origin: input.originRunId ? "assistant" : "manual" });
+    const model = await this.imageModel(node.modelKey, notices, { userId: user.id, ...(input.originRunId ? { origin: "assistant", runId: input.originRunId } : { origin: "manual" }) });
     if ("blocked" in model) return { status: "blocked", reason: model.blocked };
 
     const prompt = nodeImagePromptOf(doc, node, { stylePrompt: project.stylePrompt, entities: codex })?.text;
@@ -470,7 +477,7 @@ export class BoardGenerateService {
     const assetOk = await this.usableRefs(projectId, [...shots.values()].flatMap((s) => this.boardAssetIds(s.doc, codex)));
     const ctx: BatchContext = { projectId, userId: user.id, stylePrompt: project.stylePrompt, genDefaults: readGenDefaults(project.genDefaults), codex, assetOk,
       round: input.idempotencyKey, models: new Map(), ...(input.kind === "frame" && input.frameModel ? { frameModel: input.frameModel } : {}),
-      caller: { userId: user.id, origin: input.originRunId ? "assistant" : "batch" } };
+      caller: { userId: user.id, ...(input.originRunId ? { origin: "assistant", runId: input.originRunId, platform: input.platform === true } : { origin: "batch" }) } };
 
     const missing = input.items.filter((it) => !shots.get(it.shotId)?.doc.beats.some((b) => b.id === it.beatId));
     if (missing.length > 0) throw new BadRequestException(`这些拍已经不在了:${missing.map((m) => `${m.shotId} / ${m.beatId}`).join("、")}`);

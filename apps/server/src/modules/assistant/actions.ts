@@ -20,6 +20,9 @@ import { discounted, formatPoints } from "@actiwave/db/price";
 import { cAiLedger, cAssistantMessages, cAssistantRuns, type CAssistantMessageRow, type CAssistantRunRow } from "@actiwave/db";
 import { db } from "../../infra/db/client";
 import { log } from "../../common/log";
+import { CODEX_ONLINE_MS } from "@actiwave/db/codex-link";
+import { CodexLinkService } from "../codex-link/codex-link.service";
+import { CREATOR_LOCAL } from "../codex-link/local-text";
 import { LlmService } from "../llm/llm.service";
 import { LocalizationsService } from "../projects/localizations.service";
 import { MediaActions } from "./media";
@@ -62,6 +65,7 @@ export function actionStateOf(run: CAssistantRunRow): AssistantActionState | nul
     issues: record.issues ?? 0,
     progress: null,
     spentMpt: Number(run.creationMpt), error: run.error,
+    ...(record.route === "platform" ? { platform: true } : {}),
   };
 }
 
@@ -71,6 +75,7 @@ export class ActionService {
     private readonly l10n: LocalizationsService,
     private readonly llm: LlmService,
     readonly media: MediaActions,
+    private readonly codexLink: CodexLinkService,
   ) {}
 
   // ---------- 提议 ----------
@@ -78,8 +83,10 @@ export class ActionService {
   /**
    * l10n_translate 的处理函数:语言要是作品加了的;没有要译的直接告诉模型(不出卡);
    * 有就按翻译技能现在的默认模型估每批的点数,照小秘书发起的挑池顺序逐批挑额度池,出一张确认卡。
+   * 这个对话用我的 Codex 时(第四期)交给创作者电脑译,卡上是 0 点,平台模型的预估留给「改用平台模型」;
+   * 对话选了我的 Codex 却用不了时不出卡(不换平台模型),把原因告诉模型。
    */
-  async proposeTranslate(owner: { userId: string; projectId: string }, l10nState: L10nState | undefined, ref: string | undefined): Promise<{ output: ToolOutput; card: boolean }> {
+  async proposeTranslate(owner: { userId: string; projectId: string; runId?: string }, l10nState: L10nState | undefined, ref: string | undefined): Promise<{ output: ToolOutput; card: boolean }> {
     if (!l10nState || !l10nState.targets.length) {
       return { output: toolError("作品还没加别的语言,没有可以补翻的。语言要用户自己在作品的「翻译」页(或发布页的「语言」)加上。"), card: false };
     }
@@ -101,6 +108,15 @@ export class ActionService {
       return { output: toolError(`作品翻译暂时用不了:${err instanceof Error ? err.message : String(err)}`), card: false };
     }
     if (!candidate) return { output: toolError("作品翻译还没配置模型,没法补翻。"), card: false };
+    let viaCodex = false;
+    if (owner.runId) {
+      try {
+        const [mine] = await this.llm.chatCandidates("work.translate", { userId: owner.userId, origin: "assistant", originRef: owner.runId });
+        viaCodex = mine?.context.protocol === CREATOR_LOCAL;
+      } catch (err) {
+        return { output: toolError(`作品翻译暂时用不了:${err instanceof Error ? err.message : String(err)}`), card: false };
+      }
+    }
     const context = candidate.context;
     const modelDiscountPermille = context.discountPermille ?? 1000;
     const priced = await db.transaction(async (tx) => {
@@ -124,16 +140,26 @@ export class ActionService {
       }
       return { total, short, first };
     });
-    const proposal: ActionProposal = {
-      kind: "l10n_translate", lang, langName: name, count: plan.count, chars: plan.chars, batches: plan.batches.length,
-      estimateMpt: priced.total, pool: priced.first, short: priced.short,
-    };
-    const from = priced.first ? `,从${priced.first.name}扣(现在余额 ${formatPoints(priced.first.balanceMpt)})` : "";
-    const warn = priced.short ? "。用户的点数可能不够,卡上已经提醒" : "";
+    const device = viaCodex ? await this.codexLink.device(owner.userId) : null;
+    const proposal: ActionProposal = viaCodex
+      ? {
+        kind: "l10n_translate", lang, langName: name, count: plan.count, chars: plan.chars, batches: plan.batches.length,
+        estimateMpt: 0, pool: null, short: false,
+        local: { device: device?.name ?? null, online: !!device && Date.now() - device.lastSeenAt.getTime() < CODEX_ONLINE_MS,
+          platformMpt: priced.total, pool: priced.first, short: priced.short },
+      }
+      : {
+        kind: "l10n_translate", lang, langName: name, count: plan.count, chars: plan.chars, batches: plan.batches.length,
+        estimateMpt: priced.total, pool: priced.first, short: priced.short,
+      };
+    const from = viaCodex
+      ? `,交给用户电脑上的 Codex 译,不扣点数(卡上可以改用平台模型,约 ${formatPoints(priced.total)})`
+      : priced.first ? `,从${priced.first.name}扣(现在余额 ${formatPoints(priced.first.balanceMpt)})` : "";
+    const warn = !viaCodex && priced.short ? "。用户的点数可能不够,卡上已经提醒" : "";
     return {
       card: true,
       output: {
-        text: `已向用户出确认卡:补翻${name} ${plan.count} 条(原文约 ${plan.chars} 字,分 ${plan.batches.length} 批),预计约 ${formatPoints(priced.total)}${from}${warn}。` +
+        text: `已向用户出确认卡:补翻${name} ${plan.count} 条(原文约 ${plan.chars} 字,分 ${plan.batches.length} 批),预计约 ${formatPoints(proposal.estimateMpt)}${from}${warn}。` +
           "用户点确认后在后台翻,结果下一轮开头告诉你;这一轮到此结束,不用再说别的。",
         summary: `补翻${name} ${plan.count} 条,等你确认`,
         details: { action: proposal },
@@ -169,9 +195,10 @@ export class ActionService {
   }
 
   /** 动作轮的记录:确认 / 取消;媒体生成记下确认时的回答 */
-  recordOf(proposal: ActionProposal, callId: string, decision: ActionRecord["decision"], answers?: MediaAnswers): ActionRecord {
-    if (proposal.kind === "l10n_translate") return { kind: proposal.kind, callId, lang: proposal.lang, decision };
-    return { kind: proposal.kind, callId, media: proposal.media, decision, ...(answers ? { answers } : {}) };
+  recordOf(proposal: ActionProposal, callId: string, decision: ActionRecord["decision"], answers?: MediaAnswers, route?: "platform"): ActionRecord {
+    const via = route === "platform" && proposal.local ? { route } : {};
+    if (proposal.kind === "l10n_translate") return { kind: proposal.kind, callId, lang: proposal.lang, decision, ...via };
+    return { kind: proposal.kind, callId, media: proposal.media, decision, ...(answers ? { answers } : {}), ...via };
   }
 
   /** 一张卡的状态:媒体生成补上生成任务现在的进度和实时花费(还没结算的按预占的算) */
@@ -258,7 +285,7 @@ export class ActionService {
     let empty = 0;
     for (let i = 0; i < plan.batches.length + EXTRA_BATCHES; i++) {
       if (ctx.signal.aborted) break;
-      const r = await this.l10n.aiTranslate(owner, projectId, lang, undefined, { runId: run.id, signal: ctx.signal });
+      const r = await this.l10n.aiTranslate(owner, projectId, lang, undefined, { runId: run.id, signal: ctx.signal, ...(record.route === "platform" ? { platform: true } : {}) });
       await save({ done: (current.done ?? 0) + r.translated, remaining: r.remaining, issues: (current.issues ?? 0) + r.issues.length });
       if (r.phase === "done" || r.remaining === 0) break;
       if (r.translated === 0 && ++empty > EMPTY_BATCH_RETRIES) {
@@ -312,7 +339,7 @@ export class ActionService {
   }
 
   /** 确认媒体生成卡之前的检查(在发起动作轮的锁外面做:要重算整张卡) */
-  checkMedia(owner: { userId: string; projectId: string; threadId: string }, proposal: MediaProposal, answers: MediaAnswers | undefined, proposedBy: string) {
-    return this.media.checkConfirm(owner, proposal, answers, proposedBy);
+  checkMedia(owner: { userId: string; projectId: string; threadId: string }, proposal: MediaProposal, answers: MediaAnswers | undefined, proposedBy: string, route?: "platform") {
+    return this.media.checkConfirm(owner, proposal, answers, proposedBy, route);
   }
 }

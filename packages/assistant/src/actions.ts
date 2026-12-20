@@ -14,9 +14,9 @@ import { langName } from "./l10n";
 import type { ToolSpec } from "./tools";
 
 export {
-  ACTION_KINDS, ActionProposalSchema, MEDIA_ITEM_CATEGORIES, MEDIA_KINDS, MediaAnswersSchema, MediaItemSchema, MediaProposalSchema,
+  ACTION_KINDS, ActionProposalSchema, LocalPlanSchema, MEDIA_ITEM_CATEGORIES, MEDIA_KINDS, MediaAnswersSchema, MediaItemSchema, MediaProposalSchema,
   TranslateProposalSchema, mediaAsks, mediaItemGoes, mediaTotals, proposalScope,
-  type ActionKind, type ActionProposal, type MediaAnswers, type MediaItem, type MediaItemCategory, type MediaKind, type MediaProposal, type TranslateProposal,
+  type ActionKind, type ActionProposal, type LocalPlan, type MediaAnswers, type MediaItem, type MediaItemCategory, type MediaKind, type MediaProposal, type TranslateProposal,
 } from "./action-card";
 
 /** 工具结果的 details 里取确认卡;不是确认卡返回 null */
@@ -58,6 +58,8 @@ export const ActionRecordSchema = z.object({
   issues: z.number().int().optional(),
   media: z.enum(MEDIA_KINDS).optional(),
   answers: MediaAnswersSchema.optional(),
+  /** 确认卡上选了「改用平台模型」(这次不交给我的 Codex,ADR-092 第四期) */
+  route: z.enum(["platform"]).optional(),
   assets: z.array(z.string()).optional(),
   skipped: z.number().int().optional(),
   notices: z.array(z.string()).optional(),

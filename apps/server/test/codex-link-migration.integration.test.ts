@@ -16,7 +16,7 @@ const IDX = 56;
 type Journal = { entries: Array<{ idx: number; tag: string; when: number }> };
 
 describe('0056 接入我的 Codex 地基', () => {
-  it('新增五张表、两列和种子;有数据时回退也回到 0055 的结构,再迁移能重建', async () => {
+  it('新增五张表、三列和种子;有数据时回退也回到 0055 的结构,再迁移能重建', async () => {
     const journal = JSON.parse(await readFile(JOURNAL, 'utf8')) as Journal;
     const entry = journal.entries.find((e) => e.tag === '0056_codex_link');
     expect(entry?.idx).toBe(IDX);
@@ -38,10 +38,10 @@ describe('0056 接入我的 Codex 地基', () => {
       const full = await structureOf(pg);
       const tables = (rows: typeof full.columns) => new Set(rows.map((r) => r.table_name as string));
       expect([...tables(full.columns)].filter((t) => !tables(base.columns).has(t)).sort()).toEqual(TABLES);
-      // 已有的表只多两列
+      // 已有的表只多三列(第四期:对话用哪边的模型)
       const oldColumns = full.columns.filter((r) => !TABLES.includes(r.table_name as string));
       const added = oldColumns.filter((r) => !base.columns.some((b) => b.table_name === r.table_name && b.column_name === r.column_name));
-      expect(added.map((r) => `${r.table_name}.${r.column_name}`).sort()).toEqual(['c_ai_channels.options', 'c_ai_skill_settings.allow_creator_local']);
+      expect(added.map((r) => `${r.table_name}.${r.column_name}`).sort()).toEqual(['c_ai_channels.options', 'c_ai_skill_settings.allow_creator_local', 'c_assistant_threads.model_route']);
       expect(await rules()).toEqual(['DELETE', 'GET', 'POST', 'PUT']);
 
       // 种子:一个渠道、两个开放给创作者的 0 价模型

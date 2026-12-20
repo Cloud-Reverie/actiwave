@@ -53,10 +53,12 @@ import {
   type LiveRun,
   type Turn,
 } from "@/lib/assistant-view";
+import { LOCAL_TEXT_MODEL_KEY } from "@/lib/codex-link";
 import { points } from "@/lib/usage-format";
 import { ActionCard, ChangesetCard, QuestionCard } from "./assistant-cards";
 import { AssistantBubble, useFloatViewport, useIsPhone } from "./assistant-float";
 import { HistoryView, MemoView, PersonaAvatar, PersonaMenu, RichText, SettingsMenu, Spinner, ToolList, useDismiss } from "./assistant-parts";
+import { effectiveRoute, LocalFailCard, localFailure, RouteChip, RouteMenu, type AssistantCodex, type ModelRoute } from "./assistant-route";
 
 const threadStoreKey = (projectId: string) => `actiwave.assistant.thread:${projectId}`;
 const readThread = (projectId: string) => {
@@ -108,6 +110,11 @@ export function AssistantHost({ projectId }: { projectId: string }) {
   useEffect(() => {
     assistantDock.setShown(shown);
   }, [shown]);
+  // 打开面板时重新看一眼状态:「我的 Codex」标记要知道电脑现在连没连上
+  const refetchStatus = status.refetch;
+  useEffect(() => {
+    if (enabled && dock.open) void refetchStatus();
+  }, [enabled, dock.open, refetchStatus]);
   useEffect(() => () => assistantDock.setShown(false), []);
   useEffect(() => {
     if (!enabled) return;
@@ -123,7 +130,16 @@ export function AssistantHost({ projectId }: { projectId: string }) {
   if (!enabled || !status.data) return null;
   return (
     <>
-      <AssistantPanel key={projectId} projectId={projectId} open={dock.open} persona={status.data.persona} mode={status.data.mode} floating={floating} />
+      <AssistantPanel
+        key={projectId}
+        projectId={projectId}
+        open={dock.open}
+        persona={status.data.persona}
+        mode={status.data.mode}
+        codex={status.data.codex ?? null}
+        onCodexStale={() => void refetchStatus()}
+        floating={floating}
+      />
       {/* 手机上抽屉拉起来时把图标藏起来,免得浮在抽屉上 */}
       {floating && <AssistantBubble persona={status.data.persona} hidden={phone && dock.open} />}
     </>
@@ -135,12 +151,17 @@ function AssistantPanel({
   open,
   persona,
   mode,
+  codex,
+  onCodexStale,
   floating,
 }: {
   projectId: string;
   open: boolean;
   persona: PersonaView;
   mode: AssistantMode;
+  /** 我的 Codex 的状态;套餐没有这项功能、也没连过电脑时为 null(不显示标记) */
+  codex: AssistantCodex | null;
+  onCodexStale: () => void;
   floating: boolean;
 }) {
   const qc = useQueryClient();
@@ -158,6 +179,13 @@ function AssistantPanel({
     settingsOpen,
     useCallback(() => setSettingsOpen(false), []),
   );
+  const [routeOpen, setRouteOpen] = useState(false);
+  const routeRef = useDismiss(
+    routeOpen,
+    useCallback(() => setRouteOpen(false), []),
+  );
+  /** 还没有对话(新对话)时先选好的:第一条消息建对话时一起记上 */
+  const [pendingRoute, setPendingRoute] = useState<ModelRoute | null>(null);
   const [memoError, setMemoError] = useState<string | null>(null);
   const [full, setFull] = useState(false);
   const patchPrefs = useAssistantPatchPrefs();
@@ -178,6 +206,7 @@ function AssistantPanel({
   const setThreadId = (id: string | null) => {
     setThreadIdState(id);
     writeThread(projectId, id);
+    setPendingRoute(null);
   };
   const detail = useAssistantThread(threadId);
   // 记着的对话已经不在了(被移走、换了账号):回到空白
@@ -186,6 +215,17 @@ function AssistantPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [detail.error]);
   const archived = detail.data?.thread.status === "archived";
+  const chosenRoute = threadId ? (detail.data?.thread.modelRoute ?? null) : pendingRoute;
+  const route = codex ? effectiveRoute(codex, chosenRoute) : null;
+  /** 切换这次对话用哪边的模型:有对话就记在对话上,新对话先记着 */
+  const pickRoute = async (next: ModelRoute) => {
+    if (!threadId) {
+      setPendingRoute(next);
+      return;
+    }
+    const t = await patchThread.mutateAsync({ id: threadId, patch: { modelRoute: next } });
+    qc.setQueryData<AssistantThreadDetail>(assistantThreadKey(threadId), (d) => (d ? { ...d, thread: { ...d.thread, modelRoute: t.modelRoute ?? null } } : d));
+  };
   // 创作备忘按作品存一份,这部作品里的对话共用
   const memoQuery = useAssistantMemo(projectId);
   const putMemo = useAssistantPutMemo();
@@ -233,7 +273,7 @@ function AssistantPanel({
         aria-label="小秘书"
       >
         <span className="asst-sheet-handle" aria-hidden onClick={() => setFull((v) => !v)} />
-        <header className="asst-head">
+        <header className={`asst-head${codex ? " has-route" : ""}`}>
           <div className="asst-who" ref={personaRef}>
             <button type="button" className="asst-who-btn" aria-haspopup="menu" aria-expanded={personaOpen} onClick={() => setPersonaOpen((v) => !v)}>
               <PersonaAvatar persona={persona} />
@@ -255,6 +295,22 @@ function AssistantPanel({
             )}
           </div>
           <div className="asst-head-actions">
+            {codex && route && (
+              <div className="asst-route" ref={routeRef}>
+                <RouteChip codex={codex} route={route} open={routeOpen} onToggle={() => setRouteOpen((v) => !v)} />
+                {routeOpen && (
+                  <RouteMenu
+                    codex={codex}
+                    route={route}
+                    busy={patchThread.isPending}
+                    onPick={(next) => {
+                      setRouteOpen(false);
+                      if (next !== route) void pickRoute(next).catch(() => undefined);
+                    }}
+                  />
+                )}
+              </div>
+            )}
             <div className="asst-settings" ref={settingsRef}>
               <button
                 type="button"
@@ -397,8 +453,12 @@ function AssistantPanel({
             cue={pageCue(pathname)}
             inputRef={inputRef}
             panelOpen={open}
+            onLocalFailed={onCodexStale}
+            onPlatform={() => pickRoute("platform")}
             onThread={async () => {
-              const t = await createThread.mutateAsync(projectId);
+              const created = await createThread.mutateAsync(projectId);
+              // 新对话里先选了用哪边的模型:建好对话就记上,第一条消息就按它走
+              const t = pendingRoute ? await patchThread.mutateAsync({ id: created.id, patch: { modelRoute: pendingRoute } }) : created;
               // 先把空详情放进缓存,切过去不闪加载态
               qc.setQueryData<AssistantThreadDetail>(assistantThreadKey(t.id), {
                 thread: t,
@@ -479,6 +539,8 @@ function ChatView({
   inputRef,
   panelOpen,
   onThread,
+  onPlatform,
+  onLocalFailed,
 }: {
   projectId: string;
   projectTitle: string;
@@ -491,6 +553,10 @@ function ChatView({
   inputRef: React.RefObject<HTMLTextAreaElement | null>;
   panelOpen: boolean;
   onThread: () => Promise<string>;
+  /** 这次对话改用平台模型(我的 Codex 没做成时卡片上点的) */
+  onPlatform: () => Promise<void>;
+  /** 一轮因为我的 Codex 没做成而停下:重新看一眼电脑连没连上 */
+  onLocalFailed: () => void;
 }) {
   const qc = useQueryClient();
   const unarchive = useAssistantPatchThread();
@@ -510,6 +576,12 @@ function ChatView({
   const stick = useRef(true);
 
   useEffect(() => setCueOff(false), [cue]);
+  // 我的 Codex 没做成而停下的一轮:顶部标记跟着更新电脑在不在线
+  const localFailedRun = run && localFailure(run) ? run.id : null;
+  useEffect(() => {
+    if (localFailedRun) onLocalFailed();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [localFailedRun]);
   useEffect(() => {
     if (!running) return;
     const t = window.setInterval(() => setNow(Date.now()), 1000);
@@ -628,7 +700,21 @@ function ChatView({
               </div>
             )}
             {running && run && <RunProgress run={run} live={live} now={now} />}
-            {!running && run && turns.length > 0 && <RunEnd run={run} busy={sending} onResume={() => void start({})} />}
+            {!running && run && turns.length > 0 && (
+              <RunEnd
+                run={run}
+                busy={sending}
+                personaName={persona.name}
+                onResume={() => void start({})}
+                onPlatform={() => {
+                  setError(null);
+                  void onPlatform().then(
+                    () => start({}),
+                    (err: unknown) => setError(errorText(err)),
+                  );
+                }}
+              />
+            )}
           </div>
         )}
       </div>
@@ -798,11 +884,32 @@ function RunProgress({ run, live, now }: { run: AssistantRun; live: LiveRun | nu
 }
 
 /** 一轮结束后的说明:花费,以及停止、出错、被打断、到了上限时的下一步 */
-function RunEnd({ run, busy, onResume }: { run: AssistantRun; busy: boolean; onResume: () => void }) {
+function RunEnd({
+  run,
+  busy,
+  personaName,
+  onResume,
+  onPlatform,
+}: {
+  run: AssistantRun;
+  busy: boolean;
+  personaName: string;
+  onResume: () => void;
+  onPlatform: () => void;
+}) {
   // 确认卡执行的那一轮(或点了取消记下的一条):结果和花费都在卡上,这里不再说,也不能「接着跑」
   if (run.action) return null;
+  // 我的 Codex 没做成:停下来问,不自动改用平台模型(ADR-092 第四期)
+  const local = localFailure(run);
+  if (local) return <LocalFailCard run={run} reason={local} personaName={personaName} busy={busy} onPlatform={onPlatform} onRetry={onResume} />;
   const spent = run.chatMpt + run.creationMpt;
-  const cost = spent > 0 ? `本轮 ${points(spent)}` : null;
+  // 对话交给我的 Codex 的一轮:对话本身不扣点数,另外发起的生成照常算
+  const cost =
+    run.modelKey === LOCAL_TEXT_MODEL_KEY
+      ? `本轮对话 0 点 · 我的 Codex${run.creationMpt > 0 ? ` · 生成 ${points(run.creationMpt)}` : ""}`
+      : spent > 0
+        ? `本轮 ${points(spent)}`
+        : null;
   const action = (label: string) => (
     <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={onResume}>
       {label}

@@ -176,6 +176,51 @@
   color: var(--ink);
 }
 
+/* 我的 Codex(ADR-092 第四期):顶部标记切换这次对话用哪边的模型;有标记时人设名后面的「小秘书」省掉,窄面板放得下 */
+.asst-head.has-route .asst-who-role {
+  display: none;
+}
+.asst-head.has-route .asst-who-btn strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.asst-route-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  margin-right: 4px;
+  padding: 0 7px 0 9px;
+  border: 0;
+  border-radius: 999px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.asst-route-chip.local {
+  background: color-mix(in srgb, var(--dream) 14%, transparent);
+  color: var(--dream-deep);
+}
+.asst-route-chip.down {
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  color: var(--danger);
+}
+.asst-route-chip.platform {
+  background: var(--bg-island-2);
+  color: var(--ink-dim);
+}
+.asst-route-chip[aria-expanded="true"] {
+  box-shadow: 0 0 0 2px color-mix(in srgb, currentColor 30%, transparent);
+}
+.asst-route-caret {
+  font-size: 12px;
+  opacity: 0.8;
+}
+
 .asst-body {
   flex: 1;
   min-height: 0;
@@ -779,6 +824,45 @@
   font-size: 12px;
   color: var(--ink-faint);
   line-height: 1.5;
+}
+
+/* 「这次对话使用」菜单:和设置菜单一样贴着面板右边(相对顶栏定位) */
+.asst-route-menu {
+  top: calc(100% - 4px);
+  right: 10px;
+  width: min(310px, calc(100vw - 32px));
+  padding: 10px;
+}
+.asst-mode-text .asst-route-warn {
+  color: var(--danger);
+}
+
+/* 我的 Codex 没做成时停下来问的卡片 */
+.asst-local-fail {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--danger) 35%, var(--line));
+  border-radius: 12px;
+  background: var(--bg-island);
+  font-size: 13px;
+  line-height: 1.65;
+}
+.asst-local-fail p {
+  margin: 0;
+}
+.asst-local-fail-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  color: var(--danger);
+}
+.asst-local-fail-note {
+  font-size: 12px;
+  color: var(--ink-faint);
+  line-height: 1.6;
 }
 
 /* ---------- 面板设置、创作备忘(ADR-088) ---------- */
@@ -1618,6 +1702,33 @@
 .asst-media-pts {
   font-size: 12px;
   color: var(--ink-faint);
+}
+/* 交给我的 Codex 的项(ADR-092 第四期) */
+.asst-media-pts.self {
+  color: var(--dream-deep);
+}
+.asst-card-route {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--dream) 10%, transparent);
+  color: var(--dream-deep);
+  font-size: 12.5px;
+}
+.asst-card-route.platform {
+  background: var(--bg-island-2);
+  color: var(--ink-dim);
+}
+.asst-card-route .asst-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
 }
 .asst-media-tag {
   padding: 0 6px;

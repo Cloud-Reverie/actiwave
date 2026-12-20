@@ -15,6 +15,31 @@ const outline: KernelTool = {
   },
 };
 
+describe('runKernel(responder:调用方的函数回答每一步)', () => {
+  it('看到系统提示和工具的完整定义;附加信息交给结算;没发生费用的失败可以释放预占', async () => {
+    const seen: Array<{ systemPrompt: string; tools: string[]; params: unknown; roles: string[] }> = [];
+    const ends: CallEnd[] = [];
+    const respond: KernelModel['respond'] = async (call) => {
+      seen.push({ systemPrompt: call.systemPrompt, tools: call.tools.map((t) => t.name), params: call.tools[0]?.parameters, roles: call.messages.map((m) => m.role) });
+      if (call.step === 1) return { text: '我先看看。', toolCalls: [{ name: 'work_outline', args: { depth: 1 } }], usage: { input: 50, output: 5 }, meta: { device: '甲' } };
+      return { error: '电脑不在线', notAccepted: true, meta: { failure: 'offline' } };
+    };
+    const out = await runKernel({
+      model: { api: 'responder', baseUrl: '', upstream: 'codex', apiKey: '', respond, maxTokens: 1000 },
+      systemPrompt: '你是作品助手。',
+      tools: [outline],
+      history: [],
+      prompt: '有几个结局?',
+      hooks: { async beforeCall() { return { async finish(end) { ends.push(end); } }; } },
+    });
+    expect(seen[0]).toMatchObject({ systemPrompt: '你是作品助手。', tools: ['work_outline'], params: outline.parameters, roles: ['user'] });
+    expect(seen[1]!.roles).toEqual(['user', 'assistant', 'toolResult']);
+    expect(ends[0]).toMatchObject({ outcome: 'ok', usage: { input: 50, output: 5 }, meta: { device: '甲' } });
+    expect(ends[1]).toMatchObject({ outcome: 'error', notAccepted: true, error: '电脑不在线', meta: { failure: 'offline' } });
+    expect(out.stop).toBe('failed');
+  });
+});
+
 describe('runKernel(假模型)', () => {
   it('调工具再回答:事件、落库的消息、每次调用的预占与结算', async () => {
     const events: KernelEvent[] = [];

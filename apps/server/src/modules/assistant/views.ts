@@ -40,7 +40,7 @@ export function runView(r: CAssistantRunRow): AssistantRun {
 }
 
 export function threadView(t: CAssistantThreadRow): AssistantThread {
-  return { id: t.id, projectId: t.projectId, title: t.title, status: t.status, lastRunAt: iso(t.lastRunAt), createdAt: t.createdAt.toISOString(), updatedAt: t.updatedAt.toISOString() };
+  return { id: t.id, projectId: t.projectId, title: t.title, status: t.status, modelRoute: t.modelRoute ?? null, lastRunAt: iso(t.lastRunAt), createdAt: t.createdAt.toISOString(), updatedAt: t.updatedAt.toISOString() };
 }
 
 interface PiBlock { type?: string; text?: string; id?: string; name?: string; arguments?: unknown }

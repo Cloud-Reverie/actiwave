@@ -13,14 +13,14 @@ export async function runDraftSkill<T>(
   llm: LlmService,
   skill: string,
   input: Record<string, unknown>,
-  opts: { userId: string; projectId: string; schema: ZodType<T>; what?: string; signal?: AbortSignal; origin?: CallOwner["origin"]; originRef?: string },
+  opts: { userId: string; projectId: string; schema: ZodType<T>; what?: string; signal?: AbortSignal; origin?: CallOwner["origin"]; originRef?: string; platform?: boolean },
 ): Promise<T> {
   const what = opts.what ?? "AI 起草";
-  const release = await llm.textSlot(skill, { userId: opts.userId, origin: opts.origin }, opts.signal).catch((err: unknown) => {
+  const release = await llm.textSlot(skill, { userId: opts.userId, origin: opts.origin, originRef: opts.originRef, platform: opts.platform }, opts.signal).catch((err: unknown) => {
     throw new HttpException(err instanceof Error ? err.message : "生成并发已达上限", 429);
   });
   try {
-    const by = opts.origin ? { origin: opts.origin, originRef: opts.originRef } : {};
+    const by = { ...(opts.origin ? { origin: opts.origin, originRef: opts.originRef } : {}), ...(opts.platform ? { platform: true } : {}) };
     return (await llm.runSkillOnce(skill, input, { userId: opts.userId, projectId: opts.projectId, schema: opts.schema, signal: opts.signal, ...by })).data;
   } catch (err) {
     if (err instanceof NotFoundException) throw new ServiceUnavailableException(`${what}暂未开放(管理员尚未配置模型)`);

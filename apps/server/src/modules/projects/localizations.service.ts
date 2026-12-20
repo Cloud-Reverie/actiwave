@@ -39,7 +39,8 @@ import { ProjectsRepository } from "./projects.repository";
 import { ProjectsService, toLite } from "./projects.service";
 
 /** 小秘书发起的补翻(ADR-088):费用记在哪一轮名下(来源 assistant),停止信号 */
-export interface AiTranslateBy { runId: string; signal?: AbortSignal }
+/** 小秘书发起的补翻:记在哪一轮名下;platform = 确认卡上选了「改用平台模型」(不交给我的 Codex) */
+export interface AiTranslateBy { runId: string; signal?: AbortSignal; platform?: boolean }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -333,7 +334,7 @@ export class LocalizationsService {
         },
         {
           userId: user.id, projectId: id, schema: AiTranslationSchema, what: "AI 翻译",
-          ...(by ? { origin: "assistant" as const, originRef: by.runId, signal: by.signal } : {}),
+          ...(by ? { origin: "assistant" as const, originRef: by.runId, signal: by.signal, ...(by.platform ? { platform: true } : {}) } : {}),
         },
       );
       const names = localizedNames(work, texts);

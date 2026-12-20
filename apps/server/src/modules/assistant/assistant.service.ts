@@ -26,6 +26,7 @@ import { AssistantExecutor } from "./executor";
 import { appendEvents } from "./event-log";
 import { KERNEL_PROTOCOLS } from "./models";
 import { ASSISTANT_SKILL, historyOf } from "./runner";
+import { CodexLinkService } from "../codex-link/codex-link.service";
 import { displayMessages, runView, threadView } from "./views";
 import { WorkSnapshots } from "./work";
 import { AssistantPersonasService, type UserVoice } from "./personas";
@@ -61,6 +62,7 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
     private readonly changesets: ChangesetService,
     private readonly actions: ActionService,
     private readonly personas: AssistantPersonasService,
+    private readonly codexLink: CodexLinkService,
   ) {}
 
   onModuleInit() {
@@ -166,7 +168,8 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
       const model = await this.modelState();
       if (!model.ready) reason = `小秘书暂时用不了:${model.problem}`;
     }
-    return { enabled: reason === null, reason, persona: voice.view, traits: voice.traits, mode: voice.mode, turnLimitMpt: voice.turnLimitMpt };
+    const codex = await this.codexLink.assistantOption(user.id, ASSISTANT_SKILL);
+    return { enabled: reason === null, reason, persona: voice.view, traits: voice.traits, mode: voice.mode, turnLimitMpt: voice.turnLimitMpt, codex };
   }
 
   async patchPrefs(user: AuthUser, patch: { persona?: string; traits?: string[]; mode?: "preview" | "direct"; turnLimitMpt?: number | null }): Promise<AssistantStatus> {
@@ -225,7 +228,7 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** 改标题、归档(还在回答的先停)或取消归档 */
-  async patchThread(user: AuthUser, id: string, patch: { title?: string; status?: "active" | "archived" }): Promise<AssistantThread> {
+  async patchThread(user: AuthUser, id: string, patch: { title?: string; status?: "active" | "archived"; modelRoute?: "local" | "platform" | null }): Promise<AssistantThread> {
     await this.ownedThread(user, id);
     if (patch.status === "archived") {
       const [active] = await db.select({ n: count() }).from(cAssistantRuns).where(and(eq(cAssistantRuns.threadId, id), inArray(cAssistantRuns.status, [...ACTIVE])));
@@ -342,8 +345,10 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
     // 媒体生成卡(ADR-089):先看这几镜有没有没应用的改动、按最新内容重算一遍(要读整张卡涉及的分镜,不放在锁里)
     let answers: MediaAnswers | undefined;
     const first = await this.actions.pendingProposal(db, threadId, callId);
+    // 「改用平台模型」只对交给我的 Codex 的卡有意义(ADR-092 第四期)
+    const route = body.route === "platform" && first.proposal.local ? "platform" as const : undefined;
     if (first.proposal.kind === "media_generate") {
-      answers = await this.actions.checkMedia({ userId: user.id, projectId: thread.projectId, threadId }, first.proposal, body.answers, first.row.runId ?? callId);
+      answers = await this.actions.checkMedia({ userId: user.id, projectId: thread.projectId, threadId }, first.proposal, body.answers, first.row.runId ?? callId, route);
     }
     const [plan] = await db.select({ planId: cAiUserPlans.planId }).from(cAiUserPlans).where(eq(cAiUserPlans.userId, user.id));
     const limits = turnLimits(settings, plan?.planId ?? null);
@@ -357,7 +362,7 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
       const { proposal } = await this.actions.pendingProposal(tx, threadId, callId);
       const [created] = await tx.insert(cAssistantRuns).values({
         threadId, userId: user.id, projectId: thread.projectId, status: "queued", ...this.voiceColumns(voice), promptVersion: SYSTEM_PROMPT_VERSION,
-        limits, heartbeatAt: new Date(), action: this.actions.recordOf(proposal, callId, "confirmed", answers),
+        limits, heartbeatAt: new Date(), action: this.actions.recordOf(proposal, callId, "confirmed", answers, route),
       }).returning();
       await tx.update(cAssistantThreads).set({ updatedAt: new Date() }).where(eq(cAssistantThreads.id, threadId));
       return created!;

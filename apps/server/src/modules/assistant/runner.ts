@@ -27,6 +27,8 @@ import { cAssistantMemos, cAssistantMessages, cAssistantPrefs, cAssistantRuns, c
 import { db } from "../../infra/db/client";
 import { log } from "../../common/log";
 import { LlmService, type KernelCandidate } from "../llm/llm.service";
+import { CodexLinkService, type LocalRoute } from "../codex-link/codex-link.service";
+import type { LocalRun } from "../codex-link/local-text";
 import { QuotaService } from "../llm/quota.service";
 import { ShutdownAbort, type RunContext } from "./executor";
 import { KERNEL_PROTOCOLS, kernelModelOf } from "./models";
@@ -82,6 +84,8 @@ interface TurnState {
   /** yield:worker 要停了,这一步结束后让出(这一轮重新排队) */
   endedBy: "cost_limit" | "repeat_error" | "ask_user" | "confirm" | "yield" | null;
   lastNotAccepted: boolean;
+  /** 我的 Codex 这一步没做成的原因(离线、超时、额度用完…),这一轮按它停下来问(ADR-092 第四期) */
+  localFailure: string | null;
   /** 连续相同的工具错误:键和次数 */
   lastError: { key: string; count: number } | null;
   summaries: Map<string, string>;
@@ -97,13 +101,14 @@ export class AssistantRunner {
     private readonly actions: ActionService,
     private readonly drafting: AssistantDrafts,
     private readonly assets: AssistantAssets,
+    private readonly codexLink: CodexLinkService,
   ) {}
 
   async run(runId: string, ctx: RunContext): Promise<void> {
     const [run] = await db.select().from(cAssistantRuns).where(eq(cAssistantRuns.id, runId));
     if (!run) return;
     const limits = run.limits as TurnLimits;
-    const state: TurnState = { steps: 0, usage: { ...ZERO_USAGE }, costMilli: 0, chatMpt: 0, draftMpt: 0, draftMilli: 0, drafts: 0, modelKey: null, endedBy: null, lastNotAccepted: false, lastError: null, summaries: new Map() };
+    const state: TurnState = { steps: 0, usage: { ...ZERO_USAGE }, costMilli: 0, chatMpt: 0, draftMpt: 0, draftMilli: 0, drafts: 0, modelKey: null, endedBy: null, lastNotAccepted: false, localFailure: null, lastError: null, summaries: new Map() };
     // 部署时让出、重新领到的一轮(ADR-090):步数、用量和花费接着记,步数上限和费用软上限按整轮算
     const resumed = run.startedAt != null && run.action == null;
     if (resumed) {
@@ -166,8 +171,14 @@ export class AssistantRunner {
         return await finish("completed", done.remaining ? "action_partial" : "action_done", null);
       }
 
-      const candidates = await this.llm.kernelCandidates(ASSISTANT_SKILL, KERNEL_PROTOCOLS);
       if (!run.projectId) throw new Error("这个对话没有关联作品");
+      // 用不用我的 Codex(ADR-092 第四期):对话选了我的 Codex 却用不了就停下来问,不换平台模型
+      const [thread] = await db.select({ modelRoute: cAssistantThreads.modelRoute }).from(cAssistantThreads).where(eq(cAssistantThreads.id, run.threadId));
+      const localRoute = await this.codexLink.assistantRoute(run.userId, ASSISTANT_SKILL, thread?.modelRoute ?? null);
+      if (localRoute && "unusable" in localRoute) return await finish("failed", "local_disabled", `我的 Codex 用不了：${localRoute.unusable}`);
+      const candidates = localRoute
+        ? [await this.llm.localKernelCandidate(localRoute)]
+        : await this.llm.kernelCandidates(ASSISTANT_SKILL, KERNEL_PROTOCOLS);
       const edit = await this.editBox(run);
       const voice = voiceOfRun(run);
       const systemPrompt = buildSystemPrompt(voice.source, voice.traits);
@@ -184,7 +195,10 @@ export class AssistantRunner {
         const rows = await db.select().from(cAssistantMessages).where(eq(cAssistantMessages.threadId, run.threadId)).orderBy(asc(cAssistantMessages.seq));
         const hooks = this.hooks(run, candidate, state, limits, overheadBytes, local, ctx, () => nextSeq++);
         outcome = await runKernel({
-          model: this.modelOf(candidate, limits.maxOutputTokens), systemPrompt, tools, history: historyOf(rows), hooks,
+          model: localRoute
+            ? { api: "responder", baseUrl: "", upstream: candidate.upstream, apiKey: "", name: candidate.name, maxTokens: limits.maxOutputTokens,
+              respond: this.responderOf(localRoute, run) }
+            : this.modelOf(candidate, limits.maxOutputTokens), systemPrompt, tools, history: historyOf(rows), hooks,
           signal: local.signal, maxSteps: Math.max(1, limits.maxSteps - state.steps), effort: limits.effort,
         });
         if (outcome.stop === "failed" && state.lastNotAccepted && i + 1 < candidates.length && !local.signal.aborted) {
@@ -198,7 +212,7 @@ export class AssistantRunner {
       if (o.stop === "ended" && state.endedBy === "yield") return await requeue();
       switch (o.stop) {
         case "aborted": return await stopped();
-        case "failed": return await finish("failed", "failed", o.error ?? "模型调用失败");
+        case "failed": return await finish("failed", state.localFailure ? `local_${state.localFailure}` : "failed", o.error ?? "模型调用失败");
         case "ended": return await finish("completed", state.endedBy ?? "ended", null);
         case "terminated": return await finish("completed", state.endedBy === "confirm" ? "confirm" : "ask_user", null);
         default: return await finish("completed", o.stop, null);
@@ -210,6 +224,11 @@ export class AssistantRunner {
     } finally {
       ctx.signal.removeEventListener("abort", stopLocal);
     }
+  }
+
+  /** 我的 Codex 回答每一步(测试在这里换上假的电脑) */
+  protected responderOf(route: LocalRoute, run: typeof cAssistantRuns.$inferSelect) {
+    return this.codexLink.assistantResponder(route, { userId: run.userId, skill: ASSISTANT_SKILL, projectId: run.projectId });
   }
 
   /** 候选模型 → 内核模型(测试在这里换上按脚本回答的模型) */
@@ -372,7 +391,7 @@ export class AssistantRunner {
         let card = false;
         try {
           const input = parseInput(l10nTranslateSpec, args);
-          const r = await this.actions.proposeTranslate({ userId: run.userId, projectId: run.projectId! }, box.state.work.l10n, input.lang);
+          const r = await this.actions.proposeTranslate({ userId: run.userId, projectId: run.projectId!, runId: run.id }, box.state.work.l10n, input.lang);
           out = r.output;
           card = r.card;
         } catch (err) {
@@ -521,8 +540,11 @@ export class AssistantRunner {
         const call = await this.quota.openCall(route, owner, { inputBytes: inputBytes + overheadBytes, maxTokens }, local.signal);
         return {
           finish: async (end: CallEnd) => {
+            const failure = end.meta?.localFailure;
+            if (typeof failure === "string") state.localFailure = failure;
             if (end.outcome === "ok") {
-              const row = await call.settle(end.usage ? chatUsageOf(end.usage) : undefined);
+              const local = end.meta?.local as LocalRun | undefined;
+              const row = await call.settle(end.usage ? chatUsageOf(end.usage) : undefined, local);
               if (row) await addCost(row);
             } else if (end.outcome === "error" && end.notAccepted) {
               state.lastNotAccepted = true;
