@@ -901,8 +901,8 @@ export const cAiLedger = pgTable('c_ai_ledger', {
 export type LedgerUsage = PriceUsage & {
   resolution?: string;
   durationSec?: number;
-  /** 在创作者自己电脑上跑的(ADR-092):哪台电脑、实际用的 Codex 模型和思考强度、用时 */
-  local?: { device: string; model: string; effort: string | null; ms?: number };
+  /** 在创作者自己电脑上跑的(ADR-092):哪台电脑(系统、连接器和 Codex 版本)、实际用的 Codex 模型和思考强度、用时 */
+  local?: { device: string; model: string; effort: string | null; ms?: number; os?: string; link?: string; codex?: string };
 };
 
 /** 人工核对(ADR-084,取代 c_budget_adjustments):只追加;幂等键防止网络重试重复核对。outcome = 核对后的账本状态 */
@@ -1565,6 +1565,8 @@ export const cCodexLinkDevices = pgTable(
     /** ChatGPT 套餐类型(account/read 的 planType,如 plus / pro);只用来提示出图能不能用 */
     planType: text("plan_type"),
     models: jsonb("models").$type<CodexLinkModel[]>().notNull().default(sql`'[]'::jsonb`),
+    /** 这台电脑的 Codex 有全局说明(~/.codex/AGENTS.md 或 AGENTS.override.md)时它的大小;它会影响生成结果,「自带模型」页提示一句。null = 没有 */
+    agentsMdBytes: integer("agents_md_bytes"),
     tokenHash: text("token_hash").notNull(),
     connectedAt: timestamp("connected_at", { withTimezone: true }).notNull().defaultNow(),
     lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),

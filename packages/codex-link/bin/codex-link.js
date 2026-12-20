@@ -1,16 +1,17 @@
 #!/usr/bin/env node
 // 凌波本机连接器:codex-link install --server <地址> --token <连接口令> | uninstall | run | status
 // 由创作者自己的 Codex 按凌波给的那段话运行;装好后作为登录后自动运行的后台服务。
-import { cpSync, existsSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { arch, hostname, platform } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { api } from '../lib/api.js';
-import { Codex, codexVersion, findCodex } from '../lib/codex.js';
+import { Codex, codexVersion, findCodex, globalAgentsMdBytes } from '../lib/codex.js';
 import { info, logToConsole, warn } from '../lib/log.js';
-import { APP, CONFIG, HOME, STATE, WORK, ensureDirs, readJson, writeJson } from '../lib/paths.js';
+import { CONFIG, HOME, STATE, WORK, ensureDirs, readJson, writeJson } from '../lib/paths.js';
 import { Runner, loadConfig } from '../lib/runner.js';
 import * as service from '../lib/service.js';
+import { installApp } from '../lib/update.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const VERSION = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version;
@@ -57,22 +58,19 @@ async function install(opts) {
     redeemed = await api(server)('POST', '/api/codex-link/redeem', {
       token, device: { name: hostname().replace(/\.local$/, '').slice(0, 100) || '我的电脑', os: platform(), arch: arch() },
       codexVersion: codexVersion(codexPath), linkVersion: VERSION, planType: probe.account.planType, models: probe.models,
+      agentsMdBytes: globalAgentsMdBytes(),
     });
   } catch (e) {
     fail(e.message);
   }
-  // 把连接器自己复制到 ~/.actiwave/codex-link/app/<版本>(npx 的缓存目录随时会被清掉)
-  const appDir = join(APP, VERSION);
-  if (resolve(ROOT) !== resolve(appDir)) {
-    rmSync(appDir, { recursive: true, force: true });
-    cpSync(ROOT, appDir, { recursive: true, filter: (src) => !/[\\/](node_modules|test)([\\/]|$)/.test(src) });
-  }
+  // 把连接器自己复制到 ~/.actiwave/codex-link/app/<版本>(npx 的缓存目录随时会被清掉),后台服务跑启动器
+  const launcher = installApp(ROOT, VERSION);
   const deviceName = hostname().replace(/\.local$/, '');
   writeJson(CONFIG, { server, deviceId: redeemed.deviceId, deviceToken: redeemed.deviceToken, deviceName, codexPath, node: process.execPath, version: VERSION, installedAt: new Date().toISOString() });
   const startedAt = Date.now();
   let how;
   try {
-    how = service.install({ node: process.execPath, entry: join(appDir, 'bin', 'codex-link.js') });
+    how = service.install({ node: process.execPath, entry: launcher });
   } catch (e) {
     fail(`后台服务没装上：${e.message}`);
   }

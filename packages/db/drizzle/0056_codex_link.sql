@@ -24,6 +24,7 @@ CREATE TABLE "c_codex_link_devices" (
 	"link_version" text DEFAULT '' NOT NULL,
 	"plan_type" text,
 	"models" jsonb DEFAULT '[]'::jsonb NOT NULL,
+	"agents_md_bytes" integer,
 	"token_hash" text NOT NULL,
 	"connected_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"last_seen_at" timestamp with time zone DEFAULT now() NOT NULL,

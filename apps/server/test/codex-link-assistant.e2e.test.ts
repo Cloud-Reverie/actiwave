@@ -217,7 +217,7 @@ describe("小秘书走我的 Codex", () => {
     expect(rows).toHaveLength(2);
     for (const row of rows) {
       expect(row).toMatchObject({ status: "settled", chargedMpt: 0, poolId: null, modelKey: "codex-local-text", upstream: "gpt-6.1-terra" });
-      expect(row.usage).toMatchObject({ local: { device: "林夏的电脑", model: "gpt-6.1-terra", effort: "low", ms: 5200 } });
+      expect(row.usage).toMatchObject({ local: { device: "林夏的电脑", model: "gpt-6.1-terra", effort: "low", ms: 5200, os: "darwin", link: "0.1.0", codex: "0.179.0" } });
     }
   });
 

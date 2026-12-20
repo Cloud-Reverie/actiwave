@@ -8,6 +8,8 @@ export const CONFIG = join(HOME, 'config.json');
 export const STATE = join(HOME, 'state.json');
 export const LOGS = join(HOME, 'logs');
 export const APP = join(HOME, 'app');
+/** 启动器:后台服务跑它,它再跑 app/current 记的版本(自动更新只改 current) */
+export const LAUNCHER = join(HOME, 'codex-link.mjs');
 /** 给 Codex 用的空工作目录:Codex 只在这里「看得到」文件,而这里什么都没有 */
 export const WORK = join(HOME, 'work');
 /** 出图任务的参考图临时放这里(每个任务一个子目录,用完就删) */

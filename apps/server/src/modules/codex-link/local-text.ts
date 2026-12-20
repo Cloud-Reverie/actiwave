@@ -50,14 +50,21 @@ export interface LocalTextJob {
 export interface LocalJobRunner {
   enqueue(input: LocalTextJob & { kind: "text"; payload: CodexLinkTextPayload }): Promise<string>;
   wait(jobId: string, signal?: AbortSignal): Promise<CCodexLinkJobRow>;
-  deviceName(deviceId: string | null): Promise<string>;
+  /** 交回结果的那台电脑(名称、系统、连接器和 Codex 版本,记进流水) */
+  device(deviceId: string | null): Promise<LocalDevice>;
 }
+
+/** 执行任务的电脑,按交回结果时的样子记 */
+export interface LocalDevice { device: string; os?: string; link?: string; codex?: string }
+
+export const localDeviceOf = (d: { name: string; os: string; linkVersion: string; codexVersion: string }): LocalDevice =>
+  ({ device: d.name, os: d.os, link: d.linkVersion, codex: d.codexVersion });
 
 /** 本机调用的结果多带执行的电脑和实际的 Codex 模型,结算时记进账本 */
 export interface LocalChatResult extends ChatResult {
   local: LocalRun;
 }
-export interface LocalRun { device: string; model: string; effort: string | null; ms: number }
+export interface LocalRun extends LocalDevice { model: string; effort: string | null; ms: number }
 
 export function localRunOf(out: ChatResult): LocalRun | undefined {
   const local = (out as Partial<LocalChatResult>).local;
@@ -107,7 +114,7 @@ export class CodexLocalProvider implements LLMProvider {
       content: result.text,
       ...(usage ? { usage } : {}),
       local: {
-        device: await this.runner.deviceName(row.deviceId),
+        ...(await this.runner.device(row.deviceId)),
         model: typeof result.model === "string" ? result.model : this.job.model ?? "",
         effort: typeof result.effort === "string" ? result.effort : null,
         ms: typeof result.ms === "number" ? result.ms : 0,

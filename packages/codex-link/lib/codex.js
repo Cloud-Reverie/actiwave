@@ -8,7 +8,7 @@
 // - 每个对话在空目录里、只读沙箱、approvalPolicy on-request,Codex 要执行命令、改文件、加权限一律拒绝;
 // - Code Mode 宿主保留:这一版 Codex 的工具(包括出图)都要经过它,它本身是 V8 沙箱,不能读写文件或联网。
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -49,6 +49,21 @@ export function configuredMcpServers() {
     names.add(m[1] ?? m[2] ?? m[3]);
   }
   return [...names];
+}
+
+/**
+ * Codex 的全局说明(Codex 目录下的 AGENTS.override.md,没有就 AGENTS.md,只认第一个非空的)有多大。
+ * app-server 没有跳过它的开关,它会混进每次写文字和出图的指令里;只报大小给平台,让「自带模型」页提示一句,不读不传内容。
+ */
+export function globalAgentsMdBytes() {
+  const home = process.env.CODEX_HOME ?? join(homedir(), '.codex');
+  for (const name of ['AGENTS.override.md', 'AGENTS.md']) {
+    try {
+      const size = statSync(join(home, name)).size;
+      if (size > 0 && readFileSync(join(home, name), 'utf8').trim()) return size;
+    } catch { /* 没有这个文件 */ }
+  }
+  return null;
 }
 
 const tomlKey = (n) => (/^[A-Za-z0-9_-]+$/.test(n) ? n : JSON.stringify(n));

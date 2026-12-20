@@ -111,10 +111,13 @@ export function generationCost(context: GenerationContext, kind: GenerationKind,
   }
   const cost = priced(context, { images: 1 });
   // 在创作者电脑上出的图(ADR-092):流水记下哪台电脑、实际用的 Codex 模型和用时(agent 写在 appliedRequest 里)
-  const applied = (input.appliedRequest ?? {}) as { local?: boolean; device?: unknown; codexModel?: unknown; codexEffort?: unknown; ms?: unknown };
+  const applied = (input.appliedRequest ?? {}) as { local?: boolean; device?: unknown; deviceOs?: unknown; linkVersion?: unknown; codexVersion?: unknown; codexModel?: unknown; codexEffort?: unknown; ms?: unknown };
   if (context.protocol === CREATOR_LOCAL_PROTOCOL && applied.local && typeof applied.device === 'string') {
-    cost.usage = { ...cost.usage, local: { device: applied.device, model: typeof applied.codexModel === 'string' ? applied.codexModel : '',
-      effort: typeof applied.codexEffort === 'string' ? applied.codexEffort : null, ...(typeof applied.ms === 'number' ? { ms: applied.ms } : {}) } };
+    const str = (v: unknown) => (typeof v === 'string' && v ? v : undefined);
+    cost.usage = { ...cost.usage, local: { device: applied.device, model: str(applied.codexModel) ?? '',
+      effort: str(applied.codexEffort) ?? null, ...(typeof applied.ms === 'number' ? { ms: applied.ms } : {}),
+      ...(str(applied.deviceOs) ? { os: str(applied.deviceOs) } : {}), ...(str(applied.linkVersion) ? { link: str(applied.linkVersion) } : {}),
+      ...(str(applied.codexVersion) ? { codex: str(applied.codexVersion) } : {}) } };
   }
   return cost;
 }
