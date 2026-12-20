@@ -11,8 +11,8 @@
 import { BadRequestException, ConflictException, Injectable } from "@nestjs/common";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import {
-  mediaAsks, mediaSettingsPending, mediaTotals, resolveMediaTargets, toolError, ToolInputError, type StagedForMedia,
-  type ActionRecord, type MediaAnswers, type MediaGenerateArgs, type MediaItem, type MediaKind, type MediaProgress, type MediaProposal,
+  mediaAsks, mediaItemGoes, mediaSettingsPending, mediaTotals, resolveMediaTargets, toolError, ToolInputError, type StagedForMedia,
+  type ActionRecord, type LocalPlan, type MediaAnswers, type MediaGenerateArgs, type MediaItem, type MediaKind, type MediaProgress, type MediaProposal,
   type MediaTarget, type ToolOutput, type VoiceFollow,
 } from "@actiwave/assistant";
 import { setOp, type ShotDoc } from "@actiwave/canvas-model";
@@ -36,15 +36,22 @@ const STAGED = "还在暂存的改动里,应用之后才能生成";
 const clip = (s: string, n: number) => ([...s].length > n ? `${[...s].slice(0, n).join("")}…` : s);
 const owned = (userId: string) => ({ id: userId });
 
-/** 卡上的一项和重算的一项是不是一回事(标价、数量、要不要生成、台词原文) */
+/** 卡上的一项和重算的一项是不是一回事(标价、数量、要不要生成、台词原文、在不在创作者电脑上出) */
 const sameItem = (a: MediaItem, b: MediaItem) =>
   a.shotId === b.shotId && a.beatId === b.beatId && (a.lineId ?? "") === (b.lineId ?? "") && a.category === b.category &&
-  a.amount === b.amount && a.estimateListMpt === b.estimateListMpt && (a.text ?? "") === (b.text ?? "");
+  a.amount === b.amount && a.estimateListMpt === b.estimateListMpt && (a.text ?? "") === (b.text ?? "") && !!a.local === !!b.local;
+/** 卡上选了「改用平台模型」时:重算(按平台模型)的一项和卡上这一项改用平台模型时的预估对得上 */
+const samePlatformItem = (fresh: MediaItem, card: MediaItem) =>
+  fresh.shotId === card.shotId && fresh.beatId === card.beatId && (fresh.lineId ?? "") === (card.lineId ?? "") && fresh.category === card.category &&
+  fresh.amount === card.amount && (fresh.text ?? "") === (card.text ?? "") && !fresh.local &&
+  fresh.estimateMpt === (card.local ? (card.platformMpt ?? null) : card.estimateMpt);
 
 export interface MediaPlan {
   items: MediaItem[];
   pool: { name: string; balanceMpt: number } | null;
   short: boolean;
+  /** 有的项交给我的 Codex 出(第四期):哪台电脑,改用平台模型时的预估 */
+  local: LocalPlan | null;
 }
 
 @Injectable()
@@ -94,6 +101,7 @@ export class MediaActions {
       kind: "media_generate", media: args.kind,
       shots: targets.map((t) => ({ id: t.shotId, title: t.title })),
       items: plan.items, answers, count: totals.count, estimateMpt: totals.estimateMpt, pool: plan.pool, short: plan.short, pending,
+      ...(plan.local ? { local: plan.local } : {}),
     };
     const asks = mediaAsks(plan.items);
     const byCat = (c: MediaItem["category"]) => plan.items.filter((i) => i.category === c).length;
@@ -104,14 +112,18 @@ export class MediaActions {
       asks.includes("noImage") ? `${byCat("noImage")} ${unit}一张图都没接(${answers.noImage === "go" ? "卡上先选了直接出" : "缺省跳过"})` : "",
       reasons.length ? `${reasons.length} ${unit}这次不生成` : "",
     ].filter(Boolean).join(",");
-    const from = plan.pool ? `,从${plan.pool.name}扣(现在余额 ${formatPoints(plan.pool.balanceMpt)})` : "";
+    const localCount = plan.items.filter((i) => i.local && mediaItemGoes(i, answers)).length;
+    const from = plan.pool && totals.estimateMpt > 0 ? `,从${plan.pool.name}扣(现在余额 ${formatPoints(plan.pool.balanceMpt)})` : "";
+    const viaCodex = plan.local && localCount > 0
+      ? `;其中 ${localCount} ${unit}交给用户电脑上的 Codex 出图,不扣点数(卡上可以改用平台模型,约 ${formatPoints(plan.local.platformMpt ?? 0)})`
+      : "";
     const warn = plan.short ? "。用户的点数可能不够,卡上已经提醒" : "";
     const pendingNote = pending ? "这几镜还有这一轮暂存的改动:用户要先应用改动,才能确认生成。" : "";
     const reasonNote = reasons.length ? `\n不生成的:\n${reasons.slice(0, 12).map((r) => `- ${r}`).join("\n")}${reasons.length > 12 ? `\n- 另外还有 ${reasons.length - 12} 项` : ""}` : "";
     return {
       card: true,
       output: {
-        text: `已向用户出确认卡:${what},${parts};按卡上现在的选择生成 ${totals.count} ${unit},预计约 ${formatPoints(totals.estimateMpt)}${from}${warn}。${pendingNote}` +
+        text: `已向用户出确认卡:${what},${parts};按卡上现在的选择生成 ${totals.count} ${unit},预计约 ${formatPoints(totals.estimateMpt)}${from}${viaCodex}${warn}。${pendingNote}` +
           `用户点确认后在后台生成,进度和结果下一轮开头告诉你;这一轮到此结束,不用再说别的。${reasonNote}`,
         summary: `${what} ${totals.count} ${unit},等你确认`,
         details: { action: proposal },
@@ -123,14 +135,18 @@ export class MediaActions {
    * 逐项预检、估价(出卡和确认时重算共用)。staged:带着暂存改动的作品(出卡时给,配音按它的台词算);
    * 确认时不给,按库里的算(那时改动已经应用,两边一样)。
    */
-  async plan(owner: { userId: string; projectId: string; runId: string }, media: MediaKind, targets: readonly MediaTarget[], staged?: Project): Promise<MediaPlan> {
+  async plan(owner: { userId: string; projectId: string; runId: string }, media: MediaKind, targets: readonly MediaTarget[], staged?: Project, platform = false): Promise<MediaPlan> {
     const rows = await db.select({ slug: cShots.slug, title: cShots.title, doc: cShots.doc, board: cShots.board }).from(cShots)
       .where(and(eq(cShots.projectId, owner.projectId), inArray(cShots.slug, targets.map((t) => t.shotId))));
     const saved = new Map(rows.map((r) => [r.slug, { title: r.title, doc: readShotDoc(r.slug, r) }]));
-    return media === "voice" ? this.planVoice(owner, targets, saved, staged) : this.planBoard(owner, media, targets, saved);
+    return media === "voice" ? this.planVoice(owner, targets, saved, staged) : this.planBoard(owner, media, targets, saved, platform);
   }
 
-  private async planBoard(owner: { userId: string; projectId: string; runId: string }, media: "frame" | "video", targets: readonly MediaTarget[], saved: Map<string, { title: string | null; doc: ShotDoc }>): Promise<MediaPlan> {
+  /**
+   * 出首帧、视频:画布板批量的预览。platform = 卡上选了「改用平台模型」。
+   * 有的拍会交给我的 Codex 出时(第四期),再按平台模型预览一次,记下这几拍改用平台模型时的预估、先扣的额度池和够不够
+   */
+  private async planBoard(owner: { userId: string; projectId: string; runId: string }, media: "frame" | "video", targets: readonly MediaTarget[], saved: Map<string, { title: string | null; doc: ShotDoc }>, platform: boolean): Promise<MediaPlan> {
     const items: MediaItem[] = [];
     const inDb: Array<{ shotId: string; beatId: string; at: number }> = [];
     for (const t of targets) {
@@ -147,24 +163,40 @@ export class MediaActions {
     }
     let pool: MediaPlan["pool"] = null;
     let short = false;
+    let local: LocalPlan | null = null;
     if (inDb.length > 0) {
-      const summary = await this.board.batch(owned(owner.userId), owner.projectId, {
+      const preview = (onPlatform: boolean) => this.board.batch(owned(owner.userId), owner.projectId, {
         idempotencyKey: `assistant-preview-${owner.runId}`.slice(0, 64), kind: media, preview: true, originRunId: owner.runId,
-        items: inDb.map(({ shotId, beatId }) => ({ shotId, beatId })),
+        items: inDb.map(({ shotId, beatId }) => ({ shotId, beatId })), ...(onPlatform ? { platform: true } : {}),
       });
+      const summary = await preview(platform);
       if (summary.status !== "summary") throw new Error("预览没有返回汇总");
       summary.items.forEach((s, i) => {
         const at = inDb[i]!.at;
         items[at] = {
           shotId: s.shotId, beatId: s.beatId, label: s.label, category: s.category, ...(s.message ? { message: s.message } : {}),
-          amount: s.amount, estimateListMpt: s.estimateListMpt, estimateMpt: s.estimateMpt,
+          amount: s.amount, estimateListMpt: s.estimateListMpt, estimateMpt: s.estimateMpt, ...(s.local ? { local: true } : {}),
         };
       });
       const first = summary.pools[0] ?? summary.options[0];
       pool = first ? { name: first.name, balanceMpt: Math.max(0, first.balanceMpt) } : null;
       short = summary.shortMpt > 0;
+      if (summary.local) {
+        // 改用平台模型时的样子:同一批拍按平台模型再预览一次
+        const alt = await preview(true);
+        if (alt.status !== "summary") throw new Error("预览没有返回汇总");
+        alt.items.forEach((s, i) => {
+          const at = inDb[i]!.at;
+          if (items[at]!.local) items[at] = { ...items[at]!, platformMpt: s.category === items[at]!.category ? s.estimateMpt : null };
+        });
+        const altFirst = alt.pools[0] ?? alt.options[0];
+        local = {
+          device: summary.local.device, online: summary.local.online, platformMpt: alt.totalMpt,
+          pool: altFirst ? { name: altFirst.name, balanceMpt: Math.max(0, altFirst.balanceMpt) } : null, short: alt.shortMpt > 0,
+        };
+      }
     }
-    return { items, pool, short };
+    return { items, pool, short, local };
   }
 
   private async planVoice(owner: { userId: string; projectId: string; runId: string }, targets: readonly MediaTarget[], saved: Map<string, { title: string | null; doc: ShotDoc }>, staged?: Project): Promise<MediaPlan> {
@@ -213,7 +245,7 @@ export class MediaActions {
       if (costs[i]) items[i] = { ...items[i]!, estimateListMpt: s.estimateListMpt, estimateMpt: s.estimateMpt };
     });
     const first = summary?.pools[0] ?? summary?.options[0];
-    return { items, pool: first ? { name: first.name, balanceMpt: Math.max(0, first.balanceMpt) } : null, short: (summary?.shortMpt ?? 0) > 0 };
+    return { items, pool: first ? { name: first.name, balanceMpt: Math.max(0, first.balanceMpt) } : null, short: (summary?.shortMpt ?? 0) > 0, local: null };
   }
 
   // ---------- 确认 ----------
@@ -222,7 +254,7 @@ export class MediaActions {
    * 确认前的检查,返回确认时的回答:要选的项选了;这几镜在这个对话里没有没应用的改动;按最新内容重算,和卡上一致。
    * proposedBy:出这张卡的那一轮(重算时估价按小秘书发起的挑池顺序)。
    */
-  async checkConfirm(owner: { userId: string; projectId: string; threadId: string }, proposal: MediaProposal, chosen: MediaAnswers | undefined, proposedBy: string): Promise<MediaAnswers> {
+  async checkConfirm(owner: { userId: string; projectId: string; threadId: string }, proposal: MediaProposal, chosen: MediaAnswers | undefined, proposedBy: string, route?: "platform"): Promise<MediaAnswers> {
     const answers: MediaAnswers = { ...proposal.answers, ...(chosen ?? {}) };
     if (mediaAsks(proposal.items).includes("prefer") && !answers.prefer) {
       throw new BadRequestException("有的拍首尾帧和参考图都接了:先在卡上选用哪边,再确认");
@@ -241,8 +273,11 @@ export class MediaActions {
         lines: mine.flatMap((i) => (i.lineId ? [{ beatId: i.beatId, lineId: i.lineId, named: i.named === true }] : [])),
       };
     });
-    const fresh = await this.plan({ userId: owner.userId, projectId: owner.projectId, runId: proposedBy }, proposal.media, targets);
-    const same = fresh.items.length === proposal.items.length && fresh.items.every((it, i) => sameItem(it, proposal.items[i]!));
+    // 选了「改用平台模型」时按平台模型重算,和卡上各项改用平台模型时的预估比
+    const platform = route === "platform";
+    const fresh = await this.plan({ userId: owner.userId, projectId: owner.projectId, runId: proposedBy }, proposal.media, targets, undefined, platform);
+    const same = fresh.items.length === proposal.items.length &&
+      fresh.items.every((it, i) => (platform ? samePlatformItem(it, proposal.items[i]!) : sameItem(it, proposal.items[i]!)));
     if (!same) throw new ConflictException("分镜内容在出卡之后变了,这张卡不能用了:跟小秘书说一声,让她按最新内容重新出一张");
     return answers;
   }
@@ -262,9 +297,9 @@ export class MediaActions {
     if (proposal.media !== "voice") {
       const res = await this.board.batch(owner, projectId, {
         idempotencyKey: `assistant-${run.id}`, kind: proposal.media, answers, originRunId: run.id,
-        items: candidates.map((i) => ({ shotId: i.shotId, beatId: i.beatId })),
+        items: candidates.map((i) => ({ shotId: i.shotId, beatId: i.beatId })), ...(record.route === "platform" ? { platform: true } : {}),
       });
-      if (res.status !== "accepted") throw new Error("首尾帧和参考图用哪边没有选");
+      if (res.status !== "accepted") throw new Error(res.shortMpt > 0 ? "额度池的点数不够,这一批没有受理" : "首尾帧和参考图用哪边没有选");
       return { ...record, answers, assets: res.assetIds, skipped: notSent + res.skipped.length, notices: res.notices.slice(0, 20) };
     }
     const voices: VoiceFollow[] = [];

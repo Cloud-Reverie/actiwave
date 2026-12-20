@@ -22,6 +22,7 @@ import type {
   AssistantChangeset,
   AssistantRun,
   AssistantThreadDetail,
+  LocalPlan,
   MediaAnswers,
   MediaKind,
   MediaProposal,
@@ -538,7 +539,8 @@ function useActionMutations(threadId: string, projectId: string, callId: string)
   const refresh = () =>
     Promise.all([qc.invalidateQueries({ queryKey: assistantThreadKey(threadId) }), qc.invalidateQueries({ queryKey: assistantThreadsRoot })]);
   const confirm = useMutation({
-    mutationFn: (answers: MediaAnswers | undefined) => api.assistantConfirmAction(threadId, callId, answers ? { answers } : {}),
+    mutationFn: (body: { answers?: MediaAnswers; platform?: boolean }) =>
+      api.assistantConfirmAction(threadId, callId, { ...(body.answers ? { answers: body.answers } : {}), ...(body.platform ? { route: "platform" as const } : {}) }),
     onSuccess: (run: AssistantRun) => {
       qc.setQueryData<AssistantThreadDetail>(assistantThreadKey(threadId), (old) => (old ? { ...old, lastRun: run } : old));
       void refresh();
@@ -563,11 +565,40 @@ function useActionMutations(threadId: string, projectId: string, callId: string)
 }
 
 /**
+ * 交给我的 Codex 的卡(ADR-092 第四期):「用你的 Codex · 不扣点数」,可以改用平台模型(这张卡这一次)。
+ * 选了平台模型时显示「改回我的 Codex」。电脑没连上时提醒先连上(否则任务会失败,不扣点数)。
+ */
+function LocalRoute({ local, platform, platformMpt, busy, onChange }: { local: LocalPlan; platform: boolean; platformMpt: number; busy: boolean; onChange: (platform: boolean) => void }) {
+  return (
+    <>
+      <div className={`asst-card-route${platform ? " platform" : ""}`}>
+        <span>{platform ? "改用平台模型 · 从额度池扣点数" : "用你的 Codex · 不扣点数"}</span>
+        <button type="button" className="asst-link" disabled={busy} onClick={() => onChange(!platform)}>
+          {platform ? "改回我的 Codex" : `改用平台模型（约 ${points(platformMpt)}）`}
+        </button>
+      </div>
+      {!platform && !local.online && (
+        <Notice>你的电脑「{local.device ?? "本机"}」现在没有连上。请先打开电脑并确认连接器在运行，再确认；电脑一直没连上时任务会失败，不扣点数。</Notice>
+      )}
+    </>
+  );
+}
+
+/** 「模型」一行:我的 Codex（本机）· 电脑,或平台模型 */
+const localModelText = (local: LocalPlan) => `我的 Codex（本机）· ${local.device ?? "本机"}${local.online ? "" : "（未连接）"}`;
+
+/**
  * 确认卡(补翻):等确认时列出条数、分批、预估点数和扣哪个额度池;点确认开一轮去执行(这一轮不调模型),
  * 执行中显示进度条,结束后一句话说结果。过期(之后又说了话、后面又出了同样的卡)、已取消的只显示。
  */
 function TranslateActionCard({ card, p, state, latest, threadId, projectId, running }: ActionCardProps & { p: TranslateProposal }) {
   const { confirm, decline, error, setError } = useActionMutations(threadId, projectId, card.callId);
+  const [platform, setPlatform] = useState(false);
+  const local = p.local && !platform ? p.local : null;
+  // 选了平台模型时的预估、额度池、够不够
+  const estimateMpt = p.local && platform ? (p.local.platformMpt ?? 0) : p.estimateMpt;
+  const pool = p.local && platform ? p.local.pool : p.pool;
+  const short = p.local && platform ? p.local.short : p.short;
   const phase = actionPhase(state, latest);
   const pill = ACTION_PILL[phase];
   const busy = running || confirm.isPending || decline.isPending;
@@ -588,14 +619,23 @@ function TranslateActionCard({ card, p, state, latest, threadId, projectId, runn
           </dd>
           <dt>分批</dt>
           <dd>{p.batches} 批（每批调用一次模型）</dd>
+          {local && (
+            <>
+              <dt>模型</dt>
+              <dd>{localModelText(local)}</dd>
+            </>
+          )}
           <dt>预估</dt>
           <dd>
-            <strong>约 {points(p.estimateMpt)}</strong>
+            <strong>{local ? "0 点" : `约 ${points(estimateMpt)}`}</strong>
           </dd>
           <dt>扣点</dt>
-          <dd>{p.pool ? `${p.pool.name} · 现有 ${points(p.pool.balanceMpt)}` : "无可用额度池"}</dd>
+          <dd>{local ? "不扣点数" : pool ? `${pool.name} · 现有 ${points(pool.balanceMpt)}` : "无可用额度池"}</dd>
         </dl>
-        {p.short && phase === "awaiting" && <Notice>额度可能不足以支付本次预估。确认后点数用尽即停止，已完成的译文会保留。</Notice>}
+        {p.local && phase === "awaiting" && (
+          <LocalRoute local={p.local} platform={platform} platformMpt={p.local.platformMpt ?? 0} busy={busy} onChange={setPlatform} />
+        )}
+        {short && !local && phase === "awaiting" && <Notice>额度可能不足以支付本次预估。确认后点数用尽即停止，已完成的译文会保留。</Notice>}
         {phase === "awaiting" && <p className="asst-card-hint">实际花费按译出字数计算，可能与预估不同。完成后可在翻译页逐条查看和修改。</p>}
       </div>
     );
@@ -606,7 +646,7 @@ function TranslateActionCard({ card, p, state, latest, threadId, projectId, runn
           <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => (setError(null), decline.mutate())}>
             暂不需要
           </button>
-          <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => (setError(null), confirm.mutate(undefined))}>
+          <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => (setError(null), confirm.mutate({ platform }))}>
             确认补翻 {p.count.toLocaleString("en-US")} 条
           </button>
         </>
@@ -636,7 +676,7 @@ function TranslateActionCard({ card, p, state, latest, threadId, projectId, runn
     foot =
       phase === "running" ? null : (
         <>
-          <span className="asst-card-foot-text">预估 {points(p.estimateMpt)}</span>
+          <span className="asst-card-foot-text">{p.local && !state?.platform ? "我的 Codex · 不扣点数" : `预估 ${points(p.local ? (p.local.platformMpt ?? 0) : p.estimateMpt)}`}</span>
           <span className="asst-spacer" />
           <Link className="asst-link" href={translateHref}>
             在翻译页查看
@@ -689,9 +729,16 @@ function MediaActionCard({ card, p, state, latest, threadId, projectId, running 
   const { confirm, decline, error, setError, refresh } = useActionMutations(threadId, projectId, card.callId);
   const [answers, setAnswers] = useState<MediaAnswers>(p.answers);
   const [all, setAll] = useState(false);
+  const [platform, setPlatform] = useState(false);
   const phase = actionPhase(state, latest);
   const asks = mediaAsks(p.items);
-  const totals = mediaTotals(p.items, answers);
+  const totals = mediaTotals(p.items, answers, platform && !!p.local);
+  const local = p.local && !platform ? p.local : null;
+  /** 这一批会交给我的 Codex 的几项,和改用平台模型时的预估 */
+  const localGo = local ? p.items.filter((i) => i.local && mediaItemGoes(i, answers)).length : 0;
+  const platformMpt = p.local ? mediaTotals(p.items, answers, true).estimateMpt : 0;
+  const pool = p.local && platform ? p.local.pool : p.pool;
+  const short = p.local && platform ? p.local.short : p.short;
   const unit = MEDIA_UNIT[p.media];
   const generating = phase === "done" && (state?.progress?.pending ?? 0) > 0;
   const pill = phase === "running" ? { label: "受理中", tone: "pending" as const } : generating ? { label: "生成中", tone: "pending" as const } : ACTION_PILL[phase];
@@ -728,7 +775,13 @@ function MediaActionCard({ card, p, state, latest, threadId, projectId, running 
                   {goes ? (
                     <>
                       {it.amount > 0 && `${it.amount} ${MEDIA_AMOUNT[p.media]}`}
-                      {it.estimateMpt != null && <span className="asst-media-pts">约 {points(it.estimateMpt)}</span>}
+                      {it.local && local ? (
+                        <span className="asst-media-pts self">我的 Codex</span>
+                      ) : (
+                        (it.local && platform ? it.platformMpt : it.estimateMpt) != null && (
+                          <span className="asst-media-pts">约 {points((it.local && platform ? it.platformMpt : it.estimateMpt) ?? 0)}</span>
+                        )
+                      )}
                     </>
                   ) : (
                     <span className="asst-media-tag">{it.category === "noImage" || it.category === "unusable" || it.category === "prefer" ? "跳过" : MEDIA_CATEGORY[it.category]}</span>
@@ -772,15 +825,27 @@ function MediaActionCard({ card, p, state, latest, threadId, projectId, running 
             {totals.count} {unit}
             {totals.amount > 0 && ` · 共 ${totals.amount.toLocaleString("en-US")} ${MEDIA_AMOUNT[p.media]}`}
           </dd>
+          {local && localGo > 0 && (
+            <>
+              <dt>模型</dt>
+              <dd>
+                {localModelText(local)}
+                {localGo < totals.count && `（${localGo} ${unit}）`}
+              </dd>
+            </>
+          )}
           <dt>预估</dt>
           <dd>
-            <strong>约 {points(totals.estimateMpt)}</strong>
+            <strong>{local && totals.estimateMpt === 0 ? "0 点" : `约 ${points(totals.estimateMpt)}`}</strong>
           </dd>
           <dt>扣点</dt>
-          <dd>{p.pool ? `${p.pool.name} · 现有 ${points(p.pool.balanceMpt)}` : "无可用额度池"}</dd>
+          <dd>{local && totals.estimateMpt === 0 ? "不扣点数" : pool ? `${pool.name} · 现有 ${points(pool.balanceMpt)}` : "无可用额度池"}</dd>
         </dl>
+        {p.local && phase === "awaiting" && (localGo > 0 || platform) && (
+          <LocalRoute local={p.local} platform={platform} platformMpt={platformMpt} busy={busy} onChange={setPlatform} />
+        )}
         {p.pending && phase === "awaiting" && <Notice>这几镜有小秘书修改但尚未应用的内容：请先在改动卡片中应用，再确认生成。</Notice>}
-        {p.short && phase === "awaiting" && <Notice>额度可能不足以支付本次预估；不足时整批不受理，也不扣除点数。</Notice>}
+        {short && !(local && totals.estimateMpt === 0) && phase === "awaiting" && <Notice>额度可能不足以支付本次预估；不足时整批不受理，也不扣除点数。</Notice>}
         {phase === "awaiting" && <p className="asst-card-hint">实际花费按生成结果结算，可能与预估不同。生成在后台进行，关闭面板后仍会继续。</p>}
       </div>
     );
@@ -795,7 +860,7 @@ function MediaActionCard({ card, p, state, latest, threadId, projectId, running 
             type="button"
             className="btn btn-primary btn-sm"
             disabled={busy || needPrefer || totals.count === 0}
-            onClick={() => (setError(null), confirm.mutate(answers))}
+            onClick={() => (setError(null), confirm.mutate({ answers, platform }))}
           >
             {needPrefer ? "请先选择使用哪一种" : totals.count === 0 ? `没有需要生成的${unit}` : `确认生成 ${totals.count} ${unit}`}
           </button>
@@ -825,7 +890,7 @@ function MediaActionCard({ card, p, state, latest, threadId, projectId, running 
     foot =
       phase === "running" ? null : (
         <>
-          <span className="asst-card-foot-text">预估 {points(p.estimateMpt)}</span>
+          <span className="asst-card-foot-text">{p.local && !state?.platform ? "我的 Codex · 不扣点数" : `预估 ${points(p.local ? (p.local.platformMpt ?? 0) : p.estimateMpt)}`}</span>
           <span className="asst-spacer" />
           {p.shots.length === 1 && (
             <Link className="asst-link" href={shotHref(p.shots[0]!.id)}>

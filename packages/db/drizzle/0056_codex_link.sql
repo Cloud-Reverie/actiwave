@@ -108,6 +108,8 @@ INSERT INTO "c_ai_prices" ("id", "model_key", "version", "mode", "table")
 SELECT gen_random_uuid(), m."key", m."sale_version", 'manual', m."sale" FROM "c_ai_models" m
 WHERE m."key" IN ('codex-local-text', 'codex-local-image')
   AND NOT EXISTS (SELECT 1 FROM "c_ai_prices" p WHERE p."model_key" = m."key" AND p."version" = m."sale_version");--> statement-breakpoint
+ALTER TABLE "c_assistant_threads" ADD COLUMN "model_route" text;--> statement-breakpoint
+ALTER TABLE "c_assistant_threads" ADD CONSTRAINT "c_assistant_threads_model_route" CHECK ("c_assistant_threads"."model_route" in ('local', 'platform'));--> statement-breakpoint
 INSERT INTO casbin_rule (id, ptype, v0, v1, v2)
 SELECT gen_random_uuid(), 'p', 'creator', '/api/creator/codex-link/*', v.method
 FROM (VALUES ('GET'), ('POST'), ('PUT'), ('DELETE')) AS v(method)

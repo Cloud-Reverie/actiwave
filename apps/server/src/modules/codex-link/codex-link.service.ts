@@ -16,12 +16,12 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { BadRequestException, ConflictException, ForbiddenException, GoneException, HttpException, Injectable, Logger, NotFoundException, UnauthorizedException, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
 import { and, asc, desc, eq, gt, inArray, isNull, lt, sql } from "drizzle-orm";
-import { cAiChannels, cAiModels, cAiSkillSettings, cAssets, cCodexLinkDevices, cGenerationExecutions, cProjects, cCodexLinkJobs, cCodexLinkPrefs, cCodexLinkTokens, users, type AiChannelOptions, type CAiChannelRow, type CAiModelRow, type CCodexLinkDeviceRow, type CCodexLinkJobRow, type CodexLinkJobKind } from "@actiwave/db";
+import { cAiChannels, cAiModels, cAiSkillSettings, cAssets, cAssistantRuns, cAssistantThreads, cCodexLinkDevices, cGenerationExecutions, cProjects, cCodexLinkJobs, cCodexLinkPrefs, cCodexLinkTokens, users, type AiChannelOptions, type CAiChannelRow, type CAiModelRow, type CCodexLinkDeviceRow, type CCodexLinkJobRow, type CodexLinkJobKind } from "@actiwave/db";
 import type {
   CodexLinkActivity, CodexLinkConnect, CodexLinkHeartbeatResult, CodexLinkImagePayload, CodexLinkJob, CodexLinkNextInput, CodexLinkPrefs, CodexLinkPrefsPatch, CodexLinkRedeemInput,
   CodexLinkRedeemResult, CodexLinkResultInput, CodexLinkSettings, CodexLinkStatus, CodexLinkTextPayload,
 } from "@actiwave/api";
-import { CODEX_ONLINE_MS, LOCAL_IMAGE_MODEL, codexLinkOptions, enqueueCodexJob, expireCodexJobs } from "@actiwave/db/codex-link";
+import { CODEX_ONLINE_MS, LOCAL_IMAGE_MODEL, codexFailureMessage, codexJobFailure, codexLinkOptions, enqueueCodexJob, expireCodexJobs } from "@actiwave/db/codex-link";
 import { hydrateAssetFiles } from "@actiwave/db/files";
 import { dispatchGeneration } from "@actiwave/db/jobs";
 import { assetGenerateJob } from "@actiwave/queue";
@@ -33,6 +33,8 @@ import { skillLabel } from "@actiwave/db/skills";
 import { DONE_CHANNEL, JOBS_CHANNEL, hasCodexFeature, revokeDevicesOf } from "./devices";
 import { CREATOR_LOCAL, CodexLocalProvider, LOCAL_TEXT_MODEL, localModelError, platformForced, type LocalJobRunner } from "./local-text";
 import { imageKeyOf, imageProblem, mimeOfKey } from "./local-image";
+import { parseStepReply, stepPayloadOf } from "./local-assistant";
+import type { KernelResponder } from "@actiwave/assistant-kernel";
 
 /** 连接器的版本:读包里的 package.json(安装包按这个版本号打) */
 export const LINK_VERSION: string = (() => {
@@ -491,34 +493,57 @@ export class CodexLinkService implements OnModuleInit, OnModuleDestroy {
   /**
    * 这次调用走不走创作者本机(ADR-092 第二、三期)。named = 作品里点名了「我的 Codex」:用不了时抛错(不换平台模型)。
    * 没点名时:套餐开了、渠道开着、技能允许、「创作时默认使用我的 Codex」开着、连着电脑(出图还要 ChatGPT 套餐能出图),才走本机;
-   * 否则返回 null 走平台模型。网页「改用平台模型」(x-ai-route: platform)时一律返回 null。
-   * 小秘书发起的调用第四期再接,这里返回 null(点名的「我的 Codex」当作没点名,和「改用平台模型」一样)。
+   * 否则返回 null 走平台模型。网页「改用平台模型」(x-ai-route: platform)和确认卡上选了平台模型(platform)时一律返回 null。
+   * 小秘书发起的(第四期,originRef = 那一轮的 id):按那个对话用哪边——对话选了平台模型走平台;选了我的 Codex 或作品里点名了时,
+   * 用不了就返回原因(不换平台模型);只是「小秘书默认使用我的 Codex」开着时,用不了按平台模型。模型和思考强度用小秘书的那一组。
    */
-  private async route(modelKey: string, userId: string | undefined, skill: string, opts: { named?: boolean; origin?: string }): Promise<LocalRoute | { unusable: string } | null> {
-    const named = opts.named === true;
-    if (!userId || platformForced() || (opts.origin && opts.origin !== "manual" && opts.origin !== "batch")) return null;
+  private async route(modelKey: string, userId: string | undefined, skill: string,
+    opts: { named?: boolean; origin?: string; originRef?: string; platform?: boolean }): Promise<LocalRoute | { unusable: string } | null> {
+    let named = opts.named === true;
+    if (!userId || platformForced() || opts.platform) return null;
+    const assistant = opts.origin === "assistant";
+    if (opts.origin && !assistant && opts.origin !== "manual" && opts.origin !== "batch") return null;
+    let threadRoute: "local" | "platform" | null = null;
+    if (assistant) {
+      if (!opts.originRef) return null;
+      threadRoute = await this.threadRouteOfRun(opts.originRef);
+      if (threadRoute === "platform") return null;
+      named ||= threadRoute === "local";
+    }
     const [allowed, device, prefs, { row, allowed: skillAllows }] = await Promise.all([
       hasCodexFeature(db, userId), this.activeDevice(userId), this.prefs(userId), this.localModel(modelKey, skill),
     ]);
+    const tail = assistant ? "" : "，请换一个模型";
     const unusable = (detail: string) => (named ? { unusable: detail } : null);
-    if (!allowed) return unusable("所在套餐没有开通「自带模型」，请换一个模型");
-    if (!row || !row.channel.enabled || row.model.scope === "offline") return unusable("平台暂停了「我的 Codex」，请换一个模型");
-    if (!skillAllows) return unusable(`「${skillLabel(skill)}」不能使用「我的 Codex」，请换一个模型`);
-    if (!device) return unusable("还没有连接电脑，请先在「自带模型」页连接，或者换一个模型");
-    if (modelKey === LOCAL_IMAGE_MODEL && device.planType === "free") return unusable("这台电脑登录的 ChatGPT 套餐不能生成图片，请换一个模型");
+    if (!allowed) return unusable(`所在套餐没有开通「自带模型」${tail}`);
+    if (!row || !row.channel.enabled || row.model.scope === "offline") return unusable(`平台暂停了「我的 Codex」${tail}`);
+    if (!skillAllows) return unusable(`「${skillLabel(skill)}」不能使用「我的 Codex」${tail}`);
+    if (!device) return unusable(assistant ? "还没有连接电脑，请先在「自带模型」页连接" : "还没有连接电脑，请先在「自带模型」页连接，或者换一个模型");
+    if (modelKey === LOCAL_IMAGE_MODEL && device.planType === "free") return unusable(`这台电脑登录的 ChatGPT 套餐不能生成图片${tail}`);
+    if (assistant) {
+      if (!named && !prefs.assistantOn) return null;
+      return { device, channel: row.channel, model: row.model, ...pickModel(device, prefs.assistantModel, prefs.assistantEffort, RECOMMENDED.assistant) };
+    }
     if (!named && !prefs.createOn) return null;
     return { device, channel: row.channel, model: row.model, ...pickModel(device, prefs.createModel, prefs.createEffort, RECOMMENDED.create) };
   }
 
+  /** 小秘书的一轮所在的对话选了用哪边的模型(null = 按默认设置) */
+  private async threadRouteOfRun(runId: string): Promise<"local" | "platform" | null> {
+    const [row] = await db.select({ route: cAssistantThreads.modelRoute }).from(cAssistantRuns)
+      .innerJoin(cAssistantThreads, eq(cAssistantThreads.id, cAssistantRuns.threadId)).where(eq(cAssistantRuns.id, runId)).limit(1);
+    return row?.route ?? null;
+  }
+
   /** 这次文字调用走不走创作者本机(见 route);点名了却用不了时抛 LocalModelError */
-  async textRoute(userId: string | undefined, skill: string, opts: { named?: boolean; origin?: string } = {}): Promise<LocalRoute | null> {
+  async textRoute(userId: string | undefined, skill: string, opts: { named?: boolean; origin?: string; originRef?: string; platform?: boolean } = {}): Promise<LocalRoute | null> {
     const r = await this.route(LOCAL_TEXT_MODEL, userId, skill, opts);
     if (r && "unusable" in r) throw localModelError("disabled", skill, r.unusable);
     return r;
   }
 
   /** 这次出图走不走创作者本机(第三期,见 route);点名了却用不了时返回原因,由调用方拦下 */
-  imageRoute(userId: string | undefined, skill: string, opts: { named?: boolean; origin?: string } = {}): Promise<LocalRoute | { unusable: string } | null> {
+  imageRoute(userId: string | undefined, skill: string, opts: { named?: boolean; origin?: string; originRef?: string; platform?: boolean } = {}): Promise<LocalRoute | { unusable: string } | null> {
     return this.route(LOCAL_IMAGE_MODEL, userId, skill, opts);
   }
 
@@ -564,6 +589,69 @@ export class CodexLinkService implements OnModuleInit, OnModuleDestroy {
       },
     };
     return new CodexLocalProvider(runner, { ...job, model: route.codexModel, effort: route.effort });
+  }
+
+  /**
+   * 小秘书这个对话用不用我的 Codex(第四期):对话自己选了就按它;没选按「小秘书默认使用我的 Codex」。
+   * 选了我的 Codex 却用不了时返回原因(这一轮停下,问创作者要不要改用平台模型);只是默认开着、用不了时按平台模型。
+   * 电脑不在线不算用不了:任务排着等一会儿(offlineWaitSec),等不到再停下来问。
+   */
+  async assistantRoute(userId: string, skill: string, threadRoute: "local" | "platform" | null): Promise<LocalRoute | { unusable: string } | null> {
+    if (threadRoute === "platform") return null;
+    const [allowed, device, prefs, { row, allowed: skillAllows }] = await Promise.all([
+      hasCodexFeature(db, userId), this.activeDevice(userId), this.prefs(userId), this.localModel(LOCAL_TEXT_MODEL, skill),
+    ]);
+    if (threadRoute !== "local" && !prefs.assistantOn) return null;
+    const unusable = (detail: string) => (threadRoute === "local" ? { unusable: detail } : null);
+    if (!allowed) return unusable("你的套餐已不包含「自带模型」");
+    if (!row || !row.channel.enabled || row.model.scope === "offline") return unusable("平台暂停了「我的 Codex」");
+    if (!skillAllows) return unusable("小秘书现在不能使用「我的 Codex」");
+    if (!device) return unusable("还没有连接电脑，请先在「自带模型」页连接");
+    return { device, channel: row.channel, model: row.model, ...pickModel(device, prefs.assistantModel, prefs.assistantEffort, RECOMMENDED.assistant) };
+  }
+
+  /**
+   * 小秘书面板顶部「我的 Codex」标记的状态(第四期):哪台电脑、在不在线、用不了的原因、默认开没开、实际用的模型和强度。
+   * 套餐没有这项功能、也从没连过电脑时返回 null(不显示标记)
+   */
+  async assistantOption(userId: string, skill: string): Promise<{ device: string | null; online: boolean; problem: string | null; defaultOn: boolean;
+    model: string | null; effort: string | null } | null> {
+    const base = await this.option(LOCAL_TEXT_MODEL, userId, skill, "小秘书");
+    if (!base) return null;
+    const [device, prefs] = await Promise.all([this.activeDevice(userId), this.prefs(userId)]);
+    const pick = device ? pickModel(device, prefs.assistantModel, prefs.assistantEffort, RECOMMENDED.assistant) : { codexModel: null, effort: null };
+    // 界面上显示模型的名字;交给 Codex 默认时显示默认模型的名字
+    const used = device?.models.find((m) => m.id === pick.codexModel) ?? device?.models.find((m) => m.isDefault) ?? null;
+    return { device: base.device, online: base.online, problem: base.problem, defaultOn: prefs.assistantOn, model: used?.displayName ?? null, effort: pick.effort };
+  }
+
+  /**
+   * 小秘书内核的「模型」:每一步排一个 step 任务交给电脑,等它按约定的 JSON 交回(见 local-assistant.ts)。
+   * 失败(离线、超时、额度用完)不换平台模型:这一步以「没发生费用」的错误结束,meta.localFailure 带上原因,由对话停下来问
+   */
+  assistantResponder(route: LocalRoute, job: { userId: string; skill: string; projectId?: string | null }): KernelResponder {
+    return async (call) => {
+      const id = await this.enqueue({ userId: job.userId, kind: "step", skill: job.skill, projectId: job.projectId ?? null,
+        model: route.codexModel, effort: route.effort, payload: stepPayloadOf(call) });
+      const row = await this.wait(id, call.signal);
+      if (call.signal?.aborted) return { error: "已取消" };
+      const result = row.result as { text?: unknown; model?: unknown; effort?: unknown; ms?: unknown; usage?: Record<string, number> | null } | null;
+      if (row.status !== "done" || !result || typeof result.text !== "string") {
+        const failure = codexJobFailure(row);
+        return { error: codexFailureMessage(failure.code, failure.detail), notAccepted: true, meta: { localFailure: failure.code } };
+      }
+      const u = result.usage;
+      const cached = u?.cachedInputTokens ?? 0;
+      const device = row.deviceId && row.deviceId !== route.device.id
+        ? (await db.select({ name: cCodexLinkDevices.name }).from(cCodexLinkDevices).where(eq(cCodexLinkDevices.id, row.deviceId)))[0]?.name ?? route.device.name
+        : route.device.name;
+      return {
+        ...parseStepReply(result.text),
+        ...(u ? { usage: { input: Math.max(0, (u.inputTokens ?? 0) - cached), output: u.outputTokens ?? 0, cacheRead: cached, cacheWrite: 0 } } : {}),
+        meta: { local: { device, model: typeof result.model === "string" ? result.model : route.codexModel ?? "",
+          effort: typeof result.effort === "string" ? result.effort : null, ms: typeof result.ms === "number" ? result.ms : 0 } },
+      };
+    };
   }
 
   /** 这位用户现在连着的电脑(在线不在线都算) */

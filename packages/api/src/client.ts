@@ -1360,7 +1360,7 @@ export const api = {
     request("POST", "/api/creator/assistant/threads", { projectId }).then((d) => AssistantThreadSchema.parse(d)),
   assistantThread: (id: string): Promise<AssistantThreadDetail> =>
     request("GET", `/api/creator/assistant/threads/${encodeURIComponent(id)}`).then((d) => AssistantThreadDetailSchema.parse(d)),
-  assistantPatchThread: (id: string, patch: { title?: string; status?: "active" | "archived" }): Promise<AssistantThread> =>
+  assistantPatchThread: (id: string, patch: { title?: string; status?: "active" | "archived"; modelRoute?: "local" | "platform" | null }): Promise<AssistantThread> =>
     request("PATCH", `/api/creator/assistant/threads/${encodeURIComponent(id)}`, patch).then((d) => AssistantThreadSchema.parse(d)),
   /** 发起一轮:text 是这句话;不给 text 表示从上次中断处接着跑 */
   assistantCreateRun: (threadId: string, body: AssistantRunCreate): Promise<AssistantRun> =>

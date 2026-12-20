@@ -26,8 +26,8 @@ export interface CallInput { inputBytes: number; maxTokens: number; promptSha256
  */
 export interface MeteredCall {
   id: string;
-  /** 按实际用量结算;返回账本行(没回报用量、转了待核对时为 null) */
-  settle(usage: ChatUsage | undefined): Promise<CAiLedgerRow | null>;
+  /** 按实际用量结算;返回账本行(没回报用量、转了待核对时为 null)。local = 在创作者电脑上跑的那台电脑和实际模型(ADR-092) */
+  settle(usage: ChatUsage | undefined, local?: LocalRun): Promise<CAiLedgerRow | null>;
   /** 渠道确定没收下请求:没发生费用,释放预占,记一次渠道失败 */
   release(error: unknown): Promise<void>;
   /** 中断、出错、结算没确认:保留预占等待核对 */
@@ -88,14 +88,16 @@ export class QuotaService {
       closed = true;
       try { return await fn(); } finally { stop(); }
     };
+    // 在创作者电脑上跑的调用(我的 Codex)不计入渠道健康
+    const local = route.context.protocol === CREATOR_LOCAL_PROTOCOL;
     return {
       id,
-      settle: (usage) => once(async () => {
-        this.healthy(route.channelId);
-        try { return await this.settleCall(route.context, id, usage); }
+      settle: (usage, run) => once(async () => {
+        if (!local) this.healthy(route.channelId);
+        try { return await this.settleCall(route.context, id, usage, run); }
         catch (e) { await this.uncertainCall(id); throw e; }
       }),
-      release: (error) => once(async () => { this.faulty(route.channelId, error); await this.releaseCall(id, error); }),
+      release: (error) => once(async () => { if (!local) this.faulty(route.channelId, error); await this.releaseCall(id, error); }),
       uncertain: () => once(() => this.uncertainCall(id)),
     };
   }

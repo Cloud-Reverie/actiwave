@@ -1306,6 +1306,11 @@ export const cAssistantThreads = pgTable(
     /** 线程开始时放进第一条消息的作品上下文:full 整份剧本文件 / overview 只放概况;tokens 是估算 */
     contextMode: text("context_mode"),
     contextTokens: integer("context_tokens"),
+    /**
+     * 这个对话用哪边的模型(接入我的 Codex 第四期,ADR-092):local 我的 Codex / platform 平台模型;
+     * null = 按「小秘书默认使用我的 Codex」
+     */
+    modelRoute: text("model_route").$type<"local" | "platform">(),
     lastRunAt: timestamp("last_run_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -1313,6 +1318,7 @@ export const cAssistantThreads = pgTable(
   (t) => [
     index("c_assistant_threads_user_project").on(t.userId, t.projectId, t.updatedAt),
     check("c_assistant_threads_status", sql`${t.status} in ('active', 'archived')`),
+    check("c_assistant_threads_model_route", sql`${t.modelRoute} in ('local', 'platform')`),
   ],
 );
 

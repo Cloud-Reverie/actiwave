@@ -2,6 +2,9 @@
  * 接入我的 Codex(ADR-092)创作端共用的文字:思考强度的叫法、本机运行的一行说明。
  * 思考强度的标识来自创作者 Codex 的 model/list(low / medium / high / xhigh / max),界面上用中文。
  */
+/** 「我的 Codex · 文字」的模型标识(小秘书的一轮交给它时,一轮的 modelKey 是它) */
+export const LOCAL_TEXT_MODEL_KEY = "codex-local-text";
+
 const EFFORT_LABEL: Record<string, string> = { minimal: "最轻", low: "轻", medium: "中", high: "高", xhigh: "超高", max: "最高" };
 
 export function effortLabel(effort: string | null | undefined): string {

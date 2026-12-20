@@ -1,5 +1,6 @@
 import { Module } from "@nestjs/common";
 import { AssetsModule } from "../assets/assets.module";
+import { CodexLinkModule } from "../codex-link/codex-link.module";
 import { DraftsModule } from "../drafts/drafts.module";
 import { LlmModule } from "../llm/llm.module";
 import { ProjectsModule } from "../projects/projects.module";
@@ -17,8 +18,8 @@ import { WorkSnapshots } from "./work";
  * 改动集(ADR-087)的应用和撤销走分镜操作服务和作品仓库;媒体生成(ADR-089)走 AssetsModule 的画布板批量生成和对白配音。
  */
 @Module({
-  imports: [LlmModule, ProjectsModule, DraftsModule, AssetsModule],
+  imports: [LlmModule, ProjectsModule, DraftsModule, AssetsModule, CodexLinkModule],
   providers: [AssistantRunner, ChangesetService, ActionService, MediaActions, AssistantDrafts, AssistantAssets, WorkSnapshots],
-  exports: [LlmModule, AssistantRunner, ChangesetService, ActionService, MediaActions, AssistantDrafts, AssistantAssets, WorkSnapshots],
+  exports: [LlmModule, CodexLinkModule, AssistantRunner, ChangesetService, ActionService, MediaActions, AssistantDrafts, AssistantAssets, WorkSnapshots],
 })
 export class AssistantCoreModule {}

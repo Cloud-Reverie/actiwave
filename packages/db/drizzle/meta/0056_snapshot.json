@@ -4289,6 +4289,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "model_route": {
+          "name": "model_route",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "last_run_at": {
           "name": "last_run_at",
           "type": "timestamp with time zone",
@@ -4374,6 +4380,10 @@
         "c_assistant_threads_status": {
           "name": "c_assistant_threads_status",
           "value": "\"c_assistant_threads\".\"status\" in ('active', 'archived')"
+        },
+        "c_assistant_threads_model_route": {
+          "name": "c_assistant_threads_model_route",
+          "value": "\"c_assistant_threads\".\"model_route\" in ('local', 'platform')"
         }
       },
       "isRLSEnabled": false

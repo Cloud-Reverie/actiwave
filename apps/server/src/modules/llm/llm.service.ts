@@ -30,7 +30,7 @@ import { SKILLS, buildMessages, type SkillDef } from "./skills";
 import { QuotaService, type CallOwner, type MeteredRoute } from "./quota.service";
 import { decryptApiKey, modelKnown } from "./ai-config.service";
 import { imageCapabilitiesOf, videoCapabilitiesOf } from "@actiwave/generation";
-import { CodexLinkService } from "../codex-link/codex-link.service";
+import { CodexLinkService, type LocalRoute } from "../codex-link/codex-link.service";
 import { CREATOR_LOCAL, LOCAL_IMAGE_MODEL, LOCAL_TEXT_MODEL } from "../codex-link/local-text";
 import { LOCAL_IMAGE_REFS } from "../codex-link/local-image";
 import { generationSlots } from "../../common/generation-stream";
@@ -97,10 +97,11 @@ export class LlmService {
    * 只用它,要在技能的模型顺序里、并且是默认模型或开放给创作者;已下线、渠道冷却时不受理(创作者换一个)。
    * 不点名时是技能调用顺序里现在能用的全部(默认排第一):调用时渠道确定没收下请求就换下一个。
    */
-  async chatCandidates(skill: string, opts: { modelKey?: string; userId?: string; projectId?: string | null; origin?: CallOwner["origin"] } = {}): Promise<ChatCandidate[]> {
-    // 创作者本机(ADR-092):点名「我的 Codex」或按设置默认走本机时只有这一个候选,失败不换平台模型
+  async chatCandidates(skill: string, opts: { modelKey?: string; userId?: string; projectId?: string | null; origin?: CallOwner["origin"]; originRef?: string; platform?: boolean } = {}): Promise<ChatCandidate[]> {
+    // 创作者本机(ADR-092):点名「我的 Codex」或按设置默认走本机时只有这一个候选,失败不换平台模型;
+    // 小秘书发起的按那个对话用哪边(originRef = 那一轮);platform = 确认卡上选了平台模型
     const named = opts.modelKey === LOCAL_TEXT_MODEL;
-    const local = await this.codexLink.textRoute(opts.userId, skill, { named, origin: opts.origin });
+    const local = await this.codexLink.textRoute(opts.userId, skill, { named, origin: opts.origin, originRef: opts.originRef, platform: opts.platform });
     if (local) {
       return [{
         provider: this.codexLink.localTextProvider(local, { userId: opts.userId!, skill, projectId: opts.projectId ?? null }),
@@ -152,8 +153,8 @@ export class LlmService {
   }
 
   /** 文字生成的并发名额(ADR-041,4 个):这次会走创作者本机的不占(ADR-092);返回释放函数 */
-  async textSlot(skill: string, owner: { userId?: string; origin?: CallOwner["origin"] }, signal?: AbortSignal): Promise<() => void> {
-    if (await this.codexLink.textRoute(owner.userId, skill, { origin: owner.origin })) return () => undefined;
+  async textSlot(skill: string, owner: { userId?: string; origin?: CallOwner["origin"]; originRef?: string; platform?: boolean }, signal?: AbortSignal): Promise<() => void> {
+    if (await this.codexLink.textRoute(owner.userId, skill, { origin: owner.origin, originRef: owner.originRef, platform: owner.platform }).catch(() => null)) return () => undefined;
     return generationSlots.acquire(signal);
   }
 
@@ -176,6 +177,15 @@ export class LlmService {
       channelId: channel.id, modelKey: model.key, context: freezeModel(model, channel, rate), name: model.name,
       protocol: channel.protocol, baseUrl: channel.baseUrl, upstream: model.upstream, apiKey: decryptApiKey(channel.apiKeyEnc),
     }));
+  }
+
+  /** 小秘书走我的 Codex 时唯一的候选(ADR-092 第四期):「创作者本机」渠道的文字模型,upstream 记 Codex 用的模型 */
+  async localKernelCandidate(route: LocalRoute): Promise<KernelCandidate> {
+    const rate = (await readControl(db)).usdRatePermille;
+    return {
+      channelId: route.channel.id, modelKey: route.model.key, context: freezeModel(route.model, route.channel, rate), name: route.model.name,
+      protocol: route.channel.protocol, baseUrl: "", upstream: route.codexModel ?? route.model.upstream, apiKey: "",
+    };
   }
 
   private candidate({ model, channel }: SkillModel, usdRatePermille: number): ChatCandidate {
@@ -489,12 +499,13 @@ export class LlmService {
   async runSkillOnce<T = string>(
     skill: string,
     input: Record<string, unknown>,
-    opts: { userId?: string; projectId?: string; schema?: ZodType<T>; signal?: AbortSignal; modelKey?: string; origin?: CallOwner["origin"]; originRef?: string } = {},
+    opts: { userId?: string; projectId?: string; schema?: ZodType<T>; signal?: AbortSignal; modelKey?: string; origin?: CallOwner["origin"]; originRef?: string; platform?: boolean } = {},
   ): Promise<{ data: T; usage?: TokenUsage; imagesUsed: boolean }> {
     opts.signal?.throwIfAborted();
     if (!SKILLS[skill]) throw new NotFoundException(`未知 skill "${skill}"`);
     const [candidates, settings] = await Promise.all([
-      this.chatCandidates(skill, { ...(opts.modelKey ? { modelKey: opts.modelKey } : {}), userId: opts.userId, projectId: opts.projectId, origin: opts.origin }),
+      this.chatCandidates(skill, { ...(opts.modelKey ? { modelKey: opts.modelKey } : {}), userId: opts.userId, projectId: opts.projectId, origin: opts.origin,
+        originRef: opts.originRef, platform: opts.platform }),
       this.skillSettings(skill),
     ]);
     return this.withCandidates(skill, candidates, opts.signal, async (c) => {

@@ -7,9 +7,10 @@
  * 模型接口的种类:
  * - openai-completions:OpenAI 兼容的 /chat/completions(AICloud 的 DeepSeek 走它)
  * - scripted:按脚本回答的假模型,本地开发和自动化测试用,不发网络请求
+ * - responder:由调用方的函数回答每一步(接入我的 Codex 第四期,ADR-092:交给创作者电脑上的 Codex),不流式
  * 以后接 Claude 或 MiniMax 的 Anthropic 兼容接口时再加 anthropic-messages(Pi 的 Anthropic SDK 约 650 KB,用到再打包)。
  */
-export type KernelApi = 'openai-completions' | 'scripted';
+export type KernelApi = 'openai-completions' | 'scripted' | 'responder';
 
 /** 一次运行用的模型。密钥只在请求时交给 Pi,不进日志、不进事件 */
 export interface KernelModel {
@@ -30,7 +31,28 @@ export interface KernelModel {
   supportsEffort?: boolean;
   /** scripted 专用:按调用给出回答 */
   script?: ScriptedResponder;
+  /** responder 专用:回答每一步 */
+  respond?: KernelResponder;
 }
+
+/** responder 一步看到的东西:系统提示、到目前为止的消息、可用工具的完整定义 */
+export interface ResponderCall {
+  step: number;
+  systemPrompt: string;
+  /** 发给模型的消息(不含系统提示) */
+  messages: KernelMessage[];
+  tools: Array<{ name: string; description: string; parameters: Record<string, unknown> }>;
+  signal?: AbortSignal;
+}
+/**
+ * responder 的一步回答。meta 原样交给计费的 CallEnd(谁答的、用了多久这类);
+ * notAccepted 表示这一步没有发生费用(电脑不在线之类),预占可以释放
+ */
+export interface ResponderReply extends ScriptedReply {
+  meta?: Record<string, unknown>;
+  notAccepted?: boolean;
+}
+export type KernelResponder = (call: ResponderCall) => Promise<ResponderReply>;
 
 /** 假模型一次调用看到的东西 */
 export interface ScriptedCall {
@@ -103,6 +125,8 @@ export interface CallEnd {
   notAccepted?: boolean;
   /** 渠道回的 HTTP 状态码(能从错误里认出来时) */
   status?: number;
+  /** responder 回答带的附加信息(原样转交) */
+  meta?: Record<string, unknown>;
 }
 /** 计费在调用前给出的句柄,调用结束时结算 */
 export interface CallMeter { finish(end: CallEnd): Promise<void> }
