@@ -27,7 +27,7 @@ import { log } from "../../common/log";
 import { db } from "../../infra/db/client";
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { SKILLS, buildMessages, type SkillDef } from "./skills";
-import { QuotaService, type MeteredRoute } from "./quota.service";
+import { QuotaService, type CallOwner, type MeteredRoute } from "./quota.service";
 import { decryptApiKey, modelKnown } from "./ai-config.service";
 import { imageCapabilitiesOf, videoCapabilitiesOf } from "@actiwave/generation";
 import type { AiSkillInfo, AiSkillUpdateInput, ImageModelOption, TextModelOption, VideoModelOption } from "@actiwave/api";
@@ -49,6 +49,15 @@ export interface ChatCandidate extends MeteredRoute {
   model: string;
   /** 模型的显示名 */
   name: string;
+}
+
+/** 小秘书内核的一个候选模型(ADR-086):计费用的身份和冻结上下文,加上发请求要的协议、地址、上游模型名和密钥 */
+export interface KernelCandidate extends Pick<MeteredRoute, "channelId" | "modelKey" | "context"> {
+  name: string;
+  protocol: string;
+  baseUrl: string;
+  upstream: string;
+  apiKey: string;
 }
 
 /** 提示词覆盖层(c_ai_skill_settings 的提示词列,null = 用代码默认) */
@@ -104,6 +113,27 @@ export class LlmService {
     const usable = plan.order.filter((m) => !modelUnavailable(m.model, m.channel) && supportsChat(m.channel.protocol));
     if (!usable.length) throw new ServiceUnavailableException(`技能「${skillLabel(skill)}」暂时没有可用的文本模型,请稍后再试`);
     return usable.map((m) => this.candidate(m, rate));
+  }
+
+  /**
+   * 小秘书内核用的候选模型(ADR-086):技能调用顺序里现在能用、协议在 protocols 里的,默认排第一。
+   * 内核不经 LLMProvider,这里只给模型身份、冻结的上下文、地址和解密后的密钥(只交给内核发请求,不落库不打日志)。
+   */
+  async kernelCandidates(skill: string, protocols: ReadonlySet<string>): Promise<KernelCandidate[]> {
+    const plan = await loadSkillPlan(db, skill, "chat");
+    if (!plan.order.length) throw new NotFoundException(`技能「${skillLabel(skill)}」还没有配置文本模型(后台「技能」)`);
+    const usable = plan.order.filter((m) => !modelUnavailable(m.model, m.channel) && protocols.has(m.channel.protocol));
+    if (!usable.length) {
+      const supported = plan.order.some((m) => protocols.has(m.channel.protocol));
+      throw new ServiceUnavailableException(supported
+        ? `技能「${skillLabel(skill)}」暂时没有可用的文本模型,请稍后再试`
+        : `技能「${skillLabel(skill)}」的模型所在渠道小秘书还接不了(目前支持 ${[...protocols].join("、")})`);
+    }
+    const rate = (await readControl(db)).usdRatePermille;
+    return usable.map(({ model, channel }) => ({
+      channelId: channel.id, modelKey: model.key, context: freezeModel(model, channel, rate), name: model.name,
+      protocol: channel.protocol, baseUrl: channel.baseUrl, upstream: model.upstream, apiKey: decryptApiKey(channel.apiKeyEnc),
+    }));
   }
 
   private candidate({ model, channel }: SkillModel, usdRatePermille: number): ChatCandidate {
@@ -396,7 +426,7 @@ export class LlmService {
   async runSkillOnce<T = string>(
     skill: string,
     input: Record<string, unknown>,
-    opts: { userId?: string; projectId?: string; schema?: ZodType<T>; signal?: AbortSignal; modelKey?: string } = {},
+    opts: { userId?: string; projectId?: string; schema?: ZodType<T>; signal?: AbortSignal; modelKey?: string; origin?: CallOwner["origin"]; originRef?: string } = {},
   ): Promise<{ data: T; usage?: TokenUsage; imagesUsed: boolean }> {
     opts.signal?.throwIfAborted();
     if (!SKILLS[skill]) throw new NotFoundException(`未知 skill "${skill}"`);
@@ -406,7 +436,7 @@ export class LlmService {
     ]);
     return this.withCandidates(skill, candidates, opts.signal, async (c) => {
       const { req, imagesUsed } = this.chatRequest(skill, c, settings, { ...input, projectId: opts.projectId }, opts.signal);
-      const provider = this.quota.meteredProvider(c, { userId: opts.userId, projectId: opts.projectId, skill });
+      const provider = this.quota.meteredProvider(c, { userId: opts.userId, projectId: opts.projectId, skill, ...(opts.origin ? { origin: opts.origin, originRef: opts.originRef } : {}) });
       if (opts.schema) return { ...(await generateStructured(provider, req, opts.schema)), imagesUsed };
       const out = await provider.chat(req);
       return { data: out.content as T, usage: out.usage, imagesUsed };

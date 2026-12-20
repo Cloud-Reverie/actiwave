@@ -8,6 +8,7 @@ import { MEDIA_ACCEPT, useAssetUploader } from "./asset-upload";
 import { Loading } from "./loading";
 import { currentFormFactor, isCompactFormFactor, useFormFactor, type FormFactor } from "@/lib/form-factor";
 import { pickAsset, usePickedAsset } from "@/lib/asset-drag";
+import { useAssistantDockWidth } from "@/lib/assistant-dock";
 
 /** AI 子树根目录名(顶层保留名,与资产库页同规则) */
 const AI_ROOT = "AI";
@@ -105,6 +106,8 @@ export function AssetDock({ projectId, surface }: { projectId: string; surface: 
     writeOpen(currentFormFactor(), next);
   };
   const sheetWidth = useOpenSheetWidth(mounted && open);
+  // 小秘书面板在桌面占右侧一列:资产栏和收起时的「资产」标签都挪到它左边(侧边面板从最右边盖上来,取两者中宽的)
+  const assistantWidth = useAssistantDockWidth();
   const top = useShellTop(mounted && open);
   const picked = usePickedAsset();
   const compact = isCompactFormFactor(formFactor);
@@ -139,7 +142,7 @@ export function AssetDock({ projectId, surface }: { projectId: string; surface: 
           <aside
             className="asset-dock"
             aria-label="资产栏"
-            style={compact ? undefined : { top, right: sheetWidth }}
+            style={compact ? undefined : { top, right: Math.max(sheetWidth, assistantWidth) }}
           >
             <AssetDockBody projectId={projectId} onClose={() => toggle(false)} />
           </aside>
@@ -147,6 +150,7 @@ export function AssetDock({ projectId, surface }: { projectId: string; surface: 
           <button
             type="button"
             className="asset-dock-tab"
+            style={compact || !assistantWidth ? undefined : { right: assistantWidth }}
             onClick={() => toggle(true)}
             title="打开资产栏：上传素材，拖到槽位或分镜上使用"
           >

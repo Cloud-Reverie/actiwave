@@ -343,6 +343,7 @@ export class UsageService {
     if (q.skill) conds.push(eq(cAiLedger.skill, q.skill));
     if (q.modelKey) conds.push(eq(cAiLedger.modelKey, q.modelKey));
     if (q.origin) conds.push(eq(cAiLedger.origin, q.origin));
+    if (q.originRef) conds.push(eq(cAiLedger.originRef, q.originRef));
     if (q.state) conds.push(stateWhere(q.state));
     if (q.channelId) conds.push(eq(cAiLedger.channelId, q.channelId));
     if (q.payerId) conds.push(eq(cAiLedger.payerId, q.payerId));

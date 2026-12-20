@@ -100,3 +100,15 @@ export const PLAY_PLATFORM_VALUES = ["web", "app"] as const;
 export const LOCALIZATION_KIND_VALUES = ["text", "media", "voice"] as const;
 /** 译文从哪来:human 作者写的或改过;ai AI 翻译(没改过) */
 export const LOCALIZATION_ORIGIN_VALUES = ["human", "ai"] as const;
+
+// ---------- AI 小秘书(ADR-086) ----------
+
+export const ASSISTANT_THREAD_STATUS_VALUES = ["active", "archived"] as const;
+export const ASSISTANT_MESSAGE_ROLE_VALUES = ["user", "assistant", "toolResult"] as const;
+/**
+ * 一轮的状态:queued 排队、running 在跑、waiting 等用户回答或确认、completed 正常结束、
+ * cancelled 用户停止、failed 出错、interrupted 进程重启或部署打断(心跳超时判定,可以续跑)
+ */
+export const ASSISTANT_RUN_STATUS_VALUES = ["queued", "running", "waiting", "completed", "cancelled", "failed", "interrupted"] as const;
+export const ASSISTANT_CHANGESET_STATUS_VALUES = ["pending", "applied", "discarded", "undone"] as const;
+export const ASSISTANT_MODE_VALUES = ["preview", "direct"] as const;

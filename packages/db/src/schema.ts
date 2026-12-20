@@ -46,6 +46,11 @@ import {
   USER_STATUS_VALUES,
   REPORT_REASON_VALUES,
   REPORT_STATUS_VALUES,
+  ASSISTANT_THREAD_STATUS_VALUES,
+  ASSISTANT_MESSAGE_ROLE_VALUES,
+  ASSISTANT_RUN_STATUS_VALUES,
+  ASSISTANT_CHANGESET_STATUS_VALUES,
+  ASSISTANT_MODE_VALUES,
 } from "./enums";
 import { uuidv7 } from "uuidv7";
 import type { PriceTable, PriceUsage } from "./price";
@@ -1251,3 +1256,178 @@ export const cPlayDaily = pgTable(
 
 export type CCloudSaveRow = typeof cCloudSaves.$inferSelect;
 export type CReportRow = typeof cReports.$inferSelect;
+
+// ---------- AI 小秘书(ADR-086):六张表,不改任何现有的表;回退 SQL 只删这六张表和迁移记录 ----------
+
+export type AssistantRunStatus = (typeof ASSISTANT_RUN_STATUS_VALUES)[number];
+export type AssistantMessageRole = (typeof ASSISTANT_MESSAGE_ROLE_VALUES)[number];
+
+/** 一个对话:属于一个用户,第一版限定在一部作品里(project_id 可空,为日后跨作品的对话留位) */
+export const cAssistantThreads = pgTable(
+  "c_assistant_threads",
+  {
+    id: id(),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    projectId: uuid("project_id").references(() => cProjects.id, { onDelete: "cascade" }),
+    title: text("title").notNull().default(""),
+    /** 创作备忘:长期有效的约定,一行一条(P2 由 memo_save 写入,用户也能在界面上改;新对话带上同一作品最近一个对话的备忘) */
+    memo: text("memo").notNull().default(""),
+    /** 模型最近一次看到的备忘(对话第一句带上、memo_save 写过);和 memo 不同时下一句的状态更新里告诉模型 */
+    memoSeen: text("memo_seen").notNull().default(""),
+    status: text("status").$type<(typeof ASSISTANT_THREAD_STATUS_VALUES)[number]>().notNull().default("active"),
+    /** 线程开始时放进第一条消息的作品上下文:full 整份剧本文件 / overview 只放概况;tokens 是估算 */
+    contextMode: text("context_mode"),
+    contextTokens: integer("context_tokens"),
+    lastRunAt: timestamp("last_run_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("c_assistant_threads_user_project").on(t.userId, t.projectId, t.updatedAt),
+    check("c_assistant_threads_status", sql`${t.status} in ('active', 'archived')`),
+  ],
+);
+
+/**
+ * 对话里的一条消息,只追加。content 是 Pi 的消息 JSON(含思考块及其签名),原样保存、原样回传;
+ * format_version 是这份 JSON 的格式版本(Pi 升级改了形状时据此转换)。
+ * text 是给人看的正文:用户消息是用户打的字(不含作品上下文、界面线索),助手消息是回答的文字。
+ */
+export const cAssistantMessages = pgTable(
+  "c_assistant_messages",
+  {
+    id: id(),
+    threadId: uuid("thread_id").notNull().references(() => cAssistantThreads.id, { onDelete: "cascade" }),
+    seq: integer("seq").notNull(),
+    role: text("role").$type<AssistantMessageRole>().notNull(),
+    content: jsonb("content").notNull(),
+    formatVersion: integer("format_version").notNull().default(1),
+    runId: uuid("run_id").references((): AnyPgColumn => cAssistantRuns.id, { onDelete: "set null" }),
+    text: text("text"),
+    usage: jsonb("usage"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("c_assistant_messages_seq").on(t.threadId, t.seq),
+    index("c_assistant_messages_run").on(t.runId),
+    check("c_assistant_messages_role", sql`${t.role} in ('user', 'assistant', 'toolResult')`),
+  ],
+);
+
+/**
+ * 一轮执行。limits 是本轮开始时抄下的限额快照;费用分对话(秘书池)与生成(创作池)记点数,成本(人民币毫元)合计;
+ * usage 是本轮的 token 合计(输入、输出、缓存读、缓存写)。heartbeat_at 心跳,超时判为 interrupted;
+ * cancel_requested:停止按钮经数据库传给执行器(对话接口和循环之间只经数据库和执行器接口往来)。
+ */
+export const cAssistantRuns = pgTable(
+  "c_assistant_runs",
+  {
+    id: id(),
+    threadId: uuid("thread_id").notNull().references(() => cAssistantThreads.id, { onDelete: "cascade" }),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    projectId: uuid("project_id").references(() => cProjects.id, { onDelete: "cascade" }),
+    status: text("status").$type<AssistantRunStatus>().notNull().default("queued"),
+    stopReason: text("stop_reason"),
+    error: text("error"),
+    steps: integer("steps").notNull().default(0),
+    /** 最近一次模型调用用的模型(c_ai_models.key,不加外键:模型删了记录照留) */
+    modelKey: text("model_key"),
+    persona: text("persona").notNull(),
+    promptVersion: integer("prompt_version").notNull(),
+    limits: jsonb("limits").notNull(),
+    costMilli: bigint("cost_milli", { mode: "number" }).notNull().default(0),
+    chatMpt: bigint("chat_mpt", { mode: "number" }).notNull().default(0),
+    creationMpt: bigint("creation_mpt", { mode: "number" }).notNull().default(0),
+    usage: jsonb("usage").notNull().default({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }),
+    cancelRequested: boolean("cancel_requested").notNull().default(false),
+    /** 领走这一轮的执行进程(第四期起,ADR-090):worker 的实例名;空 = 还在排队、没人领。部署时让出的轮次清空它,重新排队 */
+    worker: text("worker"),
+    /** 动作轮(P2 起,ADR-088):执行的是用户确认过的哪张确认卡、执行到哪儿了;空 = 普通的一轮对话。形状见 @actiwave/assistant 的 ActionRecordSchema */
+    action: jsonb("action"),
+    heartbeatAt: timestamp("heartbeat_at", { withTimezone: true }),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("c_assistant_runs_thread").on(t.threadId, t.createdAt),
+    index("c_assistant_runs_user").on(t.userId, t.createdAt),
+    // 后台审计(ADR-090):按时间、按作品查
+    index("c_assistant_runs_created").on(t.createdAt),
+    index("c_assistant_runs_project").on(t.projectId, t.createdAt),
+    index("c_assistant_runs_active").on(t.status).where(sql`${t.status} in ('queued', 'running')`),
+    check("c_assistant_runs_status", sql`${t.status} in ('queued', 'running', 'waiting', 'completed', 'cancelled', 'failed', 'interrupted')`),
+  ],
+);
+
+/**
+ * 一批改动(P1 起写入):一轮对话暂存的操作序列,每个操作带旧值和新值;用户应用才落库,应用后可整轮撤销。
+ * undo 是逐项的撤销状态;format_version 是操作序列的格式版本(数据结构升级时标记旧改动集用)。
+ */
+export const cAssistantChangesets = pgTable(
+  "c_assistant_changesets",
+  {
+    id: id(),
+    runId: uuid("run_id").notNull().references(() => cAssistantRuns.id, { onDelete: "cascade" }),
+    threadId: uuid("thread_id").notNull().references(() => cAssistantThreads.id, { onDelete: "cascade" }),
+    projectId: uuid("project_id").notNull().references(() => cProjects.id, { onDelete: "cascade" }),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    status: text("status").$type<(typeof ASSISTANT_CHANGESET_STATUS_VALUES)[number]>().notNull().default("pending"),
+    ops: jsonb("ops").notNull().default([]),
+    diff: jsonb("diff"),
+    undo: jsonb("undo"),
+    formatVersion: integer("format_version").notNull().default(1),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    appliedAt: timestamp("applied_at", { withTimezone: true }),
+    undoneAt: timestamp("undone_at", { withTimezone: true }),
+  },
+  (t) => [
+    index("c_assistant_changesets_project").on(t.projectId, t.createdAt),
+    index("c_assistant_changesets_run").on(t.runId),
+    check("c_assistant_changesets_status", sql`${t.status} in ('pending', 'applied', 'discarded', 'undone')`),
+  ],
+);
+
+/** 小秘书的全局设置,单行 id = global;settings 由 @actiwave/assistant 的 readSettings 逐项校验(缺的、不合法的项按默认值) */
+export const cAssistantControl = pgTable(
+  "c_assistant_control",
+  {
+    id: text("id").primaryKey().default("global"),
+    settings: jsonb("settings").notNull().default({}),
+    updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [check("c_assistant_control_singleton", sql`${t.id} = 'global'`)],
+);
+
+/** 一个用户的偏好:选的人设、默认模式(先预览 preview / 直接应用 direct,P2 起可选) */
+export const cAssistantPrefs = pgTable(
+  "c_assistant_prefs",
+  {
+    userId: uuid("user_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),
+    persona: text("persona").notNull().default("lan"),
+    mode: text("mode").$type<(typeof ASSISTANT_MODE_VALUES)[number]>().notNull().default("preview"),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [check("c_assistant_prefs_mode", sql`${t.mode} in ('preview', 'direct')`)],
+);
+
+/**
+ * 一轮的事件(第四期起,ADR-090):worker 跑循环,把发给界面的事件按序号写在这里,对话接口读它推给浏览器,
+ * 断线重连凭最后收到的序号补发。连续的文字片段合成一条再写。一轮结束 10 分钟后删掉(正文都在消息表里)。
+ */
+export const cAssistantEvents = pgTable(
+  "c_assistant_events",
+  {
+    runId: uuid("run_id").notNull().references(() => cAssistantRuns.id, { onDelete: "cascade" }),
+    seq: integer("seq").notNull(),
+    event: jsonb("event").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.runId, t.seq] })],
+);
+
+export type CAssistantThreadRow = typeof cAssistantThreads.$inferSelect;
+export type CAssistantMessageRow = typeof cAssistantMessages.$inferSelect;
+export type CAssistantRunRow = typeof cAssistantRuns.$inferSelect;
+export type CAssistantChangesetRow = typeof cAssistantChangesets.$inferSelect;

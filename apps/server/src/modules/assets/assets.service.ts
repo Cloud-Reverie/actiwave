@@ -33,7 +33,7 @@ import { eq, and, desc, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { cAssetFolders, cAssets, cCodexEntities, cExportJobs, cProjects, cGenerationExecutions, cShots, cStoryboardMaps } from "@actiwave/db";
 import { BackdropGenerateSchema, type BackdropGenerateInput, type BackdropGenerateResult, EchoVoiceBatchSchema, RecapVoiceBatchSchema, VoiceBatchSchema, VoicePreviewSchema, type EchoVoiceBatchInput, type RecapVoiceBatchInput, type VoiceBatchInput, type AssetTask, type FrameWallAsset, type FrameWallFirst, type FrameWallItem, type FrameWallUnreadable, type TaskQueueItem } from "@actiwave/api";
-import { BACKDROP_SIZE, EntityCard, Graph, VISUAL_SLOT_TEMPLATES, entityFactsLine, voicePreviewText, type AssetRef } from "@actiwave/dsl";
+import { BACKDROP_SIZE, EntityCard, Graph, VISUAL_SLOT_TEMPLATES, entityFactsLine, voicePreviewText, type AssetRef, type Shot } from "@actiwave/dsl";
 import { firstImageOf, firstPortOf, type FirstPort } from "@actiwave/canvas-model";
 import { assetGenerateJob, assetVideoJob, type JobSpec } from "@actiwave/queue";
 import { parseVoiceRef } from "@actiwave/generation";
@@ -131,6 +131,18 @@ const ANCHOR_CONSISTENCY = "人物的相貌、发型、服装与参考图是同�
 
 /** 对白配音的路由键(admin 为它配 modality=audio 的模型;价格「输入」一栏记每千字符) */
 const VOICE_SKILL = "tts.dialogue";
+
+/** 对白配音一句的计划:能配就带溯源,配不了带原因 */
+export interface VoicePlan {
+  beatId: string;
+  lineId: string;
+  /** 第 N 拍第 M 句 */
+  label: string;
+  text?: string;
+  provenance?: { skill: string; text: string; voice: string; speaker: string; shotId: string; beatId: string; lineId: string };
+  problem?: string;
+}
+export { VOICE_SKILL };
 
 /** 旧单张任务的回填槽位(顶层 slot 字段;组任务的槽位集合在 provenance.items) */
 function strSlotsOf(provenance: unknown): string[] {
@@ -478,41 +490,14 @@ export class AssetsService implements OnModuleInit {
    * 对白配音(ADR-058):按已保存的分镜取台词,每行一个音频任务,整批同一事务受理。
    * 按台词 id 认是哪一句(ADR-080),溯源也记台词 id:别处在前面插一句、调了顺序,也不会配到另一句上。
    * 说话人是「旁白」用作品的旁白音色,否则按名字或标识找实体卡的音色;找不到音色的行整批拒绝并列出。
+   * 小秘书发起的带来源运行 id(ADR-089):记在那一轮名下,按小秘书发起的挑池顺序扣。
    */
-  async generateVoices(user: AuthUser, projectId: string, shotId: string, lines: Array<{ beatId: string; lineId: string }>) {
-    const project = (await db.select({ id: cProjects.id, narratorVoice: cProjects.narratorVoice }).from(cProjects)
-      .where(and(eq(cProjects.id, projectId), eq(cProjects.ownerId, user.id))).limit(1))[0];
-    if (!project) throw new NotFoundException("作品不存在(或不属于你)");
-    const [row] = await db.select({ slug: cShots.slug, title: cShots.title, doc: cShots.doc }).from(cShots)
-      .where(and(eq(cShots.projectId, projectId), eq(cShots.slug, shotId))).limit(1);
-    if (!row) throw new NotFoundException("分镜不存在");
-    const ws = parseWallShot(row);
-    const cards = (await db.select({ doc: cCodexEntities.doc }).from(cCodexEntities).where(eq(cCodexEntities.projectId, projectId)))
-      .flatMap((r) => { const p = EntityCard.safeParse(r.doc); return p.success ? [p.data] : []; });
-    const voiceOf = new Map(cards.flatMap((c) => {
-      const v = parseVoiceRef(c.audio?.voice) ? c.audio!.voice! : null;
-      return v ? [[c.name, v], [c.id, v]] as const : [];
-    }));
-    const seen = new Set<string>();
-    const problems: string[] = [];
-    const plans: Array<typeof cAssets.$inferInsert> = [];
-    for (const { beatId, lineId } of lines) {
-      const k = `${beatId}#${lineId}`;
-      if (seen.has(k)) throw new BadRequestException(`同一句重复出现:${k}`);
-      seen.add(k);
-      const beatIndex = ws.shot.beats.findIndex((b) => b.id === beatId);
-      const dialogue = beatIndex >= 0 ? ws.shot.beats[beatIndex]!.dialogue : [];
-      const lineIndex = dialogue.findIndex((l) => l.id === lineId);
-      const line = dialogue[lineIndex];
-      const label = `第 ${beatIndex + 1} 拍第 ${lineIndex + 1} 句`;
-      if (!line) { problems.push(`${beatIndex < 0 ? `拍 ${beatId}` : `第 ${beatIndex + 1} 拍的台词 ${lineId}`}不存在(先保存分镜)`); continue; }
-      const speaker = line.speaker.replace(/^@/, "").trim();
-      const voice = speaker === "旁白" ? project.narratorVoice : voiceOf.get(speaker);
-      if (!voice) { problems.push(speaker === "旁白" ? `${label}是旁白,作品还没设旁白音色` : `${label}的「${speaker}」还没设音色`); continue; }
-      plans.push({ projectId, kind: "audio", status: "pending", createdBy: user.id,
-        provenance: { skill: VOICE_SKILL, text: line.text, voice, speaker, shotId, beatId, lineId } });
-    }
+  async generateVoices(user: Pick<AuthUser, "id">, projectId: string, shotId: string, lines: Array<{ beatId: string; lineId: string }>, opts: { originRunId?: string } = {}) {
+    const planned = await this.planVoices(user, projectId, shotId, lines);
+    const problems = planned.flatMap((p) => (p.problem ? [p.problem] : []));
     if (problems.length) throw new BadRequestException(`整批未受理:${problems.join(";")}`);
+    const plans = planned.map((p) => ({ projectId, kind: "audio" as const, status: "pending" as const, createdBy: user.id,
+      provenance: { ...p.provenance!, ...(opts.originRunId ? { originRunId: opts.originRunId } : {}) } }));
     const rows = await this.acceptAssets(plans, assetGenerateJob, "整批未受理:");
     return {
       accepted: rows.map((r) => {
@@ -520,6 +505,49 @@ export class AssetsService implements OnModuleInit {
         return { beatId: p.beatId, lineId: p.lineId, text: p.text, assetId: r.id };
       }),
     };
+  }
+
+  /**
+   * 对白配音的计划(不受理):每句的溯源,或者为什么配不了(句子不在了、缺音色)。
+   * 受理和小秘书的确认卡(估价、列出配不了的句子)共用;content:按这份剧本算(小秘书出卡时用带着暂存改动的内容),缺省读库里已保存的。
+   */
+  async planVoices(user: Pick<AuthUser, "id">, projectId: string, shotId: string, lines: Array<{ beatId: string; lineId: string }>, opts: { content?: Shot } = {}): Promise<VoicePlan[]> {
+    const project = (await db.select({ id: cProjects.id, narratorVoice: cProjects.narratorVoice }).from(cProjects)
+      .where(and(eq(cProjects.id, projectId), eq(cProjects.ownerId, user.id))).limit(1))[0];
+    if (!project) throw new NotFoundException("作品不存在(或不属于你)");
+    const [row] = await db.select({ slug: cShots.slug, title: cShots.title, doc: cShots.doc }).from(cShots)
+      .where(and(eq(cShots.projectId, projectId), eq(cShots.slug, shotId))).limit(1);
+    if (!row) throw new NotFoundException("分镜不存在");
+    const shot = opts.content ?? parseWallShot(row).shot;
+    const cards = (await db.select({ doc: cCodexEntities.doc }).from(cCodexEntities).where(eq(cCodexEntities.projectId, projectId)))
+      .flatMap((r) => { const p = EntityCard.safeParse(r.doc); return p.success ? [p.data] : []; });
+    const voiceOf = new Map(cards.flatMap((c) => {
+      const v = parseVoiceRef(c.audio?.voice) ? c.audio!.voice! : null;
+      return v ? [[c.name, v], [c.id, v]] as const : [];
+    }));
+    const seen = new Set<string>();
+    const out: VoicePlan[] = [];
+    for (const { beatId, lineId } of lines) {
+      const k = `${beatId}#${lineId}`;
+      if (seen.has(k)) throw new BadRequestException(`同一句重复出现:${k}`);
+      seen.add(k);
+      const beatIndex = shot.beats.findIndex((b) => b.id === beatId);
+      const dialogue = beatIndex >= 0 ? shot.beats[beatIndex]!.dialogue : [];
+      const lineIndex = dialogue.findIndex((l) => l.id === lineId);
+      const line = dialogue[lineIndex];
+      const label = `第 ${beatIndex + 1} 拍第 ${lineIndex + 1} 句`;
+      if (!line) {
+        const where = beatIndex < 0 ? `拍 ${beatId}` : `第 ${beatIndex + 1} 拍的台词 ${lineId}`;
+        out.push({ beatId, lineId, label: where, problem: `${where}不存在(先保存分镜)` });
+        continue;
+      }
+      const speaker = line.speaker.replace(/^@/, "").trim();
+      const voice = speaker === "旁白" ? project.narratorVoice : voiceOf.get(speaker);
+      if (!voice) { out.push({ beatId, lineId, label, text: line.text, problem: speaker === "旁白" ? `${label}是旁白,作品还没设旁白音色` : `${label}的「${speaker}」还没设音色` }); continue; }
+      out.push({ beatId, lineId, label, text: line.text,
+        provenance: { skill: VOICE_SKILL, text: line.text, voice, speaker, shotId, beatId, lineId } });
+    }
+    return out;
   }
 
   /**
@@ -1006,7 +1034,7 @@ export class AssetsService implements OnModuleInit {
 
   /** 采纳:tmp 复制到正式 key(迁移期保留旧 URL);组图整组转正+逐槽位回填,旧单张回填单槽(ADR-021/022)。
    *  同时物化 AI/{实体名} 系统目录并挂 folderId(ADR-025 资产库归类)。 */
-  async adopt(user: AuthUser, projectId: string, assetId: string, variant?: string): Promise<{ ok: true; url: string }> {
+  async adopt(user: Pick<AuthUser, "id">, projectId: string, assetId: string, variant?: string): Promise<{ ok: true; url: string }> {
     const hit = (
       await db
         .select({ a: cAssets })

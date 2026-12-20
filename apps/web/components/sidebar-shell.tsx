@@ -4,6 +4,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { isCompactFormFactor, useFormFactor, type FormFactor } from "@/lib/form-factor";
 import { BrandLogo } from "./brand-logo";
+import { useAssistantDock } from "@/lib/assistant-dock";
 /** 收起偏好按档位分开记(ADR-052):折叠屏默认收成图标栏,桌面默认展开 */
 const storageKey = (ff: FormFactor) =>
   ff === "fold" ? "actiwave.sidebar.collapsed:fold" : "actiwave.sidebar.collapsed";
@@ -119,7 +120,17 @@ export function SidebarShell({
     .sort(
       (a, b) => b.matchPrefix.length - a.matchPrefix.length,
     )[0]?.matchPrefix;
-  const compact = collapsed && !mobileOpen;
+  // 小秘书面板开着、桌面又不够宽(< 1600)时自动收成图标栏,不改用户记住的偏好(ADR-086 设计稿)
+  const dock = useAssistantDock();
+  const [narrowDesktop, setNarrowDesktop] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 1599px)");
+    const sync = () => setNarrowDesktop(mq.matches);
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, []);
+  const compact = (collapsed || (dock.shown && narrowDesktop && formFactor === "desktop")) && !mobileOpen;
   const render = (item: SidebarItem) =>
     item.live && item.href ? (
       <Link

@@ -32,6 +32,7 @@ import {
   MAIN_IMAGE_SLOT_ORDER, ProjectSelection as ProjectSelectionT, boardImageRefs, wiredBoardOf, type AssetRef, type Beat,
   CONTENT_LANGS, LANG_NAMES, langFallbacks, readLanguages, type LocalizableWork,
 } from "@actiwave/dsl";
+import { l10nLangsToLoad, type L10nRow, type L10nState } from "@actiwave/assistant";
 import { normalizeCodexLabels, normalizeGallery, playEntityPlayer, type PlayBundle, type PlayChapter, type PlayEntity, type PlayIdle, type PlayIdleClip, type PlayShot, type PlayStoryline, type PlayVoice, type SelectCandidateView } from "@actiwave/runtime-core";
 import { freezePlayerSkin, normalizeTheme, ornamentIssue, type ThemeSpec } from "@actiwave/theme";
 import { bundleBeat } from "./bundle-beat";
@@ -429,7 +430,7 @@ export class ProjectsService {
     };
   }
 
-  async codexList(user: AuthUser, id: string): Promise<{ entities: CodexEntityInfo[] }> {
+  async codexList(user: Pick<AuthUser, "id">, id: string): Promise<{ entities: CodexEntityInfo[] }> {
     const row = await this.repo.findOwned(id, user.id);
     if (!row) throw new NotFoundException("作品不存在(或不属于你)");
     const rows = await this.repo.listCodex(id);
@@ -777,6 +778,7 @@ export class ProjectsService {
         id: r.id,
         graph: parsed && parsed.success ? parsed.data : null,
         source: r.source,
+        ...(r.by ? { by: r.by } : {}),
         createdAt: r.createdAt.toISOString(),
       });
     }
@@ -1502,6 +1504,21 @@ export class ProjectsService {
    * 可译的作品内容与「这一拍放不放视频」(翻译页用;不做全量校验,草稿有问题也能翻)。
    * 视频判定同组装:拍上显式引用优先,null = 明确不放,缺省看这一拍有没有已采纳的 AI 视频
    */
+  /**
+   * 小秘书工作副本里的多语言(ADR-088):没加别的语言返回 undefined。放视频的拍(不登记旁白)和翻译页同一条规则:
+   * 拍上明确指定了视频,或没指定时这一拍有采纳的 AI 视频
+   */
+  async assistantL10n(projectId: string, row: CProjectRow, shots: readonly Shot[]): Promise<L10nState | undefined> {
+    const languages = readLanguages(row.languages);
+    if (!languages.targets.length) return undefined;
+    const aiVideos = await this.resolveBeatVideoUrls(projectId);
+    const videoBeats = shots.flatMap((s) => s.beats.flatMap((b) => {
+      const has = b.video === null ? false : b.video ? true : aiVideos.has(`${s.id}/${b.id}`);
+      return has ? [`${s.id}/${b.id}`] : [];
+    }));
+    return { ...(await assistantL10nRows(this.repo, projectId, row)), videoBeats };
+  }
+
   async localizableWork(projectId: string, row: CProjectRow): Promise<{ work: LocalizableWork; hasVideo: (shotId: string, beatId: string) => boolean }> {
     const cards = (await this.repo.listCodex(projectId)).flatMap((r) => {
       const p = EntityCard.safeParse(r.doc);
@@ -1535,7 +1552,7 @@ export class ProjectsService {
   }
 
   /** 草稿试玩数据(作者;实时读库) */
-  async playdata(user: AuthUser, id: string): Promise<PlayBundle> {
+  async playdata(user: Pick<AuthUser, "id">, id: string): Promise<PlayBundle> {
     const row = await this.repo.findOwned(id, user.id);
     if (!row) throw new NotFoundException("作品不存在(或不属于你)");
     return this.assemblePlayBundle(id);
@@ -1738,8 +1755,9 @@ export class ProjectsService {
    * 作品生成默认(分镜改版第 2B 期;ADR-082 存模型标识):视频模型要在创作者可选的列表里且没下线;
    * 分辨率要是这部作品默认会用的那个模型有的档,按能力表的写法存;写提示词的模型要在创作者可选的文本模型里且没下线。
    * 之后模型下线时,读的时候显示「（已下线）」,生成时拦下来让创作者换一个,这里不管。
+   * AI 小秘书应用改作品生成默认的改动时也调它(在应用的事务里,ADR-089)。
    */
-  private async checkedGenDefaults(next: NonNullable<ProjectUpdateInput["genDefaults"]>): Promise<NonNullable<ProjectUpdateInput["genDefaults"]>> {
+  async checkedGenDefaults(next: NonNullable<ProjectUpdateInput["genDefaults"]>): Promise<NonNullable<ProjectUpdateInput["genDefaults"]>> {
     const { items } = await this.llm.listVideoModels();
     const chosen = next.videoModelKey ? items.find((m) => m.key === next.videoModelKey) : undefined;
     if (next.videoModelKey && !chosen) throw new BadRequestException("genDefaults.videoModelKey: 这个视频模型现在不能选(没开放给创作者或分镜页还不认识)");
@@ -1822,4 +1840,20 @@ export class ProjectsService {
     if (!existing) throw new NotFoundException("作品不存在(或不属于你)");
     await this.repo.delete(id);
   }
+}
+
+/**
+ * 小秘书用的多语言:语言设置和各语言(含回退链上的)的文字译文。videoBeats 留空 = 不带视频的判断
+ * (应用改动时用:只按条目名找译文,不需要知道哪些拍放视频);没加别的语言时 targets 为空。
+ */
+export async function assistantL10nRows(repo: ProjectsRepository, projectId: string, row: Pick<CProjectRow, "languages" | "codexLabels">): Promise<L10nState> {
+  const languages = readLanguages(row.languages);
+  const rows: Record<string, L10nRow[]> = {};
+  if (languages.targets.length) {
+    for (const r of await repo.listLocalizations(projectId, l10nLangsToLoad(languages.targets))) {
+      if (r.kind !== "text") continue;
+      (rows[r.lang] ??= []).push({ key: r.key, value: r.value, source: r.source, ...(r.origin ? { origin: r.origin } : {}), reviewed: r.reviewed });
+    }
+  }
+  return { source: languages.source, targets: languages.targets, codexLabels: normalizeCodexLabels(row.codexLabels) ?? null, videoBeats: [], rows };
 }

@@ -13,6 +13,7 @@ import { useWorkTheme } from "./work-theme";
 import { useIdlePrefetchProject } from "@/lib/project-prefetch";
 import { recordLastEdit } from "@/lib/last-edit";
 import { NavProgress, useContentTransition } from "./content-transition";
+import { AssistantHost } from "./assistant/assistant-dock";
 
 /** 创作端壳:沉浸式路由(如分支图画布)下退壳全屏,否则侧边栏 + 主内容。 */
 export function CreateShell({ children }: { children: ReactNode }) {
@@ -60,6 +61,8 @@ export function CreateShell({ children }: { children: ReactNode }) {
       {/* 作品一级页面带底部标签栏(手机竖屏显示,ADR-052);分镜工作台是下一层,不带 */}
       {tabProject && <ProjectTabBar projectId={tabProject} />}
       {dockProject && <AssetDock key={dockProject} projectId={dockProject} surface={surface} />}
+      {/* 小秘书面板(ADR-086):作品里都有,桌面占右侧一列 */}
+      {projectId && projectId !== "new" && <AssistantHost projectId={projectId} />}
     </div>
   );
 }

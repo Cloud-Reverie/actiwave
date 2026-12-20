@@ -47,6 +47,13 @@ const EnvSchema = z.object({
    * 本地默认不设=功能关闭(分镜缩略图沿用 AI 首帧图),要试就本地起 apps/toolbox 再指过去
    */
   TOOLBOX_URL: z.string().optional(),
+  /**
+   * AI 小秘书的循环在哪里跑(ADR-090):worker = 单独的 worker 进程(dist/worker.js)领排队的轮次,
+   * 对话接口只排队、读事件表;inline = 跑在这个进程里。生产默认 worker,开发和测试默认 inline
+   */
+  ASSISTANT_EXECUTION: z.enum(["inline", "worker"]).optional(),
+  /** worker 的实例名(心跳和领走的轮次上记它);默认主机名 */
+  ASSISTANT_WORKER_INSTANCE: z.string().optional(),
   /** 日志级别(pino,ADR-041;默认 info) */
   LOG_LEVEL: z
     .enum(["fatal", "error", "warn", "info", "debug", "trace"])
@@ -117,4 +124,7 @@ export const env = {
   CREATOR_INVITE_CODES: parseInviteCodes(e.CREATOR_INVITE_CODES, isProduction),
   /** 日志级别(pino;默认 info) */
   LOG_LEVEL: e.LOG_LEVEL ?? "info",
+  /** AI 小秘书的循环在哪里跑(ADR-090) */
+  ASSISTANT_EXECUTION: e.ASSISTANT_EXECUTION ?? (isProduction ? "worker" : "inline"),
+  ASSISTANT_WORKER_INSTANCE: e.ASSISTANT_WORKER_INSTANCE,
 } as const;

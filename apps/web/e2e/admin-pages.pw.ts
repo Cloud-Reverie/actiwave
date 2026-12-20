@@ -40,6 +40,8 @@ test("all admin subpages render at desktop and phone widths", async ({
     "/admin/llm/usage/pending",
     "/admin/llm/usage/bills",
     "/admin/llm/usage/fuse",
+    "/admin/llm/assistant",
+    "/admin/llm/assistant/runs",
     "/admin/llm/plans",
     "/admin/llm/plans/pools",
     "/admin/llm/plans/gifts",

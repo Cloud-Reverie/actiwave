@@ -389,6 +389,8 @@ export const GraphHistoryItemSchema = z.object({
   id: z.uuid(),
   graph: Graph.nullable(),
   source: z.string(),
+  /** 小秘书改这条线之前留的(ADR-088) */
+  by: z.literal("assistant").optional(),
   createdAt: z.string(), // ISO
 });
 export type GraphHistoryItem = z.infer<typeof GraphHistoryItemSchema>;

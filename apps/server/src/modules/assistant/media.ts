@@ -1,0 +1,367 @@
+/**
+ * 小秘书的媒体生成(ADR-089):出首帧、生成视频、台词配音的确认卡,确认后的受理,和配音的服务端写回。
+ * - 出卡:逐项预检,和手动批量生成同一个方法(画布板批量的预览;配音的 planVoices),估价按小秘书发起的挑池顺序。
+ *   出首帧和视频按库里已保存的分镜算,还在暂存改动里的拍标成生成不了;配音按带着暂存改动的剧本算(先改台词再配音是常见的做法),
+ *   这几镜有暂存的改动时卡上提醒先应用。
+ * - 确认:这几镜在这个对话里还有没应用的改动就不能确认;按最新内容把卡重算一遍,要生成的项、数量和标价有变化就不执行,
+ *   请用户让小秘书重出一张。
+ * - 受理:画布板批量受理(带回答、来源运行 id,幂等键由运行 id 推出)或逐镜受理配音;受理完动作轮就结束,生成在后台继续。
+ * - 进度:从生成任务现在的状态算;配音生成好之后由 followVoices 写回台词(按台词 id 找到这一句,原文没变才写,经分镜操作服务)。
+ */
+import { BadRequestException, ConflictException, Injectable } from "@nestjs/common";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import {
+  mediaAsks, mediaSettingsPending, mediaTotals, resolveMediaTargets, toolError, ToolInputError, type StagedForMedia,
+  type ActionRecord, type MediaAnswers, type MediaGenerateArgs, type MediaItem, type MediaKind, type MediaProgress, type MediaProposal,
+  type MediaTarget, type ToolOutput, type VoiceFollow,
+} from "@actiwave/assistant";
+import { setOp, type ShotDoc } from "@actiwave/canvas-model";
+import type { Project } from "@actiwave/dsl";
+import { formatPoints, speechBillingChars } from "@actiwave/db/price";
+import { cAssets, cAssistantChangesets, cAssistantRuns, cProjects, cShots, type CAssistantRunRow } from "@actiwave/db";
+import { db } from "../../infra/db/client";
+import { log } from "../../common/log";
+import { AssetsService, VOICE_SKILL } from "../assets/assets.service";
+import { BoardGenerateService } from "../assets/board-generate";
+import { summarizeCosts, type BatchCost } from "../assets/batch-summary";
+import { ProjectsRepository } from "../projects/projects.repository";
+import { applyShotOps, readShotDoc } from "../projects/shot-ops";
+
+const MEDIA_WHAT: Record<MediaKind, string> = { frame: "出首帧", video: "生成视频", voice: "配音" };
+const MEDIA_UNIT: Record<MediaKind, string> = { frame: "拍", video: "拍", voice: "句" };
+/** 配音任务过了这么久还没好就不再等(标为失败) */
+const VOICE_FOLLOW_MS = 24 * 3600_000;
+const STAGED = "还在暂存的改动里,应用之后才能生成";
+
+const clip = (s: string, n: number) => ([...s].length > n ? `${[...s].slice(0, n).join("")}…` : s);
+const owned = (userId: string) => ({ id: userId });
+
+/** 卡上的一项和重算的一项是不是一回事(标价、数量、要不要生成、台词原文) */
+const sameItem = (a: MediaItem, b: MediaItem) =>
+  a.shotId === b.shotId && a.beatId === b.beatId && (a.lineId ?? "") === (b.lineId ?? "") && a.category === b.category &&
+  a.amount === b.amount && a.estimateListMpt === b.estimateListMpt && (a.text ?? "") === (b.text ?? "");
+
+export interface MediaPlan {
+  items: MediaItem[];
+  pool: { name: string; balanceMpt: number } | null;
+  short: boolean;
+}
+
+@Injectable()
+export class MediaActions {
+  constructor(
+    private readonly board: BoardGenerateService,
+    private readonly assets: AssetsService,
+  ) {}
+
+  // ---------- 出卡 ----------
+
+  /**
+   * media_generate 的处理函数。staged:这一轮暂存的改动涉及的分镜(卡上提醒先应用)。
+   * 一项都生成不了时不出卡,把原因告诉模型;出首帧、视频时这几镜的画布板或作品的生成默认刚改、还没应用,也不出卡
+   * (卡按已应用的设置估价,会不准),请模型让用户先应用。
+   */
+  async propose(
+    owner: { userId: string; projectId: string; runId: string },
+    project: Project,
+    args: MediaGenerateArgs,
+    staged: StagedForMedia,
+  ): Promise<{ output: ToolOutput; card: boolean }> {
+    let targets: MediaTarget[];
+    try {
+      targets = resolveMediaTargets(project, args);
+    } catch (err) {
+      if (err instanceof ToolInputError) return { output: toolError(err.message), card: false };
+      throw err;
+    }
+    const unapplied = mediaSettingsPending(args.kind, targets, staged);
+    if (unapplied) return { output: toolError(unapplied), card: false };
+    const plan = await this.plan(owner, args.kind, targets, project);
+    const what = MEDIA_WHAT[args.kind];
+    const unit = MEDIA_UNIT[args.kind];
+    const answers: MediaAnswers = { ...(args.answers ?? {}) };
+    const possible = plan.items.filter((i) => ["go", "noImage", "unusable", "prefer"].includes(i.category));
+    const reasons = plan.items.filter((i) => !possible.includes(i)).map((i) => `${i.label}:${i.message ?? "这次不生成"}`);
+    if (possible.length === 0) {
+      return {
+        card: false,
+        output: { text: `没有可以${what}的${unit}:\n${reasons.slice(0, 20).map((r) => `- ${r}`).join("\n")}`, summary: `没有可以${what}的${unit}` },
+      };
+    }
+    const totals = mediaTotals(plan.items, answers);
+    const pending = targets.some((t) => staged.shots.has(t.shotId));
+    const proposal: MediaProposal = {
+      kind: "media_generate", media: args.kind,
+      shots: targets.map((t) => ({ id: t.shotId, title: t.title })),
+      items: plan.items, answers, count: totals.count, estimateMpt: totals.estimateMpt, pool: plan.pool, short: plan.short, pending,
+    };
+    const asks = mediaAsks(plan.items);
+    const byCat = (c: MediaItem["category"]) => plan.items.filter((i) => i.category === c).length;
+    const parts = [
+      `能直接生成 ${byCat("go")} ${unit}`,
+      asks.includes("prefer") ? `${byCat("prefer")} ${unit}首尾帧和参考图都接了,要用户选用哪边` : "",
+      asks.includes("unusable") ? `${byCat("unusable")} ${unit}接了用不上的图(${answers.unusable === "drop" ? "卡上先选了不带它" : "缺省跳过"})` : "",
+      asks.includes("noImage") ? `${byCat("noImage")} ${unit}一张图都没接(${answers.noImage === "go" ? "卡上先选了直接出" : "缺省跳过"})` : "",
+      reasons.length ? `${reasons.length} ${unit}这次不生成` : "",
+    ].filter(Boolean).join(",");
+    const from = plan.pool ? `,从${plan.pool.name}扣(现在余额 ${formatPoints(plan.pool.balanceMpt)})` : "";
+    const warn = plan.short ? "。用户的点数可能不够,卡上已经提醒" : "";
+    const pendingNote = pending ? "这几镜还有这一轮暂存的改动:用户要先应用改动,才能确认生成。" : "";
+    const reasonNote = reasons.length ? `\n不生成的:\n${reasons.slice(0, 12).map((r) => `- ${r}`).join("\n")}${reasons.length > 12 ? `\n- 另外还有 ${reasons.length - 12} 项` : ""}` : "";
+    return {
+      card: true,
+      output: {
+        text: `已向用户出确认卡:${what},${parts};按卡上现在的选择生成 ${totals.count} ${unit},预计约 ${formatPoints(totals.estimateMpt)}${from}${warn}。${pendingNote}` +
+          `用户点确认后在后台生成,进度和结果下一轮开头告诉你;这一轮到此结束,不用再说别的。${reasonNote}`,
+        summary: `${what} ${totals.count} ${unit},等你确认`,
+        details: { action: proposal },
+      },
+    };
+  }
+
+  /**
+   * 逐项预检、估价(出卡和确认时重算共用)。staged:带着暂存改动的作品(出卡时给,配音按它的台词算);
+   * 确认时不给,按库里的算(那时改动已经应用,两边一样)。
+   */
+  async plan(owner: { userId: string; projectId: string; runId: string }, media: MediaKind, targets: readonly MediaTarget[], staged?: Project): Promise<MediaPlan> {
+    const rows = await db.select({ slug: cShots.slug, title: cShots.title, doc: cShots.doc, board: cShots.board }).from(cShots)
+      .where(and(eq(cShots.projectId, owner.projectId), inArray(cShots.slug, targets.map((t) => t.shotId))));
+    const saved = new Map(rows.map((r) => [r.slug, { title: r.title, doc: readShotDoc(r.slug, r) }]));
+    return media === "voice" ? this.planVoice(owner, targets, saved, staged) : this.planBoard(owner, media, targets, saved);
+  }
+
+  private async planBoard(owner: { userId: string; projectId: string; runId: string }, media: "frame" | "video", targets: readonly MediaTarget[], saved: Map<string, { title: string | null; doc: ShotDoc }>): Promise<MediaPlan> {
+    const items: MediaItem[] = [];
+    const inDb: Array<{ shotId: string; beatId: string; at: number }> = [];
+    for (const t of targets) {
+      const doc = saved.get(t.shotId)?.doc;
+      for (const beatId of t.beats) {
+        const index = doc?.beats.findIndex((b) => b.id === beatId) ?? -1;
+        if (index < 0) {
+          items.push({ shotId: t.shotId, beatId, label: `「${t.title}」的新拍`, category: "blocked", message: STAGED, amount: 0, estimateListMpt: null, estimateMpt: null });
+          continue;
+        }
+        inDb.push({ shotId: t.shotId, beatId, at: items.length });
+        items.push({ shotId: t.shotId, beatId, label: "", category: "blocked", amount: 0, estimateListMpt: null, estimateMpt: null });
+      }
+    }
+    let pool: MediaPlan["pool"] = null;
+    let short = false;
+    if (inDb.length > 0) {
+      const summary = await this.board.batch(owned(owner.userId), owner.projectId, {
+        idempotencyKey: `assistant-preview-${owner.runId}`.slice(0, 64), kind: media, preview: true, originRunId: owner.runId,
+        items: inDb.map(({ shotId, beatId }) => ({ shotId, beatId })),
+      });
+      if (summary.status !== "summary") throw new Error("预览没有返回汇总");
+      summary.items.forEach((s, i) => {
+        const at = inDb[i]!.at;
+        items[at] = {
+          shotId: s.shotId, beatId: s.beatId, label: s.label, category: s.category, ...(s.message ? { message: s.message } : {}),
+          amount: s.amount, estimateListMpt: s.estimateListMpt, estimateMpt: s.estimateMpt,
+        };
+      });
+      const first = summary.pools[0] ?? summary.options[0];
+      pool = first ? { name: first.name, balanceMpt: Math.max(0, first.balanceMpt) } : null;
+      short = summary.shortMpt > 0;
+    }
+    return { items, pool, short };
+  }
+
+  private async planVoice(owner: { userId: string; projectId: string; runId: string }, targets: readonly MediaTarget[], saved: Map<string, { title: string | null; doc: ShotDoc }>, staged?: Project): Promise<MediaPlan> {
+    const items: MediaItem[] = [];
+    const costs: Array<BatchCost | undefined> = [];
+    for (const t of targets) {
+      const content = staged?.shots.find((s) => s.id === t.shotId) ?? saved.get(t.shotId)?.doc;
+      const where = new Map((content?.beats ?? []).flatMap((b, bi) => b.dialogue.map((l, li) => [l.id, { beatId: b.id, bi, li, line: l }] as const)));
+      const ask: Array<{ beatId: string; lineId: string }> = [];
+      const at: number[] = [];
+      for (const l of t.lines) {
+        const hit = saved.has(t.shotId) ? where.get(l.lineId) : undefined;
+        if (!hit) {
+          items.push({ shotId: t.shotId, beatId: l.beatId, lineId: l.lineId, label: `「${t.title}」的新台词`, category: "noVoice", message: STAGED, amount: 0, estimateListMpt: null, estimateMpt: null });
+          costs.push(undefined);
+          continue;
+        }
+        const label = `「${t.title}」第 ${hit.bi + 1} 拍第 ${hit.li + 1} 句`;
+        const text = clip(hit.line.text, 40);
+        if (!l.named && hit.line.voice && hit.line.voice.text === hit.line.text) {
+          items.push({ shotId: t.shotId, beatId: hit.beatId, lineId: l.lineId, label, text, category: "done", message: "已经配好了(原文没变)", amount: 0, estimateListMpt: null, estimateMpt: null });
+          costs.push(undefined);
+          continue;
+        }
+        ask.push({ beatId: hit.beatId, lineId: l.lineId });
+        at.push(items.length);
+        items.push({ shotId: t.shotId, beatId: hit.beatId, lineId: l.lineId, label, text, ...(l.named ? { named: true } : {}), category: "go", amount: 0, estimateListMpt: null, estimateMpt: null });
+        costs.push(undefined);
+      }
+      if (ask.length === 0) continue;
+      const stagedShot = staged?.shots.find((s) => s.id === t.shotId);
+      const plans = await this.assets.planVoices(owned(owner.userId), owner.projectId, t.shotId, ask, stagedShot ? { content: stagedShot } : {});
+      plans.forEach((p, i) => {
+        const k = at[i]!;
+        if (p.problem) {
+          items[k] = { ...items[k]!, category: "noVoice", message: p.problem };
+          return;
+        }
+        // 卡上写台词的字数;估价按渠道的计费字符数(汉字算 2 个)
+        items[k] = { ...items[k]!, amount: [...(p.text ?? "")].length };
+        costs[k] = { kind: "audio", skill: VOICE_SKILL, amount: 1, characters: speechBillingChars(p.text ?? "") };
+      });
+    }
+    const summary = costs.some(Boolean) ? await summarizeCosts(owner.userId, costs, undefined, "assistant") : null;
+    if (summary) summary.items.forEach((s, i) => {
+      if (costs[i]) items[i] = { ...items[i]!, estimateListMpt: s.estimateListMpt, estimateMpt: s.estimateMpt };
+    });
+    const first = summary?.pools[0] ?? summary?.options[0];
+    return { items, pool: first ? { name: first.name, balanceMpt: Math.max(0, first.balanceMpt) } : null, short: (summary?.shortMpt ?? 0) > 0 };
+  }
+
+  // ---------- 确认 ----------
+
+  /**
+   * 确认前的检查,返回确认时的回答:要选的项选了;这几镜在这个对话里没有没应用的改动;按最新内容重算,和卡上一致。
+   * proposedBy:出这张卡的那一轮(重算时估价按小秘书发起的挑池顺序)。
+   */
+  async checkConfirm(owner: { userId: string; projectId: string; threadId: string }, proposal: MediaProposal, chosen: MediaAnswers | undefined, proposedBy: string): Promise<MediaAnswers> {
+    const answers: MediaAnswers = { ...proposal.answers, ...(chosen ?? {}) };
+    if (mediaAsks(proposal.items).includes("prefer") && !answers.prefer) {
+      throw new BadRequestException("有的拍首尾帧和参考图都接了:先在卡上选用哪边,再确认");
+    }
+    const shotIds = proposal.shots.map((s) => s.id);
+    const pending = await db.select({ id: cAssistantChangesets.id }).from(cAssistantChangesets).where(and(
+      eq(cAssistantChangesets.threadId, owner.threadId), eq(cAssistantChangesets.status, "pending"),
+      sql`exists (select 1 from jsonb_array_elements(${cAssistantChangesets.ops}) as c where c->>'res' in ('shot', 'newshot') and c->>'shot' in (${sql.join(shotIds.map((s) => sql`${s}`), sql`, `)}))`,
+    )).limit(1);
+    if (pending.length > 0) throw new ConflictException("这几镜还有小秘书改了但还没应用的内容:先在改动卡片上应用或放弃,再确认生成");
+    const targets: MediaTarget[] = proposal.shots.map((s) => {
+      const mine = proposal.items.filter((i) => i.shotId === s.id);
+      return {
+        shotId: s.id, title: s.title,
+        beats: [...new Set(mine.map((i) => i.beatId))],
+        lines: mine.flatMap((i) => (i.lineId ? [{ beatId: i.beatId, lineId: i.lineId, named: i.named === true }] : [])),
+      };
+    });
+    const fresh = await this.plan({ userId: owner.userId, projectId: owner.projectId, runId: proposedBy }, proposal.media, targets);
+    const same = fresh.items.length === proposal.items.length && fresh.items.every((it, i) => sameItem(it, proposal.items[i]!));
+    if (!same) throw new ConflictException("分镜内容在出卡之后变了,这张卡不能用了:跟小秘书说一声,让她按最新内容重新出一张");
+    return answers;
+  }
+
+  // ---------- 受理 ----------
+
+  /**
+   * 动作轮里受理:出首帧、视频整批受理(画布板批量,幂等键由运行 id 推出);配音逐镜受理,一镜受理不了的记下原因,
+   * 一镜都没受理成才算失败。受理的任务记在这一轮名下(来源 assistant)。
+   */
+  async accept(run: CAssistantRunRow, record: ActionRecord, proposal: MediaProposal): Promise<ActionRecord> {
+    const answers = record.answers ?? proposal.answers;
+    const owner = owned(run.userId);
+    const projectId = run.projectId!;
+    const candidates = proposal.items.filter((i) => ["go", "noImage", "unusable", "prefer"].includes(i.category));
+    const notSent = proposal.items.length - candidates.length;
+    if (proposal.media !== "voice") {
+      const res = await this.board.batch(owner, projectId, {
+        idempotencyKey: `assistant-${run.id}`, kind: proposal.media, answers, originRunId: run.id,
+        items: candidates.map((i) => ({ shotId: i.shotId, beatId: i.beatId })),
+      });
+      if (res.status !== "accepted") throw new Error("首尾帧和参考图用哪边没有选");
+      return { ...record, answers, assets: res.assetIds, skipped: notSent + res.skipped.length, notices: res.notices.slice(0, 20) };
+    }
+    const voices: VoiceFollow[] = [];
+    const notices: string[] = [];
+    for (const shot of proposal.shots) {
+      const lines = candidates.filter((i) => i.shotId === shot.id && i.lineId).map((i) => ({ beatId: i.beatId, lineId: i.lineId! }));
+      if (lines.length === 0) continue;
+      try {
+        const r = await this.assets.generateVoices(owner, projectId, shot.id, lines, { originRunId: run.id });
+        for (const a of r.accepted) voices.push({ assetId: a.assetId, shotId: shot.id, beatId: a.beatId, lineId: a.lineId, text: a.text, state: "pending" });
+      } catch (err) {
+        notices.push(`「${shot.title}」没有受理:${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+    if (voices.length === 0 && notices.length > 0) throw new Error(notices.join(";"));
+    return { ...record, answers, assets: voices.map((v) => v.assetId), voices, skipped: notSent + (candidates.length - voices.length), notices };
+  }
+
+  // ---------- 进度与写回 ----------
+
+  /** 受理之后各任务现在的状态;配音以写回为准(生成好了还没写回的算在生成中) */
+  async progress(record: ActionRecord): Promise<MediaProgress | null> {
+    const ids = record.assets ?? [];
+    if (record.kind !== "media_generate" || ids.length === 0) return null;
+    if (record.voices) {
+      const count = (s: VoiceFollow["state"]) => record.voices!.filter((v) => v.state === s).length;
+      return { ready: count("written") + count("changed"), failed: count("failed"), pending: count("pending"), written: count("written"), changed: count("changed") };
+    }
+    const rows = await db.select({ status: cAssets.status }).from(cAssets).where(inArray(cAssets.id, ids));
+    const ready = rows.filter((r) => r.status === "ready").length;
+    const failed = rows.filter((r) => r.status === "failed").length + (ids.length - rows.length);
+    return { ready, failed, pending: ids.length - ready - failed, written: 0, changed: 0 };
+  }
+
+  /**
+   * 配音的服务端写回:找出小秘书受理、还没写回的配音,生成好的收进作品,按台词 id 找到这一句,原文没变才经分镜操作服务写进去;
+   * 台词改了、不在了的标 changed(音频留在素材里);生成失败或等太久的标 failed。可以重复调,已经处理过的不再动。
+   */
+  async followVoices(): Promise<number> {
+    const runs = await db.select().from(cAssistantRuns).where(and(
+      sql`${cAssistantRuns.action}->>'kind' = 'media_generate'`,
+      sql`${cAssistantRuns.action}->'voices' @> '[{"state":"pending"}]'::jsonb`,
+    ));
+    let changed = 0;
+    for (const run of runs) {
+      try {
+        changed += await this.followRun(run);
+      } catch (err) {
+        log.warn(`小秘书配音写回失败: ${err instanceof Error ? err.message : String(err)}`, { runId: run.id });
+      }
+    }
+    return changed;
+  }
+
+  private async followRun(run: CAssistantRunRow): Promise<number> {
+    const voices = ((run.action as ActionRecord).voices ?? []).filter((v) => v.state === "pending");
+    const rows = await db.select({ id: cAssets.id, status: cAssets.status }).from(cAssets).where(inArray(cAssets.id, voices.map((v) => v.assetId)));
+    const status = new Map(rows.map((r) => [r.id, r.status]));
+    const expired = Date.now() - run.createdAt.getTime() > VOICE_FOLLOW_MS;
+    const outcome = new Map<string, VoiceFollow["state"]>();
+    for (const v of voices) {
+      const s = status.get(v.assetId);
+      if (s === "failed" || s === undefined) { outcome.set(v.assetId, "failed"); continue; }
+      if (s !== "ready") { if (expired) outcome.set(v.assetId, "failed"); continue; }
+      outcome.set(v.assetId, await this.writeBack(run, v));
+    }
+    if (outcome.size === 0) return 0;
+    // 只改这几句的状态(别的进程同时在写也不会覆盖掉)
+    await db.transaction(async (tx) => {
+      const [row] = await tx.select({ action: cAssistantRuns.action }).from(cAssistantRuns).where(eq(cAssistantRuns.id, run.id)).for("update");
+      const record = row?.action as ActionRecord | null;
+      if (!record?.voices) return;
+      const next = record.voices.map((v) => (v.state === "pending" && outcome.has(v.assetId) ? { ...v, state: outcome.get(v.assetId)! } : v));
+      await tx.update(cAssistantRuns).set({ action: { ...record, voices: next } }).where(eq(cAssistantRuns.id, run.id));
+    });
+    return outcome.size;
+  }
+
+  /** 写回一句:收进作品,台词还在、原文没变才写;已经是这段音频的算写过了 */
+  private async writeBack(run: CAssistantRunRow, v: VoiceFollow): Promise<VoiceFollow["state"]> {
+    const projectId = run.projectId!;
+    await this.assets.adopt(owned(run.userId), projectId, v.assetId);
+    return db.transaction(async (tx) => {
+      // 和应用改动、批量生成一样先锁作品再锁分镜
+      await tx.select({ id: cProjects.id }).from(cProjects).where(eq(cProjects.id, projectId)).for("update");
+      const repo = new ProjectsRepository(tx as unknown as typeof db, true);
+      const row = await repo.lockShotRow(projectId, v.shotId);
+      if (!row) return "changed";
+      const doc = readShotDoc(v.shotId, row);
+      const beat = doc.beats.find((b) => b.dialogue.some((l) => l.id === v.lineId));
+      const line = beat?.dialogue.find((l) => l.id === v.lineId);
+      if (!beat || !line || line.text !== v.text) return "changed";
+      if (line.voice?.asset.assetId === v.assetId) return "written";
+      const op = setOp(doc, { kind: "line", beat: beat.id, line: v.lineId }, "voice", { asset: { assetId: v.assetId }, text: v.text });
+      if (!op) return "changed";
+      const r = await applyShotOps(repo, { projectId, slug: v.shotId, userId: run.userId, ops: [op], restorePoint: "idle" });
+      return r.outcomes.every((o) => o.status === "applied") ? "written" : "changed";
+    });
+  }
+}

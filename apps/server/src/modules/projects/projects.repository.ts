@@ -282,17 +282,20 @@ export class ProjectsRepository {
     return rows.length > 0;
   }
 
-  /** 追加一条编辑历史(append-only)。doc 统一为 { graph } 包装(按线记录,ADR-028) */
+  /**
+   * 追加一条编辑历史(append-only)。doc 统一为 { graph } 包装(按线记录,ADR-028);
+   * by = "assistant":这是小秘书改这条线之前留的(ADR-088,记在 doc 里,不加新的 source 取值)
+   */
   async appendHistory(
     projectId: string,
     storylineSlug: string,
     graph: unknown,
-    input: { source: "autosave" | "manual" | "restore"; createdBy: string },
+    input: { source: "autosave" | "manual" | "restore"; createdBy: string; by?: "assistant" },
   ): Promise<void> {
     await this.conn.insert(cProjectHistory).values({
       projectId,
       storylineSlug,
-      doc: { graph },
+      doc: { graph, ...(input.by ? { by: input.by } : {}) },
       source: input.source,
       createdBy: input.createdBy,
     });
@@ -302,7 +305,7 @@ export class ProjectsRepository {
   async listHistory(
     projectId: string,
     storylineSlug: string,
-  ): Promise<{ id: string; graph: unknown; source: string; createdAt: Date }[]> {
+  ): Promise<{ id: string; graph: unknown; source: string; by: "assistant" | null; createdAt: Date }[]> {
     const rows = await this.conn
       .select({
         id: cProjectHistory.id,
@@ -318,6 +321,7 @@ export class ProjectsRepository {
       id: r.id,
       graph: (r.doc as { graph?: unknown }).graph ?? null,
       source: r.source,
+      by: (r.doc as { by?: unknown }).by === "assistant" ? "assistant" as const : null,
       createdAt: r.createdAt,
     }));
   }
@@ -421,14 +425,27 @@ export class ProjectsRepository {
   /** 建分镜(slug = Shot.id;title 冗余列 + doc 事实源) */
   async createShot(
     projectId: string,
-    input: { slug: string; title: string | null; doc: unknown },
+    input: { slug: string; title: string | null; doc: unknown; board?: unknown },
   ): Promise<void> {
     await this.conn.insert(cShots).values({
       projectId,
       slug: input.slug,
       title: input.title,
       doc: input.doc,
+      ...(input.board !== undefined ? { board: input.board } : {}),
     });
+  }
+
+  /**
+   * 删一条分镜行(只有撤销小秘书新建的分镜用,ADR-088;调用方已经锁住这一行并核对过内容)。
+   * 版本号对不上返回 false。恢复点和保存批次按分镜 id 记,留着到期清理。
+   */
+  async deleteShot(projectId: string, slug: string, revision: number): Promise<boolean> {
+    const rows = await this.conn
+      .delete(cShots)
+      .where(and(eq(cShots.projectId, projectId), eq(cShots.slug, slug), eq(cShots.revision, revision)))
+      .returning({ slug: cShots.slug });
+    return rows.length > 0;
   }
 
   /** 分镜原始行(轻表层之上带 doc;service 层负责旧结构懒迁移后组意图) */
@@ -623,6 +640,14 @@ export class ProjectsRepository {
     return res[0];
   }
 
+  /** 删实体卡(只有小秘书撤销「新建条目」时用;调用方已核对内容没被改过) */
+  async deleteCodex(projectId: string, slug: string): Promise<boolean> {
+    const rows = await this.conn
+      .delete(cCodexEntities)
+      .where(and(eq(cCodexEntities.projectId, projectId), eq(cCodexEntities.slug, slug)))
+      .returning({ slug: cCodexEntities.slug });
+    return rows.length > 0;
+  }
 }
 
 /** 行 → 契约视图(时间戳 ISO 化;camelCase 已对齐;coverUrl 默认 null,service 列表/详情按需解析覆盖) */

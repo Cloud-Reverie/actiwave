@@ -1,0 +1,29 @@
+/**
+ * @actiwave/assistant:AI 小秘书的纯逻辑(ADR-086),不依赖 Nest 和数据库。
+ * 设置与限额、人设、系统提示与作品上下文、能力注册表的公共部分、P0 的读类工具。
+ */
+export * from "./settings";
+export * from "./personas";
+export * from "./prompt";
+export * from "./tools";
+export * from "./format";
+export * from "./search";
+export * from "./read-tools";
+export * from "./codex-ops";
+export * from "./changeset";
+export * from "./describe";
+export * from "./edit-tools";
+export * from "./edit-refs";
+export * from "./shot-rows";
+export * from "./structure-tools";
+export * from "./l10n";
+export * from "./l10n-tools";
+export * from "./actions";
+export * from "./media";
+export * from "./draft-tools";
+export * from "./memo";
+export * from "./direct";
+export * from "./gen";
+export * from "./board-view";
+export * from "./board-tools";
+export * from "./asset-list";

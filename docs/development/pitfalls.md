@@ -1,6 +1,6 @@
 # 技术坑清单
 
-> 随代码版本化的坑单。**ID 即身份**:分配后不变、不复用,新条目取下一个号(当前最大 P-136),写进对应分类并在索引加一行。代码注释与文档一律按 ID 引用(如 `P-06`)。
+> 随代码版本化的坑单。**ID 即身份**:分配后不变、不复用,新条目取下一个号(当前最大 P-139),写进对应分类并在索引加一行。代码注释与文档一律按 ID 引用(如 `P-06`)。
 >
 > 守卫写在诱惑现场(代码注释);决策叙事进 [ADR](../adr/README.md);本机环境与运维凭据不入库,放工作区 memory/。
 
@@ -19,6 +19,7 @@
 | P-44 | 依赖、构建与类型检查 | 常驻 `tsup --watch` 会把 git stash/checkout 窗口里的旧 src 编进 dist(「dist 与 src 不一致」幽灵);server 的 `tsc --watch` 会对被换掉的文件永久失聪 | 现行 |
 | P-45 | 依赖、构建与类型检查 | agent 包改动后跑 `pnpm --filter @actiwave/agent typecheck`(e2e 不覆盖它) | 现行 |
 | P-130 | 依赖、构建与类型检查 | Next 15.5 自带的 React 有水合「重放」bug:外框元素等服务端数据流时被重放,同一段 HTML 被认领两次,整页打开偶发 React #418、改为浏览器重画 | 已修复:升级到 Next 16(ADR-075,2026-12-14) |
+| P-137 | 依赖、构建与类型检查 | tsup 打包带 `sideEffects` 白名单的依赖(Pi)时,esbuild 删掉模块初始化调用,运行时报「不是构造函数」 | 现行 |
 | P-04 | NestJS 与服务端 | tsx(及一切 esbuild 系)不发装饰器元数据 | 现行 |
 | P-05 | NestJS 与服务端 | DI 注入的类必须值导入 | 现行 |
 | P-36 | NestJS 与服务端 | drizzle 把驱动错误包进 cause:唯一约束冲突的 code 在 err.cause.code | 现行 |
@@ -58,6 +59,7 @@
 | P-65 | 本地开发与工程纪律 | 集成测试不得重建固定库 | 现行 |
 | P-85 | 本地开发与工程纪律 | Playwright `getByRole("alert")` 会先命中 Next.js 的路由播报节点 | 现行 |
 | P-106 | 本地开发与工程纪律 | 推送前没跑 CI 里的 `pnpm check:colors`,裸色值到 CI 才被拦下,后面的测试全被跳过 | 现行 |
+| P-139 | 本地开发与工程纪律 | 本地 `next dev` 的 `/api` 转发把 SSE 压缩后攒着,事件整轮结束才一起到 | 现行 |
 | P-12 | Docker、部署与生产运维 | `.dockerignore` 必须排除 `**/.env` | 现行 |
 | P-13 | Docker、部署与生产运维 | server 生产镜像新增 workspace 依赖时,运行层要补 COPY | 现行 |
 | P-14 | Docker、部署与生产运维 | pnpm workspace 下 next standalone 的 server.js 在 `.next/standalone/apps/web/server.js` | 现行 |
@@ -120,6 +122,7 @@
 | P-105 | Web UI 与 React Flow | 只在 effect 清理函数里置 false 的挂载标记,开发模式 StrictMode 挂载、卸载、再挂载后一直是 false,异步结果全被丢掉;生产里看不出来 | 现行 |
 | P-108 | Web UI 与 React Flow | 编辑器只在首次拿到数据时初始化,回到页面先用缓存初始化、后台重取的新摘要被丢掉,侧栏拿旧意图和旧版本去保存 | 现行 |
 | P-109 | 数据库、迁移与契约 | 改编复制来的图组槽位没有 `prompt`(源快照有意不带原作者提示词),资产信息照原样输出,创作端契约要求字符串,解析失败后面板一直停在「生成中」 | 现行 |
+| P-138 | 数据库、迁移与契约 | zod 4 的 `.partial()` 照样给省掉的项填 `.default()` 的默认值:「只改给出的项」的写入接口一次改一项,其他项全被冲回默认 | 现行 |
 | P-110 | 播放器与导出 | 新流程接管一页的按钮(章节结算接管结局页)时只搬了已知的几个,别的功能挂在那页的按钮(「去关键选择处」)悄悄消失;单功能的测试夹具没有章节,测不出组合 | 现行 |
 | P-111 | 播放器与导出 | 壳自检按后缀收媒体,把纹样包声明里的相对文件名也当图片去加载,报出假失败 | 已修复:只收地址(2026-11-29) |
 | P-112 | 播放器与导出 | Windows 导出 App 设 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` 或注册表覆盖项都开不了远程调试端口:wry 总会自己设附加参数,浏览器进程只认它 | 现行 |
@@ -198,6 +201,11 @@ FlowEdge 里写了 `curvature: props.curvature`,本地没跑 tsc,部署生产构
 - 现象:生产构建下整页打开(不是站内跳转)偶发 `Minified React error #418`(args HTML),路由、窗口尺寸都随机,同一页刷新就好;本地 `ui-acceptance.pw.ts` 的「all route families…」约每 300 次打开 2–6 次,main 上同样时好时坏。出错后 React 丢掉服务端 HTML、整页在浏览器重画(会闪一下,首屏变慢)。
 - 根因:React 的 bug,不是业务代码。页面主体(服务端组件)经 RSC 流送达;浏览器水合到 `SiteFrame` 里的 `div.site-content` / `div.admin-main` 时,主体那段流还没到,React 先挂起,等它到了再「重放」这个 div。重放时没把水合游标退回来,div 又从自己的第一个子节点认领一次:子节点是 `<main>` 就直接 #418;子节点恰好也是 div(创作端守卫的 `div.loading`)就错位认领,下一层的 `div.loading` 再报 #418。是否触发只看 HTML 流和脚本谁先到,所以随机。react-dom 19.3 的 `replaySuspendedUnitOfWork` 重放 HostComponent 前先把游标退回元素自身,修掉了;Next 15.5 自带 `19.2.0-canary-0bdb9206-20250818`,到 15.5.29 都没带上。
 - 对策:升级到 Next 16(ADR-075),自带的 React 19.3 canary 已含修复。以后再遇到随机 #418,先看自带 React 的 `replaySuspendedUnitOfWork` 有没有 `fiber === hydrationParentFiber` 这段。排查方法:`next build --no-mangling`,在独立部署副本的静态 chunk 里给 `throwOnHydrationMismatch` 插日志,打出 fiber 链与 `nextHydratableInstance`;游标指向「正在水合的元素自己的第一个子节点」就是这个 bug。
+
+#### P-137 · tsup 打包带 `sideEffects` 白名单的依赖(Pi)时,esbuild 删掉模块初始化调用,运行时报「不是构造函数」(2026-12-19,ADR-086)
+- 症状:`packages/assistant-kernel` 把 `@earendil-works/pi-ai` 打进 dist 后,一跑就是 `TypeError: ModelsImpl is not a constructor`;源码直接跑(vitest)一切正常。
+- 根因:Pi 的 package.json 用 `sideEffects` 白名单标了哪些文件有副作用。esbuild 打包时把 ESM 转成 `__esm` 懒初始化,又按这个标记认定某些 `init_xxx()` 调用没有副作用而删掉,类在用到时还没初始化。
+- 对策:适配包的 tsup 配置里 `esbuildOptions(o) { o.ignoreAnnotations = true }`,不理会 `sideEffects` 和 `/* @__PURE__ */` 标记(包体几乎不变)。升级 Pi 或换打包器后,用 dist(ESM 和 CJS 各一次)跑一轮 scripted 模型确认能用,不要只跑源码的单测。
 
 ### NestJS 与服务端
 
@@ -418,6 +426,11 @@ Beat schema 拍平重定义后,旧 doc(带 kind 等旧字段)`safeParse` **仍�
 - 根因:drizzle-orm 的 postgres-js 驱动在 `drizzle(client)` 时把 `client.options` 里 json(114)、jsonb(3802)和日期类型的解析、序列化换成原样透传(它自己负责编码),直接改的是传进来的那个连接,不是副本。
 - 对策:内容迁移一律按文本读写 JSON 列:读 `col::text` 再 `JSON.parse`,写 `${JSON.stringify(v)}::text::jsonb`(参数按 text 推断,不触发 P-46 的二次编码);时间用库里的 `now()`,不传 JS 日期;要读时间列时按 ISO 文本读(`to_char(col at time zone 'UTC', ...)`),拿到的不是 `Date`(第 2A 期迁移首帧时踩到:`row.created_at.getTime` 不是函数)。这样和连接有没有被 drizzle 包过无关。`content-migration.integration.test.ts` 在被 drizzle 包过的连接上跑整套迁移。
 
+#### P-138 · zod 4 的 `.partial()` 给省掉的项填默认值,「只改给出的项」变成「其他项全回默认」(2026-12-19,ADR-086)
+- 症状:小秘书后台设置 `PATCH {turnCostLimitMilli: 100}` 之后总开关被关掉、各项限额回到默认值;只有一次改全部项时看起来正常。
+- 根因:设置结构每项都带 `.default()`,写入结构用 `Schema.partial()` 派生。zod 4 里可选包着默认值时,缺的键照样解析成默认值(zod 3 是 undefined),合并 `{...现值, ...patch}` 就把没提到的项全覆盖了。类型上看不出来。
+- 对策:写入结构从每项的内层类型派生,不带默认值:`schema.unwrap().optional()`(`packages/assistant/src/settings.ts` 的 `AssistantSettingsPatchSchema`),单元测试断言 `parse({})` 是 `{}`。以后带默认值的结构要派生「部分更新」结构时都这样写。
+
 ### 任务队列(pg-boss)
 
 #### P-32 · pg-boss v10:未 createQueue 的队列 send 静默返回 null
@@ -493,6 +506,11 @@ Beat schema 拍平重定义后,旧 doc(带 kind 等旧字段)`safeParse` **仍�
 - 现象:播放器皮肤第二期第三批(ADR-063 C7～C9)本地跑过单测、集成测试、web 构建和截图矩阵，推送后 CI 仍在 `pnpm check:colors` 失败:C8 待机预览和 C9 画卷预览在 `apps/web/styles/management.css` 各写了一处 `background: #000`。CI 遇到第一个失败就停，后面的 `check:shell`、`test:unit`、`test:integration` 都被跳过，只能补一个修复提交再等一轮 CI,发布因此推迟。
 - 根因:`check:colors`(禁止裸色值,ADR-053)和 `check:shell`(通用壳盖章指纹,见 P-94)是 CI 里单独的步骤，不包含在 `pnpm build`、`typecheck`、`test` 里。next build 不检查色值；截图矩阵也比不出差别，因为 `#000` 与应改用的 `--media-bg` 取值相同。
 - 对策:推送前按 `.github/workflows/ci.yml` 的顺序跑一遍:`pnpm build`、`pnpm typecheck`、`pnpm check:colors`、`pnpm check:shell`、`pnpm test:unit`、`pnpm test:integration`,退出码按 P-09 的方式看。两项检查各只要几秒。写颜色前先在 `apps/web/styles/tokens.css` 找语义变量(图片、视频预览的底色用 `--media-bg`),没有合适的再新增，规则见 [设计系统](../design/design-system.md)。
+
+#### P-139 · 本地 `next dev` 的 `/api` 转发把 SSE 压缩后攒着,事件整轮结束才一起到(2026-12-19,ADR-086)
+- 现象:本地开发时小秘书面板一直显示「正在看」,读取进度和正文都不动,一轮结束后一次刷出来。直连 server(:3001)或用 curl 经 :3002 看事件流都是逐条到的。
+- 根因:浏览器请求带 `accept-encoding: gzip`,`next dev` 的转发给 `text/event-stream` 响应加了 `Content-Encoding: gzip`,压缩流攒够一块才往外写。curl 默认不要压缩,所以复现不出来。生产经 nginx(`/api/` 已关 `proxy_buffering`,不压缩 SSE)不受影响。
+- 对策:`GenerationStream` 打开事件流时设 `cache-control: no-cache, no-transform`(压缩中间件见到 `no-transform` 不压缩)和 `x-accel-buffering: no`(nginx 不缓冲)。以后新加的流式接口都经 `GenerationStream`,或带上这两个头。排查流式问题时用浏览器或带 `-H 'accept-encoding: gzip'` 的 curl,看响应头里有没有 `Content-Encoding`。
 
 ### Docker、部署与生产运维
 

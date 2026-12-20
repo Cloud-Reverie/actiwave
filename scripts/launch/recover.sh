@@ -60,7 +60,7 @@ case "$STATE" in
         since=$(psql_in "$DB_NAME" "select (now() - interval '5 minutes')::text")
         verify_opened "$since"; verified=$?
         finish_successful_launch
-        record_set "$REC" outcome "恢复命令:继续确认并开放$([[ $verified == 0 ]] && echo ",三个服务都在接活" || echo ",但开放之后的确认没过")"
+        record_set "$REC" outcome "恢复命令:继续确认并开放$([[ $verified == 0 ]] && echo ",四个服务都在接活" || echo ",但开放之后的确认没过")"
         set_phase "$REC" "$([[ $verified == 0 ]] && echo done || echo opened-unconfirmed)"
         exit "$verified"
       fi

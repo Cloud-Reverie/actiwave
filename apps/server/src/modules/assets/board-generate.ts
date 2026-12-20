@@ -78,6 +78,7 @@ import { AssetsService } from "./assets.service";
 import { WAIST_UP_FRAME_HINT, guardFramePrompt } from "./frame-prompt";
 import { beatKey, roundKeyOf } from "./frame-wall";
 import { imageUsable } from "./usable-image";
+import { summarizeCosts, type BatchCost } from "./batch-summary";
 
 /** 一轮出几张候选(方案:一轮出 2 张);节点上记了 count 用它 */
 export const NODE_ROUND_DEFAULT = 2;
@@ -87,6 +88,8 @@ const FRAME_PROMPT_LIMIT = 2000;
 
 /** 进程内调用的参数(HTTP 的请求体加上小秘书用的来源运行 id) */
 export type BoardGenerateCall = BoardGenerateInput & { originRunId?: string };
+/** 批量生成的进程内参数:小秘书发起时带来源运行 id(估价按小秘书发起的挑池顺序,受理的任务记在那一轮名下,ADR-089) */
+export type BoardBatchCall = BoardBatchInput & { originRunId?: string };
 
 interface ModelPick {
   /** 模型标识 */
@@ -105,10 +108,6 @@ function roundSizeOf(node: Extract<BoardNode, { kind: "imageAi" }>): number {
   return Math.min(Math.max(node.count ?? NODE_ROUND_DEFAULT, 1), IMAGE_NODE_COUNT_MAX);
 }
 
-/** 估价要的东西:出几张图,或几秒视频 */
-type BatchCost =
-  | { kind: "image"; skill: string; modelKey?: string; amount: number; count: number }
-  | { kind: "video"; skill: string; modelKey?: string; amount: number; durationSec: number; resolution?: string };
 
 interface BatchPlan {
   category: BoardBatchCategory;
@@ -418,7 +417,7 @@ export class BoardGenerateService {
    * 出首帧:首帧口空着的拍建一个归属于它的 AI 图片节点接到首帧口(和在画布上从首帧口新建同一个操作);
    * 首帧口上是 AI 图片节点的出一轮;是上传的图或设定图的不用出图。视频:按这一拍的连线和模型。
    */
-  async batch(user: AuthUser, projectId: string, input: BoardBatchInput): Promise<BoardBatchResult> {
+  async batch(user: Pick<AuthUser, "id">, projectId: string, input: BoardBatchCall): Promise<BoardBatchResult> {
     const [project] = await db.select({ id: cProjects.id, stylePrompt: cProjects.stylePrompt, genDefaults: cProjects.genDefaults }).from(cProjects)
       .where(and(eq(cProjects.id, projectId), eq(cProjects.ownerId, user.id))).limit(1);
     if (!project) throw new NotFoundException("作品不存在(或不属于你)");
@@ -462,7 +461,7 @@ export class BoardGenerateService {
 
     const needsPrefer = !input.preview && planned.some((p) => p.category === "prefer") && !input.answers?.prefer;
     if (input.preview || needsPrefer) {
-      const summary = await this.summarize(user.id, planned.map((p) => p.cost), input.poolTypeId);
+      const summary = await summarizeCosts(user.id, planned.map((p) => p.cost), input.poolTypeId, input.originRunId ? "assistant" : "manual");
       return {
         status: "summary",
         items: planned.map((p, i) => ({
@@ -509,7 +508,8 @@ export class BoardGenerateService {
           for (const provenance of p.job!.provenances) {
             const [asset] = await tx.insert(cAssets).values({
               projectId, kind: input.kind === "video" ? "video" : "image", status: "pending", createdBy: user.id,
-              provenance: { ...provenance, revision, ...(input.poolTypeId ? { poolTypeId: input.poolTypeId } : {}) },
+              provenance: { ...provenance, revision, ...(input.poolTypeId ? { poolTypeId: input.poolTypeId } : {}),
+                ...(input.originRunId ? { originRunId: input.originRunId } : {}) },
             }).returning();
             if (!asset) throw new Error("资产受理失败");
             for (const run of await ensureGenerationExecutions(tx, asset)) await reserveGeneration(tx, run, asset.kind as GenerationKind);
@@ -665,70 +665,6 @@ export class BoardGenerateService {
     }
     notices.push(...hit.notices);
     return hit.model;
-  }
-
-  /**
-   * 批量确认的点数汇总(ADR-085):按受理时的售价估每一拍,再照受理的规则逐次挑额度池(手动发起的挑池顺序;一笔不拆,
-   * 一个池子不够了后面的换下一个;指定了额度池就只用它)。一拍出几张图就是几次调用,各挑各的。
-   * 返回每拍的标价和折后点数、预计扣哪种额度池,按额度池分组的合计,放不下的还差多少点,以及能选的额度池。
-   */
-  private async summarize(userId: string, costs: Array<BatchCost | undefined>, poolTypeId?: string) {
-    return db.transaction(async (tx) => {
-      const contexts = new Map<string, GenerationContext | null>();
-      const pending = new Map<string, number>();
-      const groups = new Map<string, { id: string; name: string; beats: number; amount: number; listMpt: number; chargeMpt: number; balanceMpt: number; discountPermille: number }>();
-      const options = new Map<string, { id: string; name: string; balanceMpt: number; discountPermille: number }>();
-      const seenPools = new Set<string>();
-      const items: Array<{ estimateListMpt: number | null; estimateMpt: number | null; pool: { id: string; name: string } | null }> = [];
-      let shortMpt = 0, totalMpt = 0, totalListMpt = 0;
-      const offer = (o: PoolOption) => {
-        const g = options.get(o.pool.poolTypeId) ?? { id: o.pool.poolTypeId, name: o.type.name, balanceMpt: 0, discountPermille: o.pool.discountPermille };
-        if (!seenPools.has(`opt:${o.pool.id}`)) { seenPools.add(`opt:${o.pool.id}`); g.balanceMpt += Math.max(0, o.balanceMpt); }
-        options.set(o.pool.poolTypeId, g);
-      };
-      for (const c of costs) {
-        if (!c) { items.push({ estimateListMpt: null, estimateMpt: null, pool: null }); continue; }
-        const key = `${c.kind}:${c.skill}:${c.modelKey ?? ""}`;
-        if (!contexts.has(key)) {
-          try { contexts.set(key, (await resolveGenerationContext(tx, c.skill, c.kind, c.modelKey)).context); } catch { contexts.set(key, null); }
-        }
-        const context = contexts.get(key);
-        let listMpt: number;
-        try {
-          if (!context) throw new Error("没有可用模型");
-          listMpt = c.kind === "image" ? quote(context, "image").listMpt
-            : quote(context, "video", { inputBytes: 0, video: { durationSec: c.durationSec, ...(c.resolution ? { resolution: c.resolution } : {}) } }).listMpt;
-        } catch { items.push({ estimateListMpt: null, estimateMpt: null, pool: null }); continue; }
-        const calls = c.kind === "image" ? c.count : 1;
-        const modelDiscountPermille = context!.discountPermille ?? 1000;
-        let charge = 0, first: { id: string; name: string } | null = null;
-        const counted = new Set<string>();
-        for (let i = 0; i < calls; i++) {
-          const pick = await pickPool(tx, { userId, initiator: "manual", skill: c.skill, modelKey: context!.modelKey, listMpt, modelDiscountPermille,
-            poolTypeId, pending });
-          for (const o of pick.eligible) offer(o);
-          if (!pick.picked) {
-            const need = discounted(listMpt, modelDiscountPermille, pick.eligible[0]?.pool.discountPermille ?? 1000, pick.planDiscountPermille);
-            charge += need; shortMpt += need;
-            continue;
-          }
-          const o = pick.picked.option;
-          pending.set(o.pool.id, (pending.get(o.pool.id) ?? 0) + pick.picked.chargeMpt);
-          charge += pick.picked.chargeMpt;
-          first ??= { id: o.pool.poolTypeId, name: o.type.name };
-          const g = groups.get(o.pool.poolTypeId) ?? { id: o.pool.poolTypeId, name: o.type.name, beats: 0, amount: 0, listMpt: 0, chargeMpt: 0, balanceMpt: 0,
-            discountPermille: o.pool.discountPermille };
-          if (!seenPools.has(o.pool.id)) { seenPools.add(o.pool.id); g.balanceMpt += o.balanceMpt; }
-          if (!counted.has(o.pool.poolTypeId)) { counted.add(o.pool.poolTypeId); g.beats += 1; }
-          g.amount += c.kind === "image" ? 1 : c.amount;
-          g.listMpt += listMpt; g.chargeMpt += pick.picked.chargeMpt;
-          groups.set(o.pool.poolTypeId, g);
-        }
-        items.push({ estimateListMpt: listMpt * calls, estimateMpt: charge, pool: first });
-        totalMpt += charge; totalListMpt += listMpt * calls;
-      }
-      return { items, pools: [...groups.values()], totalMpt, totalListMpt, shortMpt, options: [...options.values()] };
-    });
   }
 
   /** 这一镜各个 AI 图片节点出过的各轮候选(新→旧,一轮里按候选编号) */

@@ -106,7 +106,7 @@ export function HistoryControls({
           <li key={item.id}>
             <button type="button" onClick={() => setPending(item)}>
               <span className="graph-history-meta">
-                {fmt(item.createdAt)} · {nodes(item)} 节点
+                {fmt(item.createdAt)} · {nodes(item)} 节点{item.by === "assistant" ? " · 小秘书修改前" : ""}
               </span>
             </button>
           </li>

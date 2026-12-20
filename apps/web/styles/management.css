@@ -2146,3 +2146,77 @@
 .credit-delta.minus {
   color: var(--ink-dim);
 }
+
+/* 小秘书对话记录(管理员审计) */
+.asst-audit-ask {
+  max-width: 420px;
+}
+.asst-audit-ask > :first-child {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.asst-audit .mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+}
+.asst-audit-msgs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.asst-audit-msg {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.asst-audit-msg.user {
+  background: var(--bg-deep);
+}
+.asst-audit-text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.asst-audit-tool {
+  font-size: 13px;
+  border-top: 1px dashed var(--line);
+  padding-top: 6px;
+}
+.asst-audit-tool > summary {
+  cursor: pointer;
+}
+.asst-audit-tool[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.asst-audit-tool.bad > summary > span:first-child {
+  color: var(--danger);
+}
+.asst-audit-tool .task-prompt-full {
+  max-height: 260px;
+  overflow: auto;
+  font-size: 12px;
+}
+.asst-audit-changeset {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.asst-audit-changeset + .asst-audit-changeset {
+  margin-top: 12px;
+}
+.asst-audit .task-meta .link-btn {
+  padding: 0;
+  text-align: left;
+}

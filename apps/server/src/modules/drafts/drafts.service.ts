@@ -35,6 +35,11 @@ export const AiRecapSchema = z.object({
 
 const TYPE_LABELS = { character: "人物", item: "物品", scene: "地点", custom: "词条" } as const;
 
+/** 起草只用到发起人的 id */
+type Owner = Pick<AuthUser, "id">;
+/** 小秘书起草的(ADR-088):费用记在哪一轮名下、停止信号 */
+export interface DraftBy { runId: string; signal?: AbortSignal }
+
 @Injectable()
 export class DraftsService {
   constructor(
@@ -42,13 +47,15 @@ export class DraftsService {
     private readonly projects: ProjectsService,
   ) {}
 
-  /** 跑一次起草 skill;错误统一成创作端能直接显示的提示 */
-  private run<T>(skill: string, input: Record<string, unknown>, user: AuthUser, projectId: string, schema: ZodType<T>): Promise<T> {
-    return runDraftSkill(this.llm, skill, input, { userId: user.id, projectId, schema });
+  /** 跑一次起草 skill;错误统一成创作端能直接显示的提示。小秘书起草的(ADR-088)来源记 assistant、记在那一轮名下 */
+  private run<T>(skill: string, input: Record<string, unknown>, user: Owner, projectId: string, schema: ZodType<T>, by?: DraftBy): Promise<T> {
+    return runDraftSkill(this.llm, skill, input, {
+      userId: user.id, projectId, schema, ...(by ? { origin: "assistant" as const, originRef: by.runId, signal: by.signal } : {}),
+    });
   }
 
   /** 草稿还组装不出发布包(如还没有剧情线)时为 null */
-  private async bundleOrNull(user: AuthUser, projectId: string): Promise<PlayBundle | null> {
+  private async bundleOrNull(user: Owner, projectId: string): Promise<PlayBundle | null> {
     return this.projects.playdata(user, projectId).catch((err: unknown) => {
       if (err instanceof BadRequestException) return null;
       throw err;
@@ -56,9 +63,10 @@ export class DraftsService {
   }
 
   async codexEntry(
-    user: AuthUser,
+    user: Owner,
     projectId: string,
     input: { slug: string; current?: { title?: string; intro?: string; bio?: string } },
+    by?: DraftBy,
   ): Promise<CodexEntryDraft> {
     const context = await this.llm.ownedProjectContext(user, projectId);
     const { entities } = await this.projects.codexList(user, projectId);
@@ -89,6 +97,7 @@ export class DraftsService {
       user,
       projectId,
       AiCodexEntrySchema,
+      by,
     );
     const draft = {
       title: clip(data.title, DRAFT_LIMITS.title),
@@ -100,7 +109,7 @@ export class DraftsService {
     return draft;
   }
 
-  async codexLabels(user: AuthUser, projectId: string, input: { feeling?: string }): Promise<CodexLabelsDraft> {
+  async codexLabels(user: Owner, projectId: string, input: { feeling?: string }): Promise<CodexLabelsDraft> {
     const context = await this.llm.ownedProjectContext(user, projectId);
     const { entities } = await this.projects.codexList(user, projectId);
     const categories = (Object.keys(TYPE_LABELS) as Array<keyof typeof TYPE_LABELS>)
@@ -125,7 +134,7 @@ export class DraftsService {
     return { sets };
   }
 
-  async endingHint(user: AuthUser, projectId: string, input: { shot: string; storyline?: string }): Promise<EndingHintDraft> {
+  async endingHint(user: Owner, projectId: string, input: { shot: string; storyline?: string }, by?: DraftBy): Promise<EndingHintDraft> {
     const context = await this.llm.ownedProjectContext(user, projectId);
     const bundle = await this.projects.playdata(user, projectId);
     if (!endingLines(bundle, input.shot, input.storyline).length) throw new BadRequestException("这个分镜不是结局");
@@ -142,6 +151,7 @@ export class DraftsService {
       user,
       projectId,
       AiEndingHintSchema,
+      by,
     );
     const hint = clip(data.hint, DRAFT_LIMITS.hint);
     if (!hint) throw new BadGatewayException("AI 没有给出可用的提示,请重试");
@@ -156,7 +166,7 @@ export class DraftsService {
   }
 
   /** 回响(ADR-063 C7):说话人只取候选清单里的人物(写了名字也认),每人一条、至多三条;台词去掉 @ 后截到 120 字 */
-  async echoes(user: AuthUser, projectId: string, input: { shot: string; storyline?: string }): Promise<EchoesDraft> {
+  async echoes(user: Owner, projectId: string, input: { shot: string; storyline?: string }, by?: DraftBy): Promise<EchoesDraft> {
     const context = await this.llm.ownedProjectContext(user, projectId);
     const bundle = await this.projects.playdata(user, projectId);
     if (!endingLines(bundle, input.shot, input.storyline).length) throw new BadRequestException("这个分镜不是结局");
@@ -179,6 +189,7 @@ export class DraftsService {
       user,
       projectId,
       AiEchoesSchema,
+      by,
     );
     const slugOf = new Map(speakers.flatMap((s) => [[s.slug, s.slug], [s.name, s.slug]] as const));
     const used = new Set<string>();
@@ -200,7 +211,7 @@ export class DraftsService {
    * 说话人只取候选(写了名字也认);条件形状不对、引用了没声明的变量或类型不符的评语整条丢掉
    * (留着会变成无条件的那条,意思就反了);台词去掉 @ 后截到 120 字,完成事件截到 60 字;至多 6 条。
    */
-  async recap(user: AuthUser, projectId: string, input: { chapter: string }): Promise<RecapDraft> {
+  async recap(user: Owner, projectId: string, input: { chapter: string }, by?: DraftBy): Promise<RecapDraft> {
     const context = await this.llm.ownedProjectContext(user, projectId);
     const bundle = await this.projects.playdata(user, projectId);
     const chapters = bundle.chapters ?? [];
@@ -228,6 +239,7 @@ export class DraftsService {
       user,
       projectId,
       AiRecapSchema,
+      by,
     );
     const event = clip(data.event.replace(/@/g, ""), DRAFT_LIMITS.event);
     if (!event) throw new BadGatewayException("AI 没有给出完成事件,请重试");

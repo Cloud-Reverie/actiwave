@@ -47,7 +47,7 @@ psql_real() { # psql 参数 → 对测试库执行
 }
 db_sql() { psql_real -X -q -At -v ON_ERROR_STOP=1 -d "$STUB_DB" -c "$1"; }
 
-heartbeat() { # 新版本的 agent / 导出服务启动时写心跳
+heartbeat() { # 新版本的 agent / 导出服务 / 小秘书 worker 启动时写心跳
   local svc=$1 state=$2
   db_sql "insert into service_heartbeats (id, app, instance, host, proc, state, seen_at, updated_at)
     values (gen_random_uuid(), '$svc', '$svc', '{}', '{}', '$state', clock_timestamp(), clock_timestamp())
@@ -83,15 +83,23 @@ compose() {
     up)
       local svcs=() svc ref id line c i
       for a in "$@"; do [[ "$a" == -* ]] || svcs+=("$a"); done
-      ((${#svcs[@]})) || svcs=(server web agent builder toolbox)
+      # 不点名就是编排文件里的全部:小秘书 worker 只在写了它的编排文件里有
+      if ((${#svcs[@]} == 0)); then
+        svcs=(server web agent builder toolbox)
+        grep -q '^  assistant:' "$file" 2>/dev/null && svcs+=(assistant)
+      fi
       for svc in "${svcs[@]}"; do [[ -e "$S/fail/up-$svc" ]] && { echo "up $svc 失败(替身)" >&2; return 1; }; done
       for svc in "${svcs[@]}"; do
-        if [[ "$svc" == toolbox ]]; then ref=actiwave-toolbox:current; else ref="actiwave-prod-$svc:latest"; fi
+        case "$svc" in
+          toolbox) ref=actiwave-toolbox:current ;;
+          assistant) ref=actiwave-prod-server:latest ;; # 和 server 同一个镜像
+          *) ref="actiwave-prod-$svc:latest" ;;
+        esac
         id=$(img_of_ref "$ref") || { echo "没有镜像 $ref" >&2; return 1; }
         line=$(container_line "$svc"); read -r c i _ <<<"${line:-x x x}"
         [[ "$i" == "$id" ]] || c="c-$svc-$RANDOM$RANDOM"
         set_container "$svc" "$c" "$id" true
-        if [[ ("$svc" == agent || "$svc" == builder) && $(flavor "$id") == new ]]; then
+        if [[ ("$svc" == agent || "$svc" == builder || "$svc" == assistant) && $(flavor "$id") == new ]]; then
           if db_opened; then heartbeat "$svc" open; else heartbeat "$svc" waiting; fi
         fi
       done ;;

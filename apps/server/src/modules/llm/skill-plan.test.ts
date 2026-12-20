@@ -82,10 +82,11 @@ describe("创作者点名的模型", () => {
 });
 
 describe("技能清单", () => {
-  it("技能键不重复;共用选择器的技能指向有选择器的技能;小秘书技能标着还没有调用入口", () => {
+  it("技能键不重复;共用选择器的技能指向有选择器的技能;小秘书对话已有调用入口,标题与摘要还没有", () => {
     const keys = SKILL_CATALOG.map((s) => s.key);
     expect(new Set(keys).size).toBe(keys.length);
     for (const s of SKILL_CATALOG.filter((x) => x.pickWith)) expect(skillOf(s.pickWith!)?.creatorPick).toBe(true);
-    for (const s of SKILL_CATALOG.filter((x) => x.category === "assistant")) expect(s.pending).toBeTruthy();
+    expect(skillOf("assistant.chat")?.pending).toBeUndefined();
+    expect(skillOf("assistant.util")?.pending).toBeTruthy();
   });
 });

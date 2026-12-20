@@ -35,7 +35,7 @@ done
 
 cat <<EOF
 将要做的事:
-  - 停掉 server、网页服务、agent、导出服务
+  - 停掉 server、网页服务、agent、导出服务、小秘书 worker
   - 把现在的业务库改名放到一边(上线之后的新数据都在它里面,不会自动合并回来),把留底库 $KEEP 换回业务库
   - 用上线前那一版($(cut -c1-7 "$REC/previous/COMMIT"))的镜像、编排文件和源码目录启动旧服务
 EOF

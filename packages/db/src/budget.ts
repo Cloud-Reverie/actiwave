@@ -11,7 +11,7 @@ import type { ActiwaveDb } from './client';
 import type { JobTransaction, GenerationExecution } from './jobs';
 import { cAiAdjustments, cAiChannels, cAiCreditMoves, cAiFuseTrips, cAiLedger, cAiModels, cAiPools, cAiPoolTypes, cAssets, cGenerationExecutions, cProjects,
   type CAiChannelRow, type CAiControlRow, type CAiLedgerRow, type CAiModelRow, type GenerationContext, type LedgerUsage } from './schema';
-import { cnyMilliToMicro, cnyMilliToMpt, costToCnyMilli, discounted, entryOf, formatPoints, priceAmount, PriceError, videoUsage,
+import { cnyMilliToMicro, cnyMilliToMpt, costToCnyMilli, discounted, entryOf, formatPoints, priceAmount, PriceError, speechBillingChars, videoUsage,
   type PriceTable, type PriceUsage, type VideoBillingInput } from './price';
 import { channelCooling, firstUsable, loadSkillPlan, modelDiscount, modelUnavailable, namedModelProblem, type SkillModel } from './ai';
 import { initiatorOf, lockControl, moveCredits, periodWindow, pickPool, poolBalances, poolTypeAllows, refundHold,
@@ -118,15 +118,33 @@ export function generationActual(context: GenerationContext, kind: GenerationKin
 /** 价目表里的单价全是 0(免费模型:渠道没回报用量也能记 0) */
 const allFree = (table: PriceTable) => table.every((e) => (e.price ?? 0) === 0 && Object.values(e.tiers ?? {}).every((v) => v === 0));
 
-/** 文本调用的实际成本;渠道没回报用量(又不是免费模型)返回 null,调用方转待核对 */
-export function chatCost(context: GenerationContext, usage?: { promptTokens: number; completionTokens: number }): Cost | null {
-  if (!usage) return allFree(context.cost) ? { milli: 0, micro: 0, usage: {}, listMpt: 0 } : null;
-  return priced(context, { inputTokens: money(usage.promptTokens), outputTokens: money(usage.completionTokens) });
+/**
+ * 文本调用回报的用量。promptTokens 是全部输入(含命中缓存和写入缓存的部分,和 OpenAI 兼容接口的 prompt_tokens 一样);
+ * 渠道回报了缓存时另给 cacheReadTokens / cacheWriteTokens(ADR-086:小秘书多步对话靠前缀缓存省钱)。
+ */
+export interface ChatUsage { promptTokens: number; completionTokens: number; cacheReadTokens?: number; cacheWriteTokens?: number }
+
+/** 计价用量:缓存部分从输入里拆出来,按缓存单价算(没配缓存单价时 priceAmount 按输入价算,和不拆一样) */
+function chatUsage(usage: ChatUsage): PriceUsage {
+  const read = money(usage.cacheReadTokens ?? 0), write = money(usage.cacheWriteTokens ?? 0);
+  const prompt = money(usage.promptTokens);
+  if (!read && !write) return { inputTokens: prompt, outputTokens: money(usage.completionTokens) };
+  return {
+    inputTokens: Math.max(0, prompt - read - write), outputTokens: money(usage.completionTokens),
+    ...(read ? { cacheReadTokens: read } : {}), ...(write ? { cacheWriteTokens: write } : {}),
+  };
 }
-export function chatActual(context: GenerationContext, usage?: { promptTokens: number; completionTokens: number }): number | null {
+
+/** 文本调用的实际成本;渠道没回报用量(又不是免费模型)返回 null,调用方转待核对 */
+export function chatCost(context: GenerationContext, usage?: ChatUsage): Cost | null {
+  if (!usage) return allFree(context.cost) ? { milli: 0, micro: 0, usage: {}, listMpt: 0 } : null;
+  return priced(context, chatUsage(usage));
+}
+export function chatActual(context: GenerationContext, usage?: ChatUsage): number | null {
   return chatCost(context, usage)?.milli ?? null;
 }
-const textChars = (input: Record<string, unknown>) => [...(typeof input.text === 'string' ? input.text : '')].length;
+/** 配音文本的计费字符数(渠道没回报时的预估,和受理时的预占) */
+const textChars = (input: Record<string, unknown>) => speechBillingChars(typeof input.text === 'string' ? input.text : '');
 
 /**
  * 把模型和渠道冻结成调用上下文(server 受理和 agent 补冻结共用):成本价目、售价价目、模型折扣一起冻结,结算按它算。
@@ -393,13 +411,19 @@ async function chargeTo(tx: JobTransaction, r: Pick<CAiLedgerRow, 'callId' | 'po
   await moveCredits(tx, { poolId: r.poolId, kind, amountMpt: delta, callId: r.callId, note: note ?? null });
 }
 
-/** 生成调用的发起人和来源:发起人是建资产的人(旧资产没记就是作品主人);批量受理的带批次键 */
+/**
+ * 生成调用的发起人和来源:发起人是建资产的人(旧资产没记就是作品主人);
+ * 小秘书发起的(溯源带 originRunId,ADR-089)来源是 assistant、记在那一轮名下,挑池顺序和保险丝按小秘书发起算;
+ * 其余批量受理的带批次键。
+ */
 async function generationOwner(tx: JobTransaction, run: GenerationExecution) {
   const [asset] = run.assetId ? await tx.select({ createdBy: cAssets.createdBy }).from(cAssets).where(eq(cAssets.id, run.assetId)) : [];
   const [project] = await tx.select({ id: cProjects.id, ownerId: cProjects.ownerId }).from(cProjects).where(eq(cProjects.id, run.projectId));
+  const payer = { payerId: asset?.createdBy ?? project?.ownerId ?? null, projectId: project?.id ?? null };
+  const runId = typeof run.input.originRunId === 'string' && run.input.originRunId ? run.input.originRunId : null;
+  if (runId) return { ...payer, origin: 'assistant' as CallOrigin, originRef: runId };
   const batchKey = typeof run.input.batchKey === 'string' && run.input.batchKey ? run.input.batchKey : null;
-  return { payerId: asset?.createdBy ?? project?.ownerId ?? null, projectId: project?.id ?? null,
-    origin: (batchKey ? 'batch' : 'manual') as CallOrigin, originRef: batchKey };
+  return { ...payer, origin: (batchKey ? 'batch' : 'manual') as CallOrigin, originRef: batchKey };
 }
 
 /** 创作者在生成设置里指定的额度池类型(执行输入里的 poolTypeId) */

@@ -60,6 +60,66 @@ export function nextBatch(todo: readonly LocalizationUnit[]): { phase: AiPhase; 
   return { phase: "text", units };
 }
 
+// ---------- 预估(小秘书的补翻确认卡,ADR-088) ----------
+
+/** 粗估 token:汉字、假名、谚文大约一个字一个 token 不到,西文大约三四个字符一个 token */
+export function approxTokens(text: string): number {
+  let cjk = 0, other = 0;
+  for (const ch of text) {
+    if (/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\uf900-\ufaff]/.test(ch)) cjk++;
+    else other++;
+  }
+  return Math.ceil(cjk * 0.75 + other / 3.5);
+}
+
+/**
+ * 每次调用不随条目变的输入:技能的系统提示、作品名和简介、条目外面的说明。
+ * 2026-12 在 DeepSeek 上补翻两部示范作品量过(9 批):这部分每批约 450–500 token。
+ */
+export const PROMPT_OVERHEAD_TOKENS = 500;
+/** 每条在输入里的位置说明、长度上限和 JSON 外壳 */
+const ITEM_INPUT_TOKENS = 30;
+/** 每条输出的 JSON 外壳 */
+const ITEM_OUTPUT_TOKENS = 12;
+/** 译文相对原文的 token 倍数(中译英会变长,往多里估) */
+const OUTPUT_FACTOR = 1.5;
+/**
+ * 推理模型的思考段:每批一个底数,再按译文长度加。思考长短每批不定,同样两部作品:
+ * 合起来估得准,单看一部偏差约两成(一部估低、一部估高),所以确认卡上写「约」。
+ */
+const THINKING_BASE_TOKENS = 700;
+const THINKING_FACTOR = 1;
+
+export interface AiBatchPlan { phase: AiPhase; units: number; chars: number; inputTokens: number; outputTokens: number }
+export interface AiPlan { count: number; chars: number; batches: AiBatchPlan[] }
+
+/**
+ * 补翻这些条目要调几次模型、每次大约多少 token(按 nextBatch 的分批走一遍):先译名字,名字译完进词表,后面每批都带上词表。
+ * glossaryChars 是现在词表的字数。只是预估,确认卡上写「约」;实际按渠道回报的用量结算。
+ */
+export function planBatches(todo: readonly LocalizationUnit[], glossaryChars: number): AiPlan {
+  let rest = [...todo];
+  let glossary = glossaryChars;
+  const batches: AiBatchPlan[] = [];
+  while (rest.length) {
+    const b = nextBatch(rest);
+    const taken = new Set(b.units);
+    rest = rest.filter((u) => !taken.has(u));
+    let chars = 0, inputTokens = PROMPT_OVERHEAD_TOKENS + Math.ceil(glossary * 0.75), translated = 0;
+    for (const u of b.units) {
+      chars += [...u.source].length;
+      const t = approxTokens(u.source);
+      inputTokens += t + ITEM_INPUT_TOKENS;
+      translated += Math.ceil(t * OUTPUT_FACTOR) + ITEM_OUTPUT_TOKENS;
+    }
+    const outputTokens = translated + THINKING_BASE_TOKENS + Math.ceil(translated * THINKING_FACTOR);
+    batches.push({ phase: b.phase, units: b.units.length, chars, inputTokens, outputTokens });
+    // 名字译完进词表:一行「原文 → 译文」,大约是原文的三倍长
+    if (b.phase === "names") glossary += chars * 3;
+  }
+  return { count: todo.length, chars: batches.reduce((n, b) => n + b.chars, 0), batches };
+}
+
 /** 给模型看的原文:`@名字` 写成 `@{名字}`,引用的边界明确,模型照抄即可 */
 export function braceMentions(text: string): string {
   return text.replace(MENTION_RE, (_m, token: string) => `@{${token}}`);

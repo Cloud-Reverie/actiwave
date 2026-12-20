@@ -14,7 +14,8 @@ export const requestContext = new AsyncLocalStorage<{ reqId: string }>();
 /** 非 Nest 管辖代码共用的 pino 实例(与 nestjs-pino 同 base 配置,输出可混排) */
 export const logger = pino({
   level: env.LOG_LEVEL,
-  base: { service: "actiwave-server" },
+  // 小秘书 worker 进程把它设成 actiwave-assistant(worker-env.ts)
+  base: { service: process.env.LOG_SERVICE ?? "actiwave-server" },
 });
 
 /** 当前请求 reqId(无请求上下文返回 null:启动期/后台任务/测试) */

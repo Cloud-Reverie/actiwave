@@ -3,7 +3,7 @@
   "private": true,
   "packageManager": "pnpm@10.0.0",
   "engines": {
-    "node": ">=22"
+    "node": ">=22.19"
   },
   "scripts": {
     "dev": "turbo run dev --concurrency=20",
@@ -16,7 +16,8 @@
     "db:up": "docker compose -f docker/docker-compose.yml up -d",
     "db:down": "docker compose -f docker/docker-compose.yml down",
     "test:unit": "turbo run test",
-    "test:integration": "pnpm --filter @actiwave/server test:integration"
+    "test:integration": "pnpm --filter @actiwave/server test:integration",
+    "test:assistant-worker": "pnpm --filter @actiwave/server test:assistant-worker"
   },
   "devDependencies": {
     "turbo": "^2.3.0",

@@ -11,10 +11,13 @@
     "db:migrate": "node scripts/migrate.mjs --content",
     "db:seed": "pnpm build >/dev/null && node scripts/seed.mjs",
     "test:unit": "vitest run",
-    "test:integration": "vitest run --config vitest.integration.config.ts"
+    "test:integration": "vitest run --config vitest.integration.config.ts",
+    "test:assistant-worker": "ASSISTANT_EXECUTION=worker vitest run --config vitest.integration.config.ts test/assistant"
   },
   "dependencies": {
     "@actiwave/api": "workspace:*",
+    "@actiwave/assistant": "workspace:*",
+    "@actiwave/assistant-kernel": "workspace:*",
     "@actiwave/canvas-model": "workspace:*",
     "@actiwave/db": "workspace:*",
     "@actiwave/dsl": "workspace:*",
