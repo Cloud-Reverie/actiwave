@@ -1663,3 +1663,10 @@
   padding: 0;
   accent-color: var(--wave);
 }
+.asst-pop-sub {
+  margin-top: 12px;
+}
+.asst-pop-foot a {
+  margin-left: 6px;
+  color: var(--action);
+}

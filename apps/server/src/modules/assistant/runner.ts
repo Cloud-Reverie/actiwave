@@ -14,16 +14,16 @@
  * 用户消息在发起时已经落库,内核总是从历史续跑。
  */
 import { Injectable } from "@nestjs/common";
-import { asc, eq, max } from "drizzle-orm";
+import { and, asc, eq, max, sql } from "drizzle-orm";
 import { addUsage, runKernel, ZERO_USAGE, type CallEnd, type KernelEvent, type KernelHooks, type KernelMessage, type KernelOutcome, type KernelTool, type KernelUsage } from "@actiwave/assistant-kernel";
 import {
   applyMemo, askUserOutput, askUserSpec, assetListOutput, assetListSpec, boardAssetIds, buildSystemPrompt, l10nTranslateSpec, mediaGenerateSpec, memoOutput, memoSaveSpec, proposalOf, readActionRecord, resolveAssetQuery, resolveDraft, shotBoardEditSpec, skillDraftSpec, stageDraft, stagedForMedia,
-  BOARD_TOOLS, EDIT_TOOLS, L10N_EDIT_TOOLS, L10N_READ_TOOLS, STRUCTURE_TOOLS, parseInput, personaOf, READ_TOOLS, rebuildWork, runEdit, toJsonSchema, toolError, ToolInputError,
+  BOARD_TOOLS, EDIT_TOOLS, L10N_EDIT_TOOLS, L10N_READ_TOOLS, STRUCTURE_TOOLS, parseInput, READ_TOOLS, rebuildWork, runEdit, toJsonSchema, toolError, ToolInputError, voiceOfRun,
   type EditState, type GenModels, type ShotBoardEditInput, type StagedChange, type ToolOutput, type TurnLimits, type WorkCopy,
 } from "@actiwave/assistant";
 import type { ChatUsage } from "@actiwave/db/budget";
 import { formatPoints } from "@actiwave/db/price";
-import { cAssistantMessages, cAssistantPrefs, cAssistantRuns, cAssistantThreads, type CAiLedgerRow, type CAssistantMessageRow } from "@actiwave/db";
+import { cAssistantMemos, cAssistantMessages, cAssistantPrefs, cAssistantRuns, cAssistantThreads, type CAiLedgerRow, type CAssistantMessageRow } from "@actiwave/db";
 import { db } from "../../infra/db/client";
 import { log } from "../../common/log";
 import { LlmService, type KernelCandidate } from "../llm/llm.service";
@@ -169,7 +169,8 @@ export class AssistantRunner {
       const candidates = await this.llm.kernelCandidates(ASSISTANT_SKILL, KERNEL_PROTOCOLS);
       if (!run.projectId) throw new Error("这个对话没有关联作品");
       const edit = await this.editBox(run);
-      const systemPrompt = buildSystemPrompt(personaOf(run.persona));
+      const voice = voiceOfRun(run);
+      const systemPrompt = buildSystemPrompt(voice.source, voice.traits);
       const tools = this.tools(edit, limits, state, run, ctx);
       // 预占按整个请求估:消息之外还有系统提示和工具定义
       const overheadBytes = byteLength(systemPrompt) + byteLength(JSON.stringify(tools.map((t) => [t.name, t.description, t.parameters])));
@@ -449,9 +450,18 @@ export class AssistantRunner {
         let out: ToolOutput;
         try {
           const input = parseInput(memoSaveSpec, args);
-          const [thread] = await db.select({ memo: cAssistantThreads.memo }).from(cAssistantThreads).where(eq(cAssistantThreads.id, run.threadId));
-          const r = applyMemo(thread?.memo ?? "", input);
-          await db.update(cAssistantThreads).set({ memo: r.memo, memoSeen: r.memo, updatedAt: new Date() }).where(eq(cAssistantThreads.id, run.threadId));
+          if (!run.projectId) throw new ToolInputError("这个对话没有关联作品,记不了备忘。");
+          const projectId = run.projectId;
+          // 备忘按作品存一份(0055):同一作品的对话共用;这个对话的模型已经看到了新的这一版
+          const r = await db.transaction(async (tx) => {
+            await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`assistant-memo:${run.userId}:${projectId}`}))`);
+            const [row] = await tx.select({ memo: cAssistantMemos.memo }).from(cAssistantMemos).where(and(eq(cAssistantMemos.userId, run.userId), eq(cAssistantMemos.projectId, projectId)));
+            const next = applyMemo(row?.memo ?? "", input);
+            await tx.insert(cAssistantMemos).values({ userId: run.userId, projectId, memo: next.memo, updatedAt: new Date() })
+              .onConflictDoUpdate({ target: [cAssistantMemos.userId, cAssistantMemos.projectId], set: { memo: next.memo, updatedAt: new Date() } });
+            await tx.update(cAssistantThreads).set({ memoSeen: next.memo, updatedAt: new Date() }).where(eq(cAssistantThreads.id, run.threadId));
+            return next;
+          });
           out = memoOutput(r);
         } catch (err) {
           out = toolError(message(err, "记备忘"));

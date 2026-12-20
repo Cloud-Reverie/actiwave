@@ -4,7 +4,7 @@
  * 对话记录的一轮(侧边面板):状态、这一轮的信息和花费、消息(工具调用带参数和给模型的结果)、
  * 记在这一轮名下的改动、模型调用(账本)、发起时抄下的设置。只读。
  */
-import { PERSONAS, skillLabel, type AssistantAuditMessage, type AssistantAuditRunDetail, type AssistantChangeset } from "@actiwave/api";
+import { skillLabel, type AssistantAuditMessage, type AssistantAuditRunDetail, type AssistantChangeset } from "@actiwave/api";
 import { useAdminAssistantRun } from "@actiwave/api/react";
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
@@ -81,7 +81,7 @@ function Detail({ d, onFilter }: { d: AssistantAuditRunDetail; onFilter: (k: "us
             ],
             ["对话", r.threadTitle || "(未命名对话)"],
             ["说的话", <span key="ask" className={ask.dim ? "ai-dim" : undefined}>{ask.text}</span>],
-            ["人设", PERSONAS[r.persona]?.name ?? r.persona],
+            ["人设", r.personaName],
             ["模型", r.modelKey ? <span key="m" className="mono">{r.modelKey}</span> : "—"],
             ["提示词", `第 ${d.promptVersion} 版`],
             ["执行", r.worker ? <span key="w">worker <span className="mono">{r.worker}</span></span> : "server 进程内"],

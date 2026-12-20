@@ -1,7 +1,7 @@
 /**
  * 创作备忘(方案「创作备忘」,ADR-088):记下长期有效的约定,比如「全篇用第二人称」「女主说话不带语气词」。
- * - memo_save 是交互类工具:当场写进对话的备忘,不进改动卡片;
- * - 备忘跟着作品走:在同一部作品上新开对话时,带上这位用户在这部作品上最近一个对话的备忘;
+ * - memo_save 是交互类工具:当场写进这部作品的备忘,不进改动卡片;
+ * - 备忘跟着作品走:一位用户在一部作品上一份,这部作品上的所有对话共用(小秘书区的「创作备忘」页也能改);
  * - 对话第一句的开头带上备忘(<memo>);之后用户在界面上改了备忘,下一句的状态更新里说一次。
  * 全部纯函数。
  */
@@ -74,8 +74,8 @@ export function memoBlock(memo: string): string | undefined {
   return `<memo>\n这部作品的创作备忘(用户要求长期遵守的约定;用户这次说的和它冲突时以这次为准,并问要不要改备忘):\n${numbered(lines).join("\n")}\n</memo>`;
 }
 
-/** 用户在界面上改了备忘之后,下一句的状态更新 */
+/** 备忘在这个对话之外改过(用户在界面上改的,或在这部作品的另一个对话里记的)之后,下一句的状态更新 */
 export function memoChangedNote(memo: string): string {
   const lines = memoLines(memo);
-  return lines.length ? `用户改了这部作品的创作备忘,现在是:\n${numbered(lines).join("\n")}` : "用户清空了这部作品的创作备忘。";
+  return lines.length ? `这部作品的创作备忘改过了,现在是:\n${numbered(lines).join("\n")}` : "这部作品的创作备忘被清空了。";
 }

@@ -30,7 +30,7 @@ import type {
 import { api } from "@actiwave/api/client";
 import {
   assistantThreadKey,
-  assistantThreadsKey,
+  assistantThreadsRoot,
   useAssistantApplyChangeset,
   useAssistantDiscardChangeset,
   useAssistantStatus,
@@ -536,7 +536,7 @@ function useActionMutations(threadId: string, projectId: string, callId: string)
   const qc = useQueryClient();
   const [error, setError] = useState<string | null>(null);
   const refresh = () =>
-    Promise.all([qc.invalidateQueries({ queryKey: assistantThreadKey(threadId) }), qc.invalidateQueries({ queryKey: assistantThreadsKey(projectId) })]);
+    Promise.all([qc.invalidateQueries({ queryKey: assistantThreadKey(threadId) }), qc.invalidateQueries({ queryKey: assistantThreadsRoot })]);
   const confirm = useMutation({
     mutationFn: (answers: MediaAnswers | undefined) => api.assistantConfirmAction(threadId, callId, answers ? { answers } : {}),
     onSuccess: (run: AssistantRun) => {

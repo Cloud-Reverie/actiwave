@@ -3,13 +3,15 @@
  * /api/admin/assistant/runs 后台审计(ADR-090)。
  * 发起一轮立即返回运行记录;过程从 runs/:id/events 的事件流里看,断线带 after 重连补发。
  */
-import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query, Res } from "@nestjs/common";
+import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Put, Query, Res } from "@nestjs/common";
 import type { FastifyReply } from "fastify";
 import { z } from "zod";
 import {
   AssistantActionConfirmSchema, AssistantApplySchema, AssistantAuditQuerySchema, AssistantUndoSchema, type AssistantAuditPage, type AssistantAuditRunDetail, type AssistantApplyResult, type AssistantChangeset, type AssistantUndoResult,
   AssistantEventsQuerySchema, AssistantPrefsPatchSchema, AssistantRunCreateSchema, AssistantSettingsPatchSchema,
   AssistantThreadCreateSchema, AssistantThreadListQuerySchema, AssistantThreadPatchSchema,
+  AssistantChangeListQuerySchema, AssistantMemoPutSchema, AssistantPersonaSaveSchema, AssistantUsageQuerySchema, CustomPersonaInputSchema,
+  type AssistantChangeList, type AssistantCustomPersona, type AssistantMemoView, type AssistantPersonaPreview, type AssistantPersonas, type AssistantThreadList, type AssistantUsageView,
   type AssistantActionState, type AssistantAdminSettings, type AssistantRun, type AssistantStatus, type AssistantThread, type AssistantThreadDetail,
 } from "@actiwave/api";
 import { CurrentUser, type AuthUser } from "../../common/decorators/current-user.decorator";
@@ -18,6 +20,8 @@ import { GenerationStream } from "../../common/generation-stream";
 import { AssistantService } from "./assistant.service";
 import { AssistantAudit } from "./audit";
 import { ChangesetService } from "./changesets";
+import { AssistantHomeService } from "./home";
+import { AssistantPersonasService } from "./personas";
 
 const IdPipe = new ZodValidationPipe(z.uuid());
 /** 工具调用的 id 由模型的接口给,形状不固定:只限长度和字符 */
@@ -28,6 +32,8 @@ export class AssistantController {
   constructor(
     private readonly assistant: AssistantService,
     private readonly changesets: ChangesetService,
+    private readonly home: AssistantHomeService,
+    private readonly personas: AssistantPersonasService,
   ) {}
 
   @Get("status")
@@ -43,12 +49,88 @@ export class AssistantController {
     return this.assistant.patchPrefs(user, body);
   }
 
+  // ---------- 人设(小秘书区) ----------
+
+  @Get("personas")
+  personaList(@CurrentUser() user: AuthUser): Promise<AssistantPersonas> {
+    return this.personas.list(user);
+  }
+
+  @Post("personas/preview")
+  @HttpCode(200)
+  async personaPreview(
+    @CurrentUser() user: AuthUser,
+    @Body(new ZodValidationPipe(CustomPersonaInputSchema)) body: z.output<typeof CustomPersonaInputSchema>,
+  ): Promise<AssistantPersonaPreview> {
+    const status = await this.assistant.status(user);
+    return this.personas.preview(user, body, status.enabled);
+  }
+
+  @Post("personas")
+  personaCreate(
+    @CurrentUser() user: AuthUser,
+    @Body(new ZodValidationPipe(AssistantPersonaSaveSchema)) body: z.output<typeof AssistantPersonaSaveSchema>,
+  ): Promise<AssistantCustomPersona> {
+    return this.personas.create(user, body);
+  }
+
+  @Patch("personas/:id")
+  personaUpdate(
+    @CurrentUser() user: AuthUser,
+    @Param("id", IdPipe) id: string,
+    @Body(new ZodValidationPipe(AssistantPersonaSaveSchema)) body: z.output<typeof AssistantPersonaSaveSchema>,
+  ): Promise<AssistantCustomPersona> {
+    return this.personas.update(user, id, body);
+  }
+
+  @Delete("personas/:id")
+  personaDelete(@CurrentUser() user: AuthUser, @Param("id", IdPipe) id: string): Promise<{ ok: boolean }> {
+    return this.personas.remove(user, id);
+  }
+
+  // ---------- 小秘书区的列表 ----------
+
   @Get("threads")
   threads(
     @CurrentUser() user: AuthUser,
     @Query(new ZodValidationPipe(AssistantThreadListQuerySchema)) query: z.output<typeof AssistantThreadListQuerySchema>,
-  ): Promise<{ items: AssistantThread[] }> {
-    return this.assistant.listThreads(user, query.projectId);
+  ): Promise<AssistantThreadList> {
+    return this.home.threads(user, query);
+  }
+
+  @Get("changesets")
+  changeList(
+    @CurrentUser() user: AuthUser,
+    @Query(new ZodValidationPipe(AssistantChangeListQuerySchema)) query: z.output<typeof AssistantChangeListQuerySchema>,
+  ): Promise<AssistantChangeList> {
+    return this.home.changes(user, query);
+  }
+
+  @Get("memos")
+  memos(@CurrentUser() user: AuthUser): Promise<{ items: AssistantMemoView[] }> {
+    return this.home.memos(user);
+  }
+
+  @Get("memos/:projectId")
+  memo(@CurrentUser() user: AuthUser, @Param("projectId", IdPipe) projectId: string): Promise<AssistantMemoView> {
+    return this.home.memo(user, projectId);
+  }
+
+  @Put("memos/:projectId")
+  putMemo(
+    @CurrentUser() user: AuthUser,
+    @Param("projectId", IdPipe) projectId: string,
+    @Body(new ZodValidationPipe(AssistantMemoPutSchema)) body: z.output<typeof AssistantMemoPutSchema>,
+  ): Promise<AssistantMemoView> {
+    return this.home.putMemo(user, projectId, body.memo);
+  }
+
+  @Get("usage")
+  usage(
+    @CurrentUser() user: AuthUser,
+    @Query(new ZodValidationPipe(AssistantUsageQuerySchema)) query: z.output<typeof AssistantUsageQuerySchema>,
+  ): Promise<AssistantUsageView> {
+    return this.home.usage(user, query);
   }
 
   @Post("threads")

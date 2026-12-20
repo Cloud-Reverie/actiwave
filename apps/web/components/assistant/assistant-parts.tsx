@@ -4,13 +4,15 @@
  * 小秘书面板的小部件(ADR-086,设计稿):头像、正文排版、读取进度、人设选择、历史对话;
  * 第二期(ADR-088)加了面板设置(改动怎么写进作品)和创作备忘。
  */
-import { PERSONAS, PERSONA_IDS, type AssistantMode, type AssistantThread, type Persona, type PersonaId } from "@actiwave/api";
+import { type AssistantMode, type AssistantThread, type PersonaView } from "@actiwave/api";
+import { useAssistantPersonas } from "@actiwave/api/react";
+import Link from "next/link";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import type { AssistantPlacement } from "@/lib/assistant-dock";
 import { blocks, MEMO_LINE_MAX, MEMO_MAX_LINES, memoLines, memoProblem, toolsLine, type Inline, type ToolRow } from "@/lib/assistant-view";
 
-/** 占位头像:人设的单字(正式头像第一期起换) */
-export function PersonaAvatar({ persona, size = 28 }: { persona: Persona; size?: number }) {
+/** 头像:人设的单字和底色(预置人设和自定义人设一样) */
+export function PersonaAvatar({ persona, size = 28 }: { persona: Pick<PersonaView, "glyph" | "color">; size?: number }) {
   return (
     <span className="asst-avatar" style={{ width: size, height: size, fontSize: Math.round(size * 0.5), background: persona.color }} aria-hidden>
       {persona.glyph}
@@ -164,32 +166,40 @@ export function useDismiss(open: boolean, close: () => void) {
   return ref;
 }
 
-/** 换人设:同一件事的三种说法 */
-export function PersonaMenu({ current, onPick, busy }: { current: PersonaId; onPick: (id: PersonaId) => void; busy: boolean }) {
+/** 换人设:第一组是预置的三位(同一件事的三种说法),第二组是自己建的;去小秘书区新建、编辑 */
+export function PersonaMenu({ current, onPick, busy }: { current: string; onPick: (id: string) => void; busy: boolean }) {
+  const personas = useAssistantPersonas();
+  const custom = personas.data?.custom.map((c) => c.view) ?? [];
+  const row = (p: PersonaView) => (
+    <button key={p.id} type="button" role="menuitemradio" aria-checked={p.id === current} disabled={busy} className={`asst-persona${p.id === current ? " current" : ""}`} onClick={() => onPick(p.id)}>
+      <PersonaAvatar persona={p} size={44} />
+      <span className="asst-persona-text">
+        <span className="asst-persona-name">
+          {p.name} {p.latin && <span className="asst-latin">{p.latin}</span>}
+        </span>
+        <span className="asst-persona-tag">{p.tagline}</span>
+        {p.sample && <span className="asst-persona-sample">「{p.sample}」</span>}
+      </span>
+      {p.id === current && (
+        <span className="asst-persona-check">
+          <Check />
+        </span>
+      )}
+    </button>
+  );
   return (
-    <div className="asst-pop asst-persona-menu" role="menu" aria-label="换一种说话方式">
-      <p className="asst-pop-head">换一种说话方式。下面是同一件事的三种说法</p>
-      {PERSONA_IDS.map((id) => {
-        const p = PERSONAS[id];
-        return (
-          <button key={id} type="button" role="menuitemradio" aria-checked={id === current} disabled={busy} className={`asst-persona${id === current ? " current" : ""}`} onClick={() => onPick(id)}>
-            <PersonaAvatar persona={p} size={44} />
-            <span className="asst-persona-text">
-              <span className="asst-persona-name">
-                {p.name} <span className="asst-latin">{p.latin}</span>
-              </span>
-              <span className="asst-persona-tag">{p.tagline}</span>
-              <span className="asst-persona-sample">「{p.sample}」</span>
-            </span>
-            {id === current && (
-              <span className="asst-persona-check">
-                <Check />
-              </span>
-            )}
-          </button>
-        );
-      })}
-      <p className="asst-pop-foot">只影响措辞。能力和确认规则完全一样;换了之后从下一轮生效。</p>
+    <div className="asst-pop asst-persona-menu" role="menu" aria-label="更换人设">
+      <p className="asst-pop-head">更换人设。下面是同一件事的三种说法。</p>
+      {(personas.data?.presets ?? []).map(row)}
+      {custom.length > 0 && (
+        <>
+          <p className="asst-pop-head asst-pop-sub">自定义人设</p>
+          {custom.map(row)}
+        </>
+      )}
+      <p className="asst-pop-foot">
+        人设只影响措辞，能力和确认规则完全一致；更换后从下一轮生效。<Link href="/assistant/persona">管理人设</Link>
+      </p>
     </div>
   );
 }

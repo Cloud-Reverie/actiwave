@@ -8,20 +8,21 @@
  */
 import { ApiError, api } from "@actiwave/api/client";
 import {
-  PERSONAS,
   type AssistantActionState,
   type AssistantChangeset,
   type AssistantMode,
   type AssistantRun,
   type AssistantThreadDetail,
-  type PersonaId,
+  type PersonaView,
 } from "@actiwave/api";
 import {
   assistantThreadKey,
-  assistantThreadsKey,
+  assistantThreadsRoot,
   useAssistantCreateThread,
+  useAssistantMemo,
   useAssistantPatchPrefs,
   useAssistantPatchThread,
+  useAssistantPutMemo,
   useAssistantStatus,
   useAssistantThread,
   useAssistantThreads,
@@ -110,7 +111,7 @@ export function AssistantHost({ projectId }: { projectId: string }) {
     <>
       <AssistantPanel key={projectId} projectId={projectId} open={dock.open} persona={status.data.persona} mode={status.data.mode} floating={floating} />
       {/* 手机上抽屉拉起来时把图标藏起来,免得浮在抽屉上 */}
-      {floating && <AssistantBubble persona={PERSONAS[status.data.persona]} hidden={phone && dock.open} />}
+      {floating && <AssistantBubble persona={status.data.persona} hidden={phone && dock.open} />}
     </>
   );
 }
@@ -118,20 +119,19 @@ export function AssistantHost({ projectId }: { projectId: string }) {
 function AssistantPanel({
   projectId,
   open,
-  persona: personaId,
+  persona,
   mode,
   floating,
 }: {
   projectId: string;
   open: boolean;
-  persona: PersonaId;
+  persona: PersonaView;
   mode: AssistantMode;
   floating: boolean;
 }) {
   const qc = useQueryClient();
   const pathname = usePathname();
   const project = useCreatorProject(projectId);
-  const persona = PERSONAS[personaId];
   const [view, setView] = useState<"chat" | "history" | "memo">("chat");
   const [threadId, setThreadIdState] = useState<string | null>(null);
   const [personaOpen, setPersonaOpen] = useState(false);
@@ -163,22 +163,15 @@ function AssistantPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [detail.error]);
   const archived = detail.data?.thread.status === "archived";
-  // 备忘跟着作品走:还没开对话时看最近一段对话的(新对话会带上它)
-  const memo = threadId ? (detail.data?.thread.memo ?? "") : (threads.data?.items.find((t) => t.status !== "archived")?.memo ?? "");
-  const memoSaving = createThread.isPending || patchThread.isPending;
+  // 创作备忘按作品存一份,这部作品里的对话共用
+  const memoQuery = useAssistantMemo(projectId);
+  const putMemo = useAssistantPutMemo();
+  const memo = memoQuery.data?.memo ?? "";
+  const memoSaving = putMemo.isPending;
   const saveMemo = async (next: string) => {
     setMemoError(null);
     try {
-      let id = threadId;
-      if (!id) {
-        const t = await createThread.mutateAsync(projectId);
-        qc.setQueryData<AssistantThreadDetail>(assistantThreadKey(t.id), { thread: t, messages: [], lastRun: null, changesets: [], actions: [] });
-        setThreadId(t.id);
-        id = t.id;
-      }
-      const t = await patchThread.mutateAsync({ id, patch: { memo: next } });
-      qc.setQueryData<AssistantThreadDetail>(assistantThreadKey(id), (old) => (old ? { ...old, thread: t } : old));
-      void qc.invalidateQueries({ queryKey: assistantThreadsKey(projectId) });
+      await putMemo.mutateAsync({ projectId, memo: next });
     } catch (err) {
       setMemoError(errorText(err));
     }
@@ -377,7 +370,7 @@ function AssistantPanel({
             detail={threadId ? (detail.data ?? null) : null}
             loading={!!threadId && detail.isLoading}
             archived={archived}
-            personaId={persona.id}
+            persona={persona}
             cue={pageCue(pathname)}
             inputRef={inputRef}
             panelOpen={open}
@@ -438,7 +431,7 @@ function useLiveRun(projectId: string, threadId: string | null, lastRun: Assista
         busy: false,
         ...(openRef.current ? {} : { waiting: true }),
       });
-      await Promise.all([qc.invalidateQueries({ queryKey: assistantThreadKey(threadId) }), qc.invalidateQueries({ queryKey: assistantThreadsKey(projectId) })]);
+      await Promise.all([qc.invalidateQueries({ queryKey: assistantThreadKey(threadId) }), qc.invalidateQueries({ queryKey: assistantThreadsRoot })]);
     })();
     return () => {
       ctrl.abort();
@@ -458,7 +451,7 @@ function ChatView({
   detail,
   loading,
   archived,
-  personaId,
+  persona,
   cue,
   inputRef,
   panelOpen,
@@ -470,14 +463,13 @@ function ChatView({
   detail: AssistantThreadDetail | null;
   loading: boolean;
   archived: boolean;
-  personaId: PersonaId;
+  persona: PersonaView;
   cue: string | null;
   inputRef: React.RefObject<HTMLTextAreaElement | null>;
   panelOpen: boolean;
   onThread: () => Promise<string>;
 }) {
   const qc = useQueryClient();
-  const persona = PERSONAS[personaId];
   const lastRun = detail?.lastRun ?? null;
   const live = useLiveRun(projectId, threadId, lastRun, panelOpen);
   const run: AssistantRun | null = live?.final ?? lastRun;
@@ -530,7 +522,7 @@ function ChatView({
       });
       // 详情里带上新的用户消息和这一轮,再订阅事件
       await qc.invalidateQueries({ queryKey: assistantThreadKey(id) });
-      void qc.invalidateQueries({ queryKey: assistantThreadsKey(projectId) });
+      void qc.invalidateQueries({ queryKey: assistantThreadsRoot });
       if (body.text) setText("");
       return created;
     } catch (err) {
@@ -588,7 +580,7 @@ function ChatView({
               <TurnView
                 key={turn.key}
                 turn={turn}
-                personaId={personaId}
+                persona={persona}
                 live={i === turns.length - 1 && chatRunning ? live : null}
                 running={i === turns.length - 1 && chatRunning}
                 cards={cards.get(turn.key) ?? []}
@@ -672,7 +664,7 @@ function ChatView({
 
 function TurnView({
   turn,
-  personaId,
+  persona,
   live,
   running,
   cards,
@@ -687,7 +679,7 @@ function TurnView({
   onRefine,
 }: {
   turn: Turn;
-  personaId: PersonaId;
+  persona: PersonaView;
   live: LiveRun | null;
   running: boolean;
   cards: AssistantChangeset[];
@@ -703,7 +695,6 @@ function TurnView({
   onSend: (text: string) => void;
   onRefine: () => void;
 }) {
-  const persona = PERSONAS[personaId];
   const rows = toolRows(turn.replies, live?.tools);
   const texts = replyTexts(turn.replies);
   const ask = askOf(turn.replies);

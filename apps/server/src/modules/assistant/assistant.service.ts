@@ -11,10 +11,10 @@ import { ConflictException, Injectable, NotFoundException, ServiceUnavailableExc
 import { and, asc, count, desc, eq, inArray, isNotNull, isNull, max, ne, notInArray, or, sql } from "drizzle-orm";
 import type { AssistantActionConfirm, AssistantActionState, AssistantAdminSettings, AssistantEvent, AssistantRun, AssistantStatus, AssistantThread, AssistantThreadDetail } from "@actiwave/api";
 import {
-  AssistantSettingsPatchSchema, buildWorkContext, composeUserMessage, memoBlock, memoChangedNote, personaOf, readSettings, SYSTEM_PROMPT_VERSION, turnLimits, workOverview,
+  AssistantSettingsPatchSchema, buildWorkContext, composeUserMessage, memoBlock, memoChangedNote, readSettings, SYSTEM_PROMPT_VERSION, turnLimits, workOverview,
   type AssistantSettings, type MediaAnswers, type UiCue,
 } from "@actiwave/assistant";
-import { cAiUserPlans, cAssistantControl, cAssistantMessages, cAssistantPrefs, cAssistantRuns, cAssistantThreads, cProjects, users, type CAssistantRunRow, type CAssistantThreadRow } from "@actiwave/db";
+import { cAiUserPlans, cAssistantControl, cAssistantMemos, cAssistantMessages, cAssistantPrefs, cAssistantRuns, cAssistantThreads, cProjects, users, type CAssistantRunRow, type CAssistantThreadRow } from "@actiwave/db";
 import type { z } from "zod";
 import type { AuthUser } from "../../common/decorators/current-user.decorator";
 import { db } from "../../infra/db/client";
@@ -28,6 +28,7 @@ import { KERNEL_PROTOCOLS } from "./models";
 import { ASSISTANT_SKILL, historyOf } from "./runner";
 import { displayMessages, runView, threadView } from "./views";
 import { WorkSnapshots } from "./work";
+import { AssistantPersonasService, type UserVoice } from "./personas";
 
 const ACTIVE = ["queued", "running", "waiting"] as const;
 /** 可以接着跑的结局:被打断、出错、停止,以及到了步数或费用上限、模型还没回答完的 */
@@ -59,6 +60,7 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
     private readonly works: WorkSnapshots,
     private readonly changesets: ChangesetService,
     private readonly actions: ActionService,
+    private readonly personas: AssistantPersonasService,
   ) {}
 
   onModuleInit() {
@@ -155,29 +157,36 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
 
   // ---------- 状态与偏好 ----------
 
-  private async prefsOf(userId: string) {
-    const [row] = await db.select().from(cAssistantPrefs).where(eq(cAssistantPrefs.userId, userId));
-    return { persona: personaOf(row?.persona).id, mode: row?.mode ?? "preview" };
-  }
-
   async status(user: AuthUser): Promise<AssistantStatus> {
     const { settings } = await this.settings();
-    const prefs = await this.prefsOf(user.id);
+    const voice = await this.personas.voiceOf(user.id);
     let reason: string | null = null;
     if (!settings.enabled) reason = "小秘书还没开放";
     else {
       const model = await this.modelState();
       if (!model.ready) reason = `小秘书暂时用不了:${model.problem}`;
     }
-    return { enabled: reason === null, reason, ...prefs };
+    return { enabled: reason === null, reason, persona: voice.view, traits: voice.traits, mode: voice.mode };
   }
 
-  async patchPrefs(user: AuthUser, patch: { persona?: string; mode?: "preview" | "direct" }): Promise<AssistantStatus> {
-    const current = await this.prefsOf(user.id);
-    const next = { persona: patch.persona ?? current.persona, mode: patch.mode ?? current.mode };
+  async patchPrefs(user: AuthUser, patch: { persona?: string; traits?: string[]; mode?: "preview" | "direct" }): Promise<AssistantStatus> {
+    if (patch.persona) await this.personas.checkPersonaRef(user.id, patch.persona);
+    const current = await this.personas.voiceOf(user.id);
+    const next = { persona: patch.persona ?? current.personaId, traits: patch.traits ?? current.traits, mode: patch.mode ?? current.mode };
     await db.insert(cAssistantPrefs).values({ userId: user.id, ...next, updatedAt: new Date() })
       .onConflictDoUpdate({ target: cAssistantPrefs.userId, set: { ...next, updatedAt: new Date() } });
     return this.status(user);
+  }
+
+  /** 发起时抄进运行记录的人设和侧重 */
+  private voiceColumns(voice: UserVoice) {
+    return { persona: voice.personaId, customPersona: voice.custom, traits: voice.traits };
+  }
+
+  /** 这位用户在这部作品上的创作备忘 */
+  private async memoOf(userId: string, projectId: string): Promise<string> {
+    const [row] = await db.select({ memo: cAssistantMemos.memo }).from(cAssistantMemos).where(and(eq(cAssistantMemos.userId, userId), eq(cAssistantMemos.projectId, projectId)));
+    return row?.memo ?? "";
   }
 
   private async requireEnabled(): Promise<AssistantSettings> {
@@ -194,22 +203,12 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
     return row;
   }
 
-  async listThreads(user: AuthUser, projectId: string): Promise<{ items: AssistantThread[] }> {
-    const rows = await db.select().from(cAssistantThreads)
-      .where(and(eq(cAssistantThreads.userId, user.id), eq(cAssistantThreads.projectId, projectId), ne(cAssistantThreads.status, "archived")))
-      .orderBy(desc(cAssistantThreads.updatedAt)).limit(50);
-    return { items: rows.map(threadView) };
-  }
-
   async createThread(user: AuthUser, projectId: string): Promise<AssistantThread> {
     await this.requireEnabled();
     const [project] = await db.select({ id: cProjects.id }).from(cProjects).where(and(eq(cProjects.id, projectId), eq(cProjects.ownerId, user.id)));
     if (!project) throw new NotFoundException("作品不存在(或不属于你)");
-    // 备忘跟着作品走(ADR-088):带上这位用户在这部作品上最近一个对话的备忘(那边清空了就是空的)
-    const [latest] = await db.select({ memo: cAssistantThreads.memo }).from(cAssistantThreads)
-      .where(and(eq(cAssistantThreads.userId, user.id), eq(cAssistantThreads.projectId, projectId)))
-      .orderBy(desc(cAssistantThreads.updatedAt)).limit(1);
-    const [row] = await db.insert(cAssistantThreads).values({ userId: user.id, projectId, memo: latest?.memo ?? "" }).returning();
+    // 备忘按作品存一份(0055),新对话不用抄;第一句开头带上那时的备忘
+    const [row] = await db.insert(cAssistantThreads).values({ userId: user.id, projectId }).returning();
     return threadView(row!);
   }
 
@@ -222,7 +221,8 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
     return { thread: threadView(thread), messages: displayMessages(rows), lastRun: last ? runView(last) : null, changesets, actions };
   }
 
-  async patchThread(user: AuthUser, id: string, patch: { title?: string; status?: "active" | "archived"; memo?: string }): Promise<AssistantThread> {
+  /** 改标题、归档(还在回答的先停)或取消归档 */
+  async patchThread(user: AuthUser, id: string, patch: { title?: string; status?: "active" | "archived" }): Promise<AssistantThread> {
     await this.ownedThread(user, id);
     if (patch.status === "archived") {
       const [active] = await db.select({ n: count() }).from(cAssistantRuns).where(and(eq(cAssistantRuns.threadId, id), inArray(cAssistantRuns.status, [...ACTIVE])));
@@ -248,7 +248,7 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
     let content: string | null = null;
     let context: { mode: string; tokens: number } | null = null;
     let memoSeen: string | null = null;
-    const prefs = await this.prefsOf(user.id);
+    const voice = await this.personas.voiceOf(user.id);
     if (body.text) {
       const [{ n }] = await db.select({ n: count() }).from(cAssistantMessages).where(eq(cAssistantMessages.threadId, threadId)) as [{ n: number }];
       let workContext: string | undefined;
@@ -260,10 +260,11 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
         context = { mode: built.mode, tokens: built.tokens };
       }
       const updates = n === 0 ? [] : await this.changeUpdates(threadId, pending, work);
-      // 备忘:第一句带上整份;之后用户在界面上改过(和模型最近看到的不同)就在状态更新里说一次
-      if (n > 0 && thread.memo !== thread.memoSeen) updates.push(memoChangedNote(thread.memo));
-      if (n === 0 || thread.memo !== thread.memoSeen) memoSeen = thread.memo;
-      content = composeUserMessage({ workContext, memo: n === 0 ? memoBlock(thread.memo) : undefined, updates, cue: body.cue, direct: prefs.mode === "direct", text: body.text });
+      // 备忘:第一句带上整份;之后备忘改过(用户在界面上改、别的对话记了新的,和这个对话的模型最近看到的不同)就在状态更新里说一次
+      const memo = await this.memoOf(user.id, projectId);
+      if (n > 0 && memo !== thread.memoSeen) updates.push(memoChangedNote(memo));
+      if (n === 0 || memo !== thread.memoSeen) memoSeen = memo;
+      content = composeUserMessage({ workContext, memo: n === 0 ? memoBlock(memo) : undefined, updates, cue: body.cue, direct: voice.mode === "direct", text: body.text });
     }
     const [plan] = await db.select({ planId: cAiUserPlans.planId }).from(cAiUserPlans).where(eq(cAiUserPlans.userId, user.id));
     const limits = turnLimits(settings, plan?.planId ?? null);
@@ -282,7 +283,7 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
         if (!last || !resumable(last) || !tail || tail.role === "assistant") throw new ConflictException("没有可以接着跑的内容,直接说一句吧");
       }
       const [created] = await tx.insert(cAssistantRuns).values({
-        threadId, userId: user.id, projectId, status: "queued", persona: prefs.persona, promptVersion: SYSTEM_PROMPT_VERSION,
+        threadId, userId: user.id, projectId, status: "queued", ...this.voiceColumns(voice), promptVersion: SYSTEM_PROMPT_VERSION,
         limits, heartbeatAt: new Date(),
       }).returning();
       if (content) {
@@ -342,7 +343,7 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
     }
     const [plan] = await db.select({ planId: cAiUserPlans.planId }).from(cAiUserPlans).where(eq(cAiUserPlans.userId, user.id));
     const limits = turnLimits(settings, plan?.planId ?? null);
-    const prefs = await this.prefsOf(user.id);
+    const voice = await this.personas.voiceOf(user.id);
     const run = await db.transaction(async (tx) => {
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`assistant:${user.id}`}))`);
       const active = await tx.select({ threadId: cAssistantRuns.threadId }).from(cAssistantRuns)
@@ -351,7 +352,7 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
       if (active.length >= settings.userConcurrency) throw new ConflictException("你另一个对话还在进行,等它结束或先停止它");
       const { proposal } = await this.actions.pendingProposal(tx, threadId, callId);
       const [created] = await tx.insert(cAssistantRuns).values({
-        threadId, userId: user.id, projectId: thread.projectId, status: "queued", persona: prefs.persona, promptVersion: SYSTEM_PROMPT_VERSION,
+        threadId, userId: user.id, projectId: thread.projectId, status: "queued", ...this.voiceColumns(voice), promptVersion: SYSTEM_PROMPT_VERSION,
         limits, heartbeatAt: new Date(), action: this.actions.recordOf(proposal, callId, "confirmed", answers),
       }).returning();
       await tx.update(cAssistantThreads).set({ updatedAt: new Date() }).where(eq(cAssistantThreads.id, threadId));
@@ -367,13 +368,13 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
     const thread = await this.ownedThread(user, threadId);
     const [plan] = await db.select({ planId: cAiUserPlans.planId }).from(cAiUserPlans).where(eq(cAiUserPlans.userId, user.id));
     const limits = turnLimits(settings, plan?.planId ?? null);
-    const prefs = await this.prefsOf(user.id);
+    const voice = await this.personas.voiceOf(user.id);
     const row = await db.transaction(async (tx) => {
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`assistant:${user.id}`}))`);
       const { proposal } = await this.actions.pendingProposal(tx, threadId, callId);
       const now = new Date();
       const [created] = await tx.insert(cAssistantRuns).values({
-        threadId, userId: user.id, projectId: thread.projectId, status: "cancelled", stopReason: "declined", persona: prefs.persona,
+        threadId, userId: user.id, projectId: thread.projectId, status: "cancelled", stopReason: "declined", ...this.voiceColumns(voice),
         promptVersion: SYSTEM_PROMPT_VERSION, limits, action: this.actions.recordOf(proposal, callId, "declined"), finishedAt: now,
       }).returning();
       return created!;

@@ -5,7 +5,6 @@
  * 面板打开时高亮;收起后她还在干活显示转圈;有结果等你看显示小圆点。手机只留头像。
  * 按住往下拖出顶栏就变成浮动图标(assistant-float);浮动图标被拖着时,这里显示「放回顶栏」的空位。
  */
-import { PERSONAS } from "@actiwave/api";
 import { useAssistantStatus } from "@actiwave/api/react";
 import { useEffect, useState } from "react";
 import { assistantDock, useAssistantDock } from "@/lib/assistant-dock";
@@ -17,7 +16,7 @@ export function AssistantEntry() {
   const dock = useAssistantDock();
   const [mac, setMac] = useState(true);
   useEffect(() => setMac(/Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)), []);
-  const persona = status.data ? PERSONAS[status.data.persona] : undefined;
+  const persona = status.data?.persona;
   const drag = useEntryDrag(persona);
   if (!status.data?.enabled || !persona) return null;
   if (dock.placement === "float") {

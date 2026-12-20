@@ -6,13 +6,39 @@
  */
 import { z } from "zod";
 import { ASSISTANT_MODE_VALUES, ASSISTANT_RUN_STATUS_VALUES, ASSISTANT_THREAD_STATUS_VALUES } from "@actiwave/db/enums";
-import { ActionProposalSchema, ACTION_KINDS, AssistantMemoSchema, MEDIA_KINDS, MediaAnswersSchema, AssistantSettingsPatchSchema, AssistantSettingsSchema, PERSONA_IDS } from "@actiwave/assistant/contract";
+import {
+  ActionProposalSchema, ACTION_KINDS, AssistantMemoSchema, AVATAR_COLORS, CustomPersonaFields, CustomPersonaInputSchema, MEDIA_KINDS, MediaAnswersSchema, AssistantSettingsPatchSchema, AssistantSettingsSchema, PERSONA_IDS, TEMPER_IDS, TRAIT_IDS, TraitsSchema, withTemperRule,
+} from "@actiwave/assistant/contract";
 import { defineEndpoint } from "./common";
 import { LedgerEntrySchema } from "./usage";
 
 export { AssistantSettingsSchema, AssistantSettingsPatchSchema, PERSONAS, PERSONA_IDS, DEFAULT_PERSONA, type AssistantSettings, type AssistantSettingsPatch, type Persona, type PersonaId } from "@actiwave/assistant/contract";
+/** 小秘书区 · 人设页:性格词、做事侧重、头像颜色和自定义人设的校验,网页和服务端用同一份 */
+export {
+  AVATAR_COLORS, AVATAR_COLOR_CSS, BASELINE_RULES, CUSTOM_NAME_MAX, CUSTOM_TEMPER_MAX, CUSTOM_TEXT_MAX, CustomPersonaInputSchema, EXCLUSIVE_TRAITS, MEMO_LINE_MAX, MEMO_MAX_LINES, memoLines,
+  PREVIEW_ASK, TEMPER_IDS, TEMPER_MAX, TEMPERS, TRAIT_IDS, TRAIT_MAX, TRAITS, TraitsSchema, temperTagline,
+  type AvatarColor, type CustomPersonaInput, type PersonaView, type TemperId, type TraitId,
+} from "@actiwave/assistant/contract";
 
+/** 预置人设的 id */
 export const AssistantPersonaSchema = z.enum(PERSONA_IDS);
+/** 用着的人设:预置人设的 id,或自己的自定义人设的 id */
+export const AssistantPersonaRefSchema = z.union([AssistantPersonaSchema, z.uuid()]);
+export const AssistantTraitSchema = z.enum(TRAIT_IDS);
+
+/** 界面上显示的一个人设(预置或自定义):名字、头像、一句话简介、示例汇报 */
+export const AssistantPersonaViewSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  latin: z.string().nullable(),
+  glyph: z.string(),
+  /** 头像底色(CSS 颜色) */
+  color: z.string(),
+  tagline: z.string(),
+  /** 示例汇报;自定义人设没试过「试一句」时为空 */
+  sample: z.string(),
+  custom: z.boolean(),
+});
 export const AssistantModeSchema = z.enum(ASSISTANT_MODE_VALUES);
 export type AssistantMode = z.infer<typeof AssistantModeSchema>;
 export const AssistantRunStatusSchema = z.enum(ASSISTANT_RUN_STATUS_VALUES);
@@ -33,13 +59,17 @@ export type AssistantUsage = z.infer<typeof AssistantUsageSchema>;
 export const AssistantStatusSchema = z.object({
   enabled: z.boolean(),
   reason: z.string().nullable(),
-  persona: AssistantPersonaSchema,
+  /** 用着的人设(自定义人设删了就是默认人设) */
+  persona: AssistantPersonaViewSchema,
+  /** 做事侧重,按优先级排 */
+  traits: z.array(AssistantTraitSchema),
   mode: AssistantModeSchema,
 });
 export type AssistantStatus = z.infer<typeof AssistantStatusSchema>;
 
 export const AssistantPrefsPatchSchema = z.object({
-  persona: AssistantPersonaSchema.optional(),
+  persona: AssistantPersonaRefSchema.optional(),
+  traits: TraitsSchema.optional(),
   mode: AssistantModeSchema.optional(),
 });
 export type AssistantPrefsPatch = z.input<typeof AssistantPrefsPatchSchema>;
@@ -54,7 +84,10 @@ export const AssistantRunSchema = z.object({
   error: z.string().nullable(),
   steps: z.number().int(),
   modelKey: z.string().nullable(),
-  persona: AssistantPersonaSchema,
+  /** 这一轮用的人设:预置人设的 id,或自定义人设的 id */
+  persona: z.string(),
+  /** 这一轮用的人设叫什么(自定义人设取发起时抄下的那份,之后改名、删掉都不影响) */
+  personaName: z.string(),
   /** 本轮花费:点数(千分之一点,对话与生成分开)和成本(人民币毫元) */
   chatMpt: z.number().int(),
   creationMpt: z.number().int(),
@@ -155,8 +188,6 @@ export const AssistantThreadSchema = z.object({
   id: z.string().uuid(),
   projectId: z.string().uuid().nullable(),
   title: z.string(),
-  /** 创作备忘:一行一条长期有效的约定(ADR-088);新对话带上同一作品最近一个对话的备忘 */
-  memo: z.string(),
   status: AssistantThreadStatusSchema,
   lastRunAt: z.string().nullable(),
   createdAt: z.string(),
@@ -247,14 +278,172 @@ export const AssistantThreadDetailSchema = z.object({
 });
 export type AssistantThreadDetail = z.infer<typeof AssistantThreadDetailSchema>;
 
-export const AssistantThreadListQuerySchema = z.object({ projectId: z.uuid() });
+/**
+ * 对话列表:给了作品只看这部作品的(面板的历史),不给就是所有作品的(小秘书区);默认看进行中的。
+ * q 搜标题和用户说过的话。
+ */
+export const AssistantThreadListQuerySchema = z.object({
+  projectId: z.uuid().optional(),
+  status: AssistantThreadStatusSchema.default("active"),
+  q: z.string().trim().max(100).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+});
+export type AssistantThreadListQuery = z.input<typeof AssistantThreadListQuerySchema>;
+/** 列表里的一个对话:多带作品、轮数、花费、最后一句回答和待确认的改动 */
+export const AssistantThreadItemSchema = AssistantThreadSchema.extend({
+  project: z.object({ id: z.uuid(), title: z.string() }).nullable(),
+  /** 用户说了几句(接着跑、确认卡执行的不算) */
+  turns: z.number().int(),
+  /** 这个对话一共花的点数(千分之一点):对话、生成 */
+  chatMpt: z.number().int(),
+  creationMpt: z.number().int(),
+  /** 小秘书最后一句回答的开头(没有为空) */
+  lastReply: z.string(),
+  /** 还没应用的改动批数 */
+  pendingChanges: z.number().int(),
+});
+export type AssistantThreadItem = z.infer<typeof AssistantThreadItemSchema>;
+export const AssistantThreadListSchema = z.object({
+  items: z.array(AssistantThreadItemSchema),
+  /** 同样的作品、搜索条件下,进行中和已归档各有几个 */
+  counts: z.object({ active: z.number().int(), archived: z.number().int() }),
+});
+export type AssistantThreadList = z.infer<typeof AssistantThreadListSchema>;
 export const AssistantThreadCreateSchema = z.object({ projectId: z.uuid() });
+/** 改标题、归档或取消归档 */
 export const AssistantThreadPatchSchema = z.object({
   title: z.string().trim().min(1).max(60).optional(),
   status: AssistantThreadStatusSchema.optional(),
-  /** 整份替换创作备忘(一行一条;空 = 清空) */
-  memo: AssistantMemoSchema.optional(),
 });
+
+/** 创作备忘(一位用户在一部作品上一份):一行一条,所有对话共用 */
+export const AssistantMemoViewSchema = z.object({
+  project: z.object({ id: z.uuid(), title: z.string() }),
+  memo: z.string(),
+  /** 没写过为 null */
+  updatedAt: z.string().nullable(),
+});
+export type AssistantMemoView = z.infer<typeof AssistantMemoViewSchema>;
+export const AssistantMemoPutSchema = z.object({ memo: AssistantMemoSchema });
+
+/** 改动记录(小秘书区):所有作品里的改动批次,最近的在前 */
+export const AssistantChangeListQuerySchema = z.object({
+  status: z.enum(["pending", "applied", "discarded", "undone"]).optional(),
+  projectId: z.uuid().optional(),
+  page: z.coerce.number().int().min(1).max(10_000).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(30),
+});
+export type AssistantChangeListQuery = z.input<typeof AssistantChangeListQuerySchema>;
+export const AssistantChangeRowSchema = z.object({
+  id: z.uuid(),
+  threadId: z.uuid(),
+  threadTitle: z.string(),
+  project: z.object({ id: z.uuid(), title: z.string() }),
+  status: z.enum(["pending", "applied", "discarded", "undone"]),
+  /** 改了什么:「分镜「雾夜现场」:台词、情节描述;作品信息:简介」 */
+  summary: z.string(),
+  /** 几处 */
+  count: z.number().int(),
+  auto: z.boolean(),
+  createdAt: z.string(),
+  appliedAt: z.string().nullable(),
+  undoneAt: z.string().nullable(),
+  /** 已应用、还能撤销的:撤销截止时间;其余为 null */
+  undoUntil: z.string().nullable(),
+});
+export type AssistantChangeRow = z.infer<typeof AssistantChangeRowSchema>;
+export const AssistantChangeListSchema = z.object({
+  items: z.array(AssistantChangeRowSchema),
+  total: z.number().int(),
+  page: z.number().int(),
+  pageSize: z.number().int(),
+  /** 同一作品筛选下各状态的批数 */
+  counts: z.object({ pending: z.number().int(), applied: z.number().int(), discarded: z.number().int(), undone: z.number().int() }),
+});
+export type AssistantChangeList = z.infer<typeof AssistantChangeListSchema>;
+
+/** 用量(小秘书区):某个月的合计和每轮明细。月份按北京时间划分 */
+export const AssistantUsageQuerySchema = z.object({
+  month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional(),
+  projectId: z.uuid().optional(),
+  page: z.coerce.number().int().min(1).max(10_000).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(30),
+});
+export type AssistantUsageQuery = z.input<typeof AssistantUsageQuerySchema>;
+export const AssistantUsageRowSchema = z.object({
+  id: z.uuid(),
+  threadId: z.uuid(),
+  threadTitle: z.string(),
+  project: z.object({ id: z.uuid(), title: z.string() }).nullable(),
+  status: AssistantRunStatusSchema,
+  stopReason: z.string().nullable(),
+  /** 确认卡执行的一轮:补翻 translate / 生成 media */
+  action: z.enum(ACTION_KINDS).nullable(),
+  steps: z.number().int(),
+  /** 从开始到结束的毫秒数;没开始或还在跑为 null */
+  durationMs: z.number().int().nullable(),
+  chatMpt: z.number().int(),
+  creationMpt: z.number().int(),
+  createdAt: z.string(),
+});
+export type AssistantUsageRow = z.infer<typeof AssistantUsageRowSchema>;
+export const AssistantUsageViewSchema = z.object({
+  month: z.string(),
+  /** 这个月(同一作品筛选下)的合计 */
+  totals: z.object({
+    runs: z.number().int(),
+    /** 用户说话发起的轮数(不含接着跑、确认卡执行) */
+    turns: z.number().int(),
+    chatMpt: z.number().int(),
+    creationMpt: z.number().int(),
+    /** 发起了生成的轮数 */
+    generationRuns: z.number().int(),
+    /** 这个月应用的改动:批数、处数 */
+    appliedChangesets: z.number().int(),
+    appliedItems: z.number().int(),
+  }),
+  /** 这位创作者现在一轮的上限(按套餐覆盖之后):步数、费用软上限(人民币毫元) */
+  limits: z.object({ maxSteps: z.number().int(), turnCostLimitMilli: z.number().int() }),
+  items: z.array(AssistantUsageRowSchema),
+  total: z.number().int(),
+  page: z.number().int(),
+  pageSize: z.number().int(),
+});
+export type AssistantUsageView = z.infer<typeof AssistantUsageViewSchema>;
+
+/** 自定义人设(小秘书区 · 人设页) */
+export const AssistantCustomPersonaSchema = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  glyph: z.string(),
+  color: z.enum(AVATAR_COLORS),
+  tempers: z.array(z.enum(TEMPER_IDS)),
+  customTemper: z.string(),
+  background: z.string(),
+  style: z.string(),
+  sample: z.string(),
+  /** 卡片和面板上显示的样子 */
+  view: AssistantPersonaViewSchema,
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type AssistantCustomPersona = z.infer<typeof AssistantCustomPersonaSchema>;
+export const AssistantPersonasSchema = z.object({
+  presets: z.array(AssistantPersonaViewSchema),
+  custom: z.array(AssistantCustomPersonaSchema),
+  /** 能建几个自定义人设(后台设置,可按套餐覆盖);已建的超出名额照常能用,只是不能再建 */
+  slots: z.number().int(),
+  /** 用着的人设 */
+  current: z.string(),
+  traits: z.array(AssistantTraitSchema),
+});
+export type AssistantPersonas = z.infer<typeof AssistantPersonasSchema>;
+/** 新建或修改自定义人设;sample 是「试一句」得到的示例(不给就保持原样,新建时为空) */
+export const AssistantPersonaSaveSchema = withTemperRule(CustomPersonaFields.extend({ sample: z.string().trim().max(200).optional() }));
+export type AssistantPersonaSave = z.input<typeof AssistantPersonaSaveSchema>;
+/** 「试一句」:按还没保存的内容生成一句示例汇报,花一点点数(从秘书池扣) */
+export const AssistantPersonaPreviewSchema = z.object({ reply: z.string(), chatMpt: z.number().int() });
+export type AssistantPersonaPreview = z.infer<typeof AssistantPersonaPreviewSchema>;
 
 /** 界面线索:当前页面、选中的对象、正在编辑的语言 */
 export const AssistantCueSchema = z.object({
@@ -387,8 +576,49 @@ export const assistantEndpoints = [
     body: AssistantPrefsPatchSchema, response: AssistantStatusSchema, successStatus: 200,
   }),
   defineEndpoint({
-    method: "GET", path: "/api/creator/assistant/threads", summary: "这部作品里我和小秘书的对话(最近的在前)", tag: creatorTag, auth: true,
-    query: AssistantThreadListQuerySchema, response: z.object({ items: z.array(AssistantThreadSchema) }), successStatus: 200,
+    method: "GET", path: "/api/creator/assistant/personas", summary: "人设:预置的、我自定义的、名额和做事侧重", tag: creatorTag, auth: true,
+    response: AssistantPersonasSchema, successStatus: 200,
+  }),
+  defineEndpoint({
+    method: "POST", path: "/api/creator/assistant/personas", summary: "新建一个自定义人设", tag: creatorTag, auth: true,
+    body: AssistantPersonaSaveSchema, response: AssistantCustomPersonaSchema, successStatus: 201, extraErrors: { 409: "自定义人设的名额用完了" },
+  }),
+  defineEndpoint({
+    method: "PATCH", path: "/api/creator/assistant/personas/{id}", summary: "修改一个自定义人设(整份替换)", tag: creatorTag, auth: true,
+    params: { id: z.uuid() }, body: AssistantPersonaSaveSchema, response: AssistantCustomPersonaSchema, successStatus: 200, extraErrors: { 404: "人设不存在(或不属于你)" },
+  }),
+  defineEndpoint({
+    method: "DELETE", path: "/api/creator/assistant/personas/{id}", summary: "删除一个自定义人设(正用着的话换回默认人设)", tag: creatorTag, auth: true,
+    params: { id: z.uuid() }, response: z.object({ ok: z.boolean() }), successStatus: 200, extraErrors: { 404: "人设不存在(或不属于你)" },
+  }),
+  defineEndpoint({
+    method: "POST", path: "/api/creator/assistant/personas/preview", summary: "试一句:按填的人设生成一句示例汇报(花一点点数)", tag: creatorTag, auth: true,
+    body: CustomPersonaInputSchema, response: AssistantPersonaPreviewSchema, successStatus: 200,
+    extraErrors: { 402: "秘书池的点数不够", 503: "小秘书还没开放" },
+  }),
+  defineEndpoint({
+    method: "GET", path: "/api/creator/assistant/threads", summary: "我和小秘书的对话(最近的在前;给了作品只看这部作品的)", tag: creatorTag, auth: true,
+    query: AssistantThreadListQuerySchema, response: AssistantThreadListSchema, successStatus: 200,
+  }),
+  defineEndpoint({
+    method: "GET", path: "/api/creator/assistant/memos", summary: "各作品的创作备忘(写过的在前,其余按作品最近更新)", tag: creatorTag, auth: true,
+    response: z.object({ items: z.array(AssistantMemoViewSchema) }), successStatus: 200,
+  }),
+  defineEndpoint({
+    method: "GET", path: "/api/creator/assistant/memos/{projectId}", summary: "一部作品的创作备忘", tag: creatorTag, auth: true,
+    params: { projectId: z.uuid() }, response: AssistantMemoViewSchema, successStatus: 200, extraErrors: { 404: "作品不存在(或不属于你)" },
+  }),
+  defineEndpoint({
+    method: "PUT", path: "/api/creator/assistant/memos/{projectId}", summary: "整份替换一部作品的创作备忘(下一句对话起生效)", tag: creatorTag, auth: true,
+    params: { projectId: z.uuid() }, body: AssistantMemoPutSchema, response: AssistantMemoViewSchema, successStatus: 200, extraErrors: { 404: "作品不存在(或不属于你)" },
+  }),
+  defineEndpoint({
+    method: "GET", path: "/api/creator/assistant/changesets", summary: "改动记录:各作品里的改动批次(最近的在前)", tag: creatorTag, auth: true,
+    query: AssistantChangeListQuerySchema, response: AssistantChangeListSchema, successStatus: 200,
+  }),
+  defineEndpoint({
+    method: "GET", path: "/api/creator/assistant/usage", summary: "用量:某个月的合计和每轮明细", tag: creatorTag, auth: true,
+    query: AssistantUsageQuerySchema, response: AssistantUsageViewSchema, successStatus: 200,
   }),
   defineEndpoint({
     method: "POST", path: "/api/creator/assistant/threads", summary: "新开一个对话", tag: creatorTag, auth: true,
@@ -399,7 +629,7 @@ export const assistantEndpoints = [
     params: { id: z.uuid() }, response: AssistantThreadDetailSchema, successStatus: 200, extraErrors: ASSISTANT_ERRORS,
   }),
   defineEndpoint({
-    method: "PATCH", path: "/api/creator/assistant/threads/{id}", summary: "改对话标题、创作备忘或归档", tag: creatorTag, auth: true,
+    method: "PATCH", path: "/api/creator/assistant/threads/{id}", summary: "改对话标题、归档或取消归档", tag: creatorTag, auth: true,
     params: { id: z.uuid() }, body: AssistantThreadPatchSchema, response: AssistantThreadSchema, successStatus: 200, extraErrors: ASSISTANT_ERRORS,
   }),
   defineEndpoint({

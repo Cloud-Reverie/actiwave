@@ -8,10 +8,11 @@ import { z } from "zod";
 export const ASSISTANT_EFFORT_VALUES = ["low", "medium", "high"] as const;
 export type AssistantEffort = (typeof ASSISTANT_EFFORT_VALUES)[number];
 
-/** 按套餐覆盖的两项:步数上限、每轮费用软上限 */
+/** 按套餐覆盖的三项:步数上限、每轮费用软上限、自定义人设名额 */
 export const PlanLimitOverrideSchema = z.object({
   maxSteps: z.number().int().min(1).max(64).optional(),
   turnCostLimitMilli: z.number().int().min(100).max(1_000_000).optional(),
+  customPersonaSlots: z.number().int().min(0).max(10).optional(),
 });
 export type PlanLimitOverride = z.infer<typeof PlanLimitOverrideSchema>;
 
@@ -41,7 +42,9 @@ export const ASSISTANT_SETTING_FIELDS = {
   undoRetentionDays: z.number().int().min(1).max(365).default(30),
   /** 每个作品保留最近几个改动集可撤销 */
   undoKeepPerWork: z.number().int().min(1).max(500).default(50),
-  /** 按套餐覆盖步数上限和费用软上限:套餐 id → 覆盖项 */
+  /** 每个创作者能建几个自定义人设(已经建了的超出名额也照常能用,只是不能再建) */
+  customPersonaSlots: z.number().int().min(0).max(10).default(3),
+  /** 按套餐覆盖步数上限、费用软上限和自定义人设名额:套餐 id → 覆盖项 */
   planOverrides: z.record(z.string().uuid(), PlanLimitOverrideSchema).default({}),
 } as const;
 
@@ -102,4 +105,10 @@ export function turnLimits(settings: AssistantSettings, planId?: string | null):
     maxOutputTokens: settings.maxOutputTokens,
     repeatErrorLimit: settings.repeatErrorLimit,
   };
+}
+
+/** 这位创作者能建几个自定义人设(按套餐覆盖之后) */
+export function personaSlots(settings: AssistantSettings, planId?: string | null): number {
+  const override = planId ? settings.planOverrides[planId] : undefined;
+  return override?.customPersonaSlots ?? settings.customPersonaSlots;
 }

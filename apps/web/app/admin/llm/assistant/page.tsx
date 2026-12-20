@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * 管理端 · 小秘书 · 设置(ADR-086):总开关、每一轮的限额、并发、按套餐覆盖。另一个页签是对话记录(审计,ADR-090)。
+ * 管理端 · 小秘书 · 设置(ADR-086):总开关、每一轮的限额、并发、按套餐覆盖、自定义人设个数。另一个页签是对话记录(审计,ADR-090)。
  * 每一项都有代码里的默认值;库里缺的、不合法的项按默认值走(页面提示哪些项被换成了默认值)。
  * 每一轮开始时把当时的设置抄进运行记录,改动只影响之后发起的轮次。
  */
@@ -46,7 +46,10 @@ const CONTEXT: NumberField[] = [
   { key: "undoRetentionDays", label: "改动可以撤销多少天", hint: "第一期改稿起生效", unit: "天", min: 1, max: 365 },
   { key: "undoKeepPerWork", label: "每部作品保留最近几次改动可撤销", hint: "第一期改稿起生效", unit: "次", min: 1, max: 500 },
 ];
-const ALL = [...TURN, ...CONCURRENCY, ...CONTEXT];
+const PERSONA: NumberField[] = [
+  { key: "customPersonaSlots", label: "每位创作者能建几个自定义人设", hint: "在小秘书区的「人设」页新建;调小后已建的不删,只是不能再建", unit: "个", min: 0, max: 10 },
+];
+const ALL = [...TURN, ...CONCURRENCY, ...CONTEXT, ...PERSONA];
 
 const EFFORT: { value: AssistantSettings["effort"]; label: string }[] = [
   { value: "low", label: "浅" },
@@ -60,6 +63,12 @@ const LABEL: Record<string, string> = {
   planOverrides: "按套餐覆盖",
   ...Object.fromEntries(ALL.map((f) => [f.key, f.label])),
 };
+
+interface Override {
+  maxSteps: string;
+  cost: string;
+  slots: string;
+}
 
 const shown = (f: NumberField, v: number) => (f.money ? String(v / 1000) : String(v));
 const parse = (f: NumberField, text: string): number | null => {
@@ -102,9 +111,12 @@ function SettingsEditor({ data }: { data: AssistantAdminSettings }) {
   const [enabled, setEnabled] = useState(s.enabled);
   const [effort, setEffort] = useState(s.effort);
   const [text, setText] = useState<Record<string, string>>(() => Object.fromEntries(ALL.map((f) => [f.key, shown(f, s[f.key])])));
-  const [overrides, setOverrides] = useState<Record<string, { maxSteps: string; cost: string }>>(() =>
+  const [overrides, setOverrides] = useState<Record<string, Override>>(() =>
     Object.fromEntries(
-      Object.entries(s.planOverrides).map(([id, o]) => [id, { maxSteps: o.maxSteps ? String(o.maxSteps) : "", cost: o.turnCostLimitMilli ? String(o.turnCostLimitMilli / 1000) : "" }]),
+      Object.entries(s.planOverrides).map(([id, o]) => [
+        id,
+        { maxSteps: o.maxSteps ? String(o.maxSteps) : "", cost: o.turnCostLimitMilli ? String(o.turnCostLimitMilli / 1000) : "", slots: o.customPersonaSlots !== undefined ? String(o.customPersonaSlots) : "" },
+      ]),
     ),
   );
 
@@ -115,9 +127,17 @@ function SettingsEditor({ data }: { data: AssistantAdminSettings }) {
     for (const [id, o] of Object.entries(overrides)) {
       const steps = o.maxSteps.trim() === "" ? undefined : Number(o.maxSteps);
       const cost = o.cost.trim() === "" ? undefined : Math.round(Number(o.cost) * 1000);
+      const slots = o.slots.trim() === "" ? undefined : Number(o.slots);
       if (steps !== undefined && !(Number.isInteger(steps) && steps >= 1 && steps <= 64)) ok = false;
       if (cost !== undefined && !(Number.isInteger(cost) && cost >= 100 && cost <= 1_000_000)) ok = false;
-      if (steps !== undefined || cost !== undefined) out[id] = { ...(steps !== undefined ? { maxSteps: steps } : {}), ...(cost !== undefined ? { turnCostLimitMilli: cost } : {}) };
+      if (slots !== undefined && !(Number.isInteger(slots) && slots >= 0 && slots <= 10)) ok = false;
+      if (steps !== undefined || cost !== undefined || slots !== undefined) {
+        out[id] = {
+          ...(steps !== undefined ? { maxSteps: steps } : {}),
+          ...(cost !== undefined ? { turnCostLimitMilli: cost } : {}),
+          ...(slots !== undefined ? { customPersonaSlots: slots } : {}),
+        };
+      }
     }
     return ok ? out : null;
   }, [overrides]);
@@ -209,12 +229,13 @@ function SettingsEditor({ data }: { data: AssistantAdminSettings }) {
                 <th>套餐</th>
                 <th>每轮最多调用几次</th>
                 <th>每轮费用软上限(元)</th>
+                <th>自定义人设个数</th>
               </tr>
             </thead>
             <tbody>
               {livePlans.map((p) => {
-                const o = overrides[p.id] ?? { maxSteps: "", cost: "" };
-                const set = (k: "maxSteps" | "cost", v: string) => setOverrides((all) => ({ ...all, [p.id]: { ...o, [k]: v } }));
+                const o = overrides[p.id] ?? { maxSteps: "", cost: "", slots: "" };
+                const set = (k: keyof Override, v: string) => setOverrides((all) => ({ ...all, [p.id]: { ...o, [k]: v } }));
                 return (
                   <tr key={p.id}>
                     <td>
@@ -229,6 +250,9 @@ function SettingsEditor({ data }: { data: AssistantAdminSettings }) {
                     <td>
                       <input className="asst-cell-input" value={o.cost} inputMode="decimal" placeholder={shown(TURN[1]!, values.turnCostLimitMilli ?? s.turnCostLimitMilli)} aria-label={`${p.name}每轮费用软上限`} onChange={(e) => set("cost", e.target.value)} />
                     </td>
+                    <td>
+                      <input className="asst-cell-input" value={o.slots} inputMode="numeric" placeholder={shown(PERSONA[0]!, values.customPersonaSlots ?? s.customPersonaSlots)} aria-label={`${p.name}自定义人设个数`} onChange={(e) => set("slots", e.target.value)} />
+                    </td>
                   </tr>
                 );
               })}
@@ -237,13 +261,19 @@ function SettingsEditor({ data }: { data: AssistantAdminSettings }) {
         ) : (
           <p className="row-sub">{plans.isLoading ? "读取套餐…" : "还没有套餐"}</p>
         )}
-        {overrideOut === null && <p className="ai-field-hint asst-bad">次数填 1~64 的整数,金额填 0.1~1000 元</p>}
+        {overrideOut === null && <p className="ai-field-hint asst-bad">次数填 1~64 的整数,金额填 0.1~1000 元,人设个数填 0~10 的整数</p>}
       </section>
       <section className="usage-card">
         <h2>
           作品上下文与撤销 <span className="usage-card-sub">后两项第一期改稿起生效</span>
         </h2>
         <div className="asst-grid">{CONTEXT.map(field)}</div>
+      </section>
+      <section className="usage-card">
+        <h2>
+          自定义人设 <span className="usage-card-sub">创作者在小秘书区自己写的人设;可以在上面按套餐另给个数</span>
+        </h2>
+        <div className="asst-grid">{PERSONA.map(field)}</div>
       </section>
       <div className="graph-panel-actions asst-admin-actions">
         <span className="row-sub">{data.updatedAt ? `上次修改 ${stamp(data.updatedAt)}${data.updatedBy ? ` · ${data.updatedBy.name}` : ""}` : "还没改过,全部是默认值"}</span>

@@ -4,7 +4,7 @@
  * 小秘书的浮动图标:从顶栏把入口往下拖就变成浮在页面上的图标,贴在左边或右边,位置记在本机;
  * 点它在旁边展开浮层面板(手机仍是底部抽屉);拖回顶栏就放回去。设置菜单里也能切换,不会拖也能用。
  */
-import type { Persona } from "@actiwave/api";
+import type { PersonaView } from "@actiwave/api";
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { assistantDock, useAssistantDock } from "@/lib/assistant-dock";
@@ -121,7 +121,7 @@ function usePointerDrag(opts: { onMove: (p: { x: number; y: number }) => void; o
 }
 
 /** 拖动中跟着指针的图标,带一句松手会怎样 */
-function DragGhost({ persona, point, hint }: { persona: Persona; point: { x: number; y: number }; hint: string }) {
+function DragGhost({ persona, point, hint }: { persona: PersonaView; point: { x: number; y: number }; hint: string }) {
   return createPortal(
     <div className="asst-drag-ghost" style={{ left: point.x - BUBBLE / 2, top: point.y - BUBBLE / 2 }} aria-hidden>
       <span className="asst-float-face">
@@ -137,7 +137,7 @@ function DragGhost({ persona, point, hint }: { persona: Persona; point: { x: num
  * 顶栏入口的拖动:往下拖出顶栏松手就变成浮动图标,落在松手的那一边;没拖出顶栏松手就当什么都没发生。
  * 返回给入口按钮用的事件处理,和拖动中要画的影子。
  */
-export function useEntryDrag(persona: Persona | undefined) {
+export function useEntryDrag(persona: PersonaView | undefined) {
   const [point, setPoint] = useState<{ x: number; y: number } | null>(null);
   const handlers = usePointerDrag({
     onMove: setPoint,
@@ -154,7 +154,7 @@ export function useEntryDrag(persona: Persona | undefined) {
 }
 
 /** 浮动图标:点开 / 收起面板,按住拖到别处,拖回顶栏放回去 */
-export function AssistantBubble({ persona, hidden }: { persona: Persona; hidden?: boolean }) {
+export function AssistantBubble({ persona, hidden }: { persona: PersonaView; hidden?: boolean }) {
   const dock = useAssistantDock();
   const vp = useFloatViewport();
   const [mac, setMac] = useState(true);

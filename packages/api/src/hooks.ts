@@ -35,6 +35,10 @@ import type {
   AssistantPrefsPatch,
   AssistantSettingsPatch,
   AssistantAuditQuery,
+  AssistantChangeListQuery,
+  AssistantPersonaSave,
+  AssistantThreadListQuery,
+  AssistantUsageQuery,
 } from "./contract";
 
 export const meQueryKey = ["me"] as const;
@@ -882,22 +886,85 @@ export function useReleaseTakedown() {
 
 // ---------- AI 小秘书(ADR-086) ----------
 export const assistantQueryRoot = ["creator", "assistant"] as const;
-export const assistantThreadsKey = (projectId: string) => [...assistantQueryRoot, "threads", projectId] as const;
+/** 对话列表(面板的历史按作品,小秘书区跨作品);改了对话就把各种列表都重新取 */
+export const assistantThreadsRoot = [...assistantQueryRoot, "threads"] as const;
+export const assistantThreadsKey = (q: AssistantThreadListQuery) => [...assistantThreadsRoot, q] as const;
+const assistantChangesRoot = [...assistantQueryRoot, "changes"] as const;
+const assistantMemosRoot = [...assistantQueryRoot, "memos"] as const;
+const assistantPersonasKey = [...assistantQueryRoot, "personas"] as const;
+const assistantStatusKey = [...assistantQueryRoot, "status"] as const;
 export const assistantThreadKey = (id: string) => [...assistantQueryRoot, "thread", id] as const;
 
 /** 小秘书能不能用、我的人设和默认模式(入口按 enabled 决定是否显示) */
 export function useAssistantStatus(enabled = true) {
-  return useQuery({ queryKey: [...assistantQueryRoot, "status"], queryFn: () => api.assistantStatus(), enabled, staleTime: 60_000 });
+  return useQuery({ queryKey: assistantStatusKey, queryFn: () => api.assistantStatus(), enabled, staleTime: 60_000 });
 }
 export function useAssistantPatchPrefs() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (patch: AssistantPrefsPatch) => api.assistantPatchPrefs(patch),
-    onSuccess: (status) => qc.setQueryData([...assistantQueryRoot, "status"], status),
+    onSuccess: (status) => {
+      qc.setQueryData(assistantStatusKey, status);
+      void qc.invalidateQueries({ queryKey: assistantPersonasKey });
+    },
   });
 }
+/** 面板里这部作品的对话(进行中的) */
 export function useAssistantThreads(projectId: string | null) {
-  return useQuery({ queryKey: assistantThreadsKey(projectId ?? ""), queryFn: () => api.assistantThreads(projectId!), enabled: !!projectId });
+  const q = { projectId: projectId ?? undefined };
+  return useQuery({ queryKey: assistantThreadsKey(q), queryFn: () => api.assistantThreads(q), enabled: !!projectId });
+}
+/** 小秘书区:跨作品的对话列表 */
+export function useAssistantThreadList(q: AssistantThreadListQuery, enabled = true) {
+  return useQuery({ queryKey: assistantThreadsKey(q), queryFn: () => api.assistantThreads(q), enabled, placeholderData: keepPreviousData });
+}
+/** 小秘书区:改动记录 */
+export function useAssistantChanges(q: AssistantChangeListQuery, enabled = true) {
+  return useQuery({ queryKey: [...assistantChangesRoot, q], queryFn: () => api.assistantChanges(q), enabled, placeholderData: keepPreviousData });
+}
+/** 小秘书区:用量 */
+export function useAssistantUsage(q: AssistantUsageQuery, enabled = true) {
+  return useQuery({ queryKey: [...assistantQueryRoot, "usage", q], queryFn: () => api.assistantUsage(q), enabled, placeholderData: keepPreviousData });
+}
+/** 各作品的创作备忘(小秘书区) */
+export function useAssistantMemos(enabled = true) {
+  return useQuery({ queryKey: assistantMemosRoot, queryFn: () => api.assistantMemos(), enabled });
+}
+/** 一部作品的创作备忘(面板) */
+export function useAssistantMemo(projectId: string | null) {
+  return useQuery({ queryKey: [...assistantMemosRoot, projectId ?? ""], queryFn: () => api.assistantMemo(projectId!), enabled: !!projectId });
+}
+export function useAssistantPutMemo() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { projectId: string; memo: string }) => api.assistantPutMemo(v.projectId, v.memo),
+    onSuccess: (view) => {
+      qc.setQueryData([...assistantMemosRoot, view.project.id], view);
+      void qc.invalidateQueries({ queryKey: assistantMemosRoot, exact: true });
+    },
+  });
+}
+/** 人设:预置的、自定义的、名额和做事侧重 */
+export function useAssistantPersonas(enabled = true) {
+  return useQuery({ queryKey: assistantPersonasKey, queryFn: () => api.assistantPersonas(), enabled });
+}
+function refreshPersonas(qc: ReturnType<typeof useQueryClient>) {
+  void qc.invalidateQueries({ queryKey: assistantPersonasKey });
+  void qc.invalidateQueries({ queryKey: assistantStatusKey });
+}
+export function useAssistantSavePersona() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { id: string | null; body: AssistantPersonaSave }) => (v.id ? api.assistantUpdatePersona(v.id, v.body) : api.assistantCreatePersona(v.body)),
+    onSuccess: () => refreshPersonas(qc),
+  });
+}
+export function useAssistantDeletePersona() {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: (id: string) => api.assistantDeletePersona(id), onSuccess: () => refreshPersonas(qc) });
+}
+export function useAssistantPreviewPersona() {
+  return useMutation({ mutationFn: (body: Parameters<typeof api.assistantPreviewPersona>[0]) => api.assistantPreviewPersona(body) });
 }
 export function useAssistantThread(id: string | null) {
   return useQuery({ queryKey: assistantThreadKey(id ?? ""), queryFn: () => api.assistantThread(id!), enabled: !!id });
@@ -906,15 +973,15 @@ export function useAssistantCreateThread() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (projectId: string) => api.assistantCreateThread(projectId),
-    onSuccess: (thread) => thread.projectId && qc.invalidateQueries({ queryKey: assistantThreadsKey(thread.projectId) }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: assistantThreadsRoot }),
   });
 }
 export function useAssistantPatchThread() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (v: { id: string; patch: { title?: string; status?: "active" | "archived"; memo?: string } }) => api.assistantPatchThread(v.id, v.patch),
+    mutationFn: (v: { id: string; patch: { title?: string; status?: "active" | "archived" } }) => api.assistantPatchThread(v.id, v.patch),
     onSuccess: (thread) => {
-      if (thread.projectId) void qc.invalidateQueries({ queryKey: assistantThreadsKey(thread.projectId) });
+      void qc.invalidateQueries({ queryKey: assistantThreadsRoot });
       void qc.invalidateQueries({ queryKey: assistantThreadKey(thread.id) });
     },
   });
@@ -923,6 +990,7 @@ export function useAssistantPatchThread() {
 /** 应用、撤销改动之后:对话详情(卡片状态)和这部作品的各项数据都重新取 */
 function refreshAfterChangeset(qc: ReturnType<typeof useQueryClient>, v: { threadId: string; projectId: string }) {
   void qc.invalidateQueries({ queryKey: assistantThreadKey(v.threadId) });
+  void qc.invalidateQueries({ queryKey: assistantChangesRoot });
   void qc.invalidateQueries({ queryKey: [...creatorProjectsQueryRoot, v.projectId] });
 }
 export function useAssistantApplyChangeset() {
@@ -937,7 +1005,10 @@ export function useAssistantDiscardChangeset() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (v: { id: string; threadId: string }) => api.assistantDiscardChangeset(v.id),
-    onSettled: (_data, _err, v) => qc.invalidateQueries({ queryKey: assistantThreadKey(v.threadId) }),
+    onSettled: (_data, _err, v) => {
+      void qc.invalidateQueries({ queryKey: assistantThreadKey(v.threadId) });
+      void qc.invalidateQueries({ queryKey: assistantChangesRoot });
+    },
   });
 }
 export function useAssistantUndoChangeset() {

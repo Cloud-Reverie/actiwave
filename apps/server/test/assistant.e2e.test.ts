@@ -129,7 +129,7 @@ describe("开关、状态与设置", () => {
     await db.delete(cAssistantControl);
     const s = await api("GET", "creator/assistant/status", creator);
     expect(s.statusCode).toBe(200);
-    expect(AssistantStatusSchema.parse(s.json())).toEqual({ enabled: false, reason: "小秘书还没开放", persona: "lan", mode: "preview" });
+    expect(AssistantStatusSchema.parse(s.json())).toMatchObject({ enabled: false, reason: "小秘书还没开放", persona: { id: "lan", name: "小澜", custom: false }, traits: [], mode: "preview" });
     const r = await api("POST", "creator/assistant/threads", creator, { projectId });
     expect(r.statusCode).toBe(503);
     expect(r.json().message).toBe("小秘书还没开放");
@@ -165,7 +165,7 @@ describe("开关、状态与设置", () => {
   it("偏好:人设与默认模式;认不出的人设 400;普通用户 403", async () => {
     const r = await api("PATCH", "creator/assistant/prefs", creator, { persona: "pai", mode: "direct" });
     expect(r.statusCode, r.body).toBe(200);
-    expect(r.json()).toMatchObject({ persona: "pai", mode: "direct" });
+    expect(r.json()).toMatchObject({ persona: { id: "pai", name: "阿拍" }, mode: "direct" });
     expect((await api("PATCH", "creator/assistant/prefs", creator, { persona: "nobody" })).statusCode).toBe(400);
     expect((await api("GET", "creator/assistant/status", plain)).statusCode).toBe(403);
     await api("PATCH", "creator/assistant/prefs", creator, { persona: "lan", mode: "preview" });

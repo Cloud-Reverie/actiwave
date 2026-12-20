@@ -4,7 +4,7 @@
  */
 import type { AssistantAuditMessage, AssistantMessage, AssistantRun, AssistantThread, AssistantToolCall, AssistantUsage } from "@actiwave/api";
 import {
-  askUserSpec, AskUserInput, assetListSpec, BOARD_TOOLS, EDIT_TOOLS, L10N_EDIT_TOOLS, L10N_READ_TOOLS, l10nTranslateSpec, mediaGenerateSpec, memoSaveSpec, personaOf, proposalOf, readActionRecord, READ_TOOLS, skillDraftSpec, STRUCTURE_TOOLS,
+  askUserSpec, AskUserInput, assetListSpec, BOARD_TOOLS, EDIT_TOOLS, L10N_EDIT_TOOLS, L10N_READ_TOOLS, l10nTranslateSpec, mediaGenerateSpec, memoSaveSpec, proposalOf, readActionRecord, READ_TOOLS, skillDraftSpec, STRUCTURE_TOOLS, voiceOfRun,
   type ActionProposal,
 } from "@actiwave/assistant";
 import type { CAssistantMessageRow, CAssistantRunRow, CAssistantThreadRow } from "@actiwave/db";
@@ -30,16 +30,17 @@ export function usageOf(raw: unknown): AssistantUsage {
 
 export function runView(r: CAssistantRunRow): AssistantRun {
   const action = readActionRecord(r.action);
+  const voice = voiceOfRun(r).source;
   return {
     action: action ? { kind: action.kind, callId: action.callId, lang: action.lang ?? null, media: action.media ?? null } : null,
     id: r.id, threadId: r.threadId, status: r.status, stopReason: r.stopReason, error: r.error, steps: r.steps, modelKey: r.modelKey,
-    persona: personaOf(r.persona).id, chatMpt: Number(r.chatMpt), creationMpt: Number(r.creationMpt), costMilli: Number(r.costMilli),
+    persona: r.persona, personaName: voice.kind === "custom" ? voice.spec.name : voice.persona.name, chatMpt: Number(r.chatMpt), creationMpt: Number(r.creationMpt), costMilli: Number(r.costMilli),
     usage: usageOf(r.usage), createdAt: r.createdAt.toISOString(), startedAt: iso(r.startedAt), finishedAt: iso(r.finishedAt),
   };
 }
 
 export function threadView(t: CAssistantThreadRow): AssistantThread {
-  return { id: t.id, projectId: t.projectId, title: t.title, memo: t.memo, status: t.status, lastRunAt: iso(t.lastRunAt), createdAt: t.createdAt.toISOString(), updatedAt: t.updatedAt.toISOString() };
+  return { id: t.id, projectId: t.projectId, title: t.title, status: t.status, lastRunAt: iso(t.lastRunAt), createdAt: t.createdAt.toISOString(), updatedAt: t.updatedAt.toISOString() };
 }
 
 interface PiBlock { type?: string; text?: string; id?: string; name?: string; arguments?: unknown }
