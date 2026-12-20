@@ -49,7 +49,7 @@ export class Runner {
     this.codex = await new Codex({ bin: this.config.codexPath, cwd: WORK, clientVersion: this.version }).start();
     const [account, models] = await Promise.all([this.codex.account().catch(() => ({ planType: null })), this.codex.models().catch(() => [])]);
     this.codexInfo = { codexVersion: codexVersion(this.config.codexPath), planType: account.planType, models, agentsMdBytes: globalAgentsMdBytes() };
-    if (this.codex.liveMcp.length) warn(`Codex 里有关不掉的 MCP 服务:${this.codex.liveMcp.join('、')};不接任务`);
+    if (this.codex.blocked) warn(`${this.codex.blocked};不接任务`);
     info(`Codex 已启动(${this.codexInfo.codexVersion},${models.length} 个模型)`);
     return this.codex;
   }
@@ -205,7 +205,7 @@ export class Runner {
         continue;
       }
       try {
-        if (this.codex?.liveMcp?.length) { await sleep(60_000, this.stopping.signal); await this.ensureCodex(); continue; }
+        if (this.codex?.blocked) { await sleep(60_000, this.stopping.signal); await this.ensureCodex(); continue; }
         const r = await this.call('POST', '/api/codex-link/jobs/next', { free }, { timeoutMs: (this.settings.pollSec + 15) * 1000, signal: this.stopping.signal });
         backoff = 2_000;
         if (r?.job) void this.runJob(r.job);

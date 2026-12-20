@@ -65,8 +65,16 @@ describe('0056 接入我的 Codex 地基', () => {
       await pg`insert into c_codex_link_prefs (user_id) values (${user!.id})`;
       await pg`insert into c_codex_link_jobs (id, user_id, device_id, kind, skill, model, payload, deadline_at) values (gen_random_uuid(), ${user!.id}, ${device!.id}, 'text', 'work.copilot', 'codex-local-text', '{}'::jsonb, now() + interval '5 minutes')`;
       await expect(pg`update c_codex_link_jobs set status = 'lost'`).rejects.toThrow();
+      // 用过本机模型后:生成记录和「自带」流水都引用了这两个模型和渠道(外键 restrict),回退不能卡住
+      const execs = await pg<{ id: string }[]>`insert into c_generation_executions (id, project_id, input, model_key, channel_id, status) values
+        (gen_random_uuid(), 'p1', '{}'::jsonb, 'codex-local-image', '019b3c60-0000-7000-8000-00000000c0de', 'succeeded'),
+        (gen_random_uuid(), 'p1', '{}'::jsonb, 'codex-local-text', '019b3c60-0000-7000-8000-00000000c0de', 'submitted') returning id`;
+      await pg`insert into c_ai_ledger (id, skill, kind, mode, model_key, channel_id, call_id) values (gen_random_uuid(), 'shot.beat.frame', 'image', 'shadow', 'codex-local-image', '019b3c60-0000-7000-8000-00000000c0de', ${execs[0]!.id})`;
 
       await pg.unsafe(rollback);
+      const kept = await pg<{ status: string; model_key: string | null; channel_id: string | null }[]>`select status, model_key, channel_id from c_generation_executions where project_id = 'p1' order by status::text`;
+      expect(kept).toEqual([{ status: 'failed', model_key: null, channel_id: null }, { status: 'succeeded', model_key: null, channel_id: null }]);
+      await pg`delete from c_generation_executions where project_id = 'p1'`;
       expect(await structureOf(pg)).toEqual(base);
       expect(await seeds()).toEqual(before);
       expect(await rules()).toEqual([]);

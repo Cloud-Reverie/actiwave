@@ -14,7 +14,8 @@ COPY apps/server/ apps/server/
 # 先建依赖包(dsl 的 dist),再建 server(tsc → dist/)
 RUN pnpm --filter @actiwave/server... run build
 # 接入我的 Codex(ADR-092):本机连接器打成 npm 安装包,server 在 /api/codex-link/pkg/ 下提供给创作者的 npx 下载
-RUN cd packages/codex-link && npm pack --pack-destination /repo/apps/server/codex-link-pkg
+# 目标目录不在构建上下文里(.gitignore 排除了它),npm pack 不会自己建,先建好
+RUN mkdir -p /repo/apps/server/codex-link-pkg && cd packages/codex-link && npm pack --pack-destination /repo/apps/server/codex-link-pkg
 
 FROM node:22-bookworm-slim
 WORKDIR /repo
