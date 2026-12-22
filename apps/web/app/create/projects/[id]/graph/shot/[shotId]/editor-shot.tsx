@@ -12,7 +12,7 @@ import { Select } from "@/components/select";
 import { shotOwnUnits } from "@/lib/localization";
 import { ShotEchoPanel } from "./shot-echo-panel";
 import { ENDING_TONE_OPTIONS, EffectListEditor, ShotBgmField } from "./shot-fields";
-import { Columns, Field, LowList, TextBox, TranslationSection, conflictOf, setField, useBuffer, useEditorEnv, type LowRow } from "./editor-kit";
+import { Columns, Field, LowList, TextBox, TranslationSection, conflictOf, setField, useBuffer, useEditorEnv, type EditorEnv, type LowRow } from "./editor-kit";
 
 const SHOT: OpTarget = { kind: "shot" };
 
@@ -20,6 +20,29 @@ export function ShotPropsEditor() {
   const env = useEditorEnv();
   const shot = env.shot;
   const units = env.desk?.view ? shotOwnUnits(env.desk.view.units, shot.id) : [];
+
+  return (
+    <Columns
+      body={<ShotCover shot={shot} />}
+      low={<LowList rows={shotRows(env)} />}
+      translation={env.desk ? <TranslationSection units={units} /> : undefined}
+      mid={
+        <>
+          <Field label="导演意图" target={SHOT} field="intent">
+            <TextBox value={shot.intent} multiline rows={4} maxLength={2000} placeholder="本镜要达成什么" onCommit={(v) => setField(env, SHOT, "intent", v)} />
+          </Field>
+          <Field label="玩家看到的简介" target={SHOT} field="summary">
+            <TextBox value={shot.summary ?? ""} multiline rows={3} maxLength={200} placeholder="一两句话告诉玩家这一幕发生了什么（剧情回廊里显示，可不填）" onCommit={(v) => setField(env, SHOT, "summary", v.trim() ? v : undefined)} />
+          </Field>
+        </>
+      }
+    />
+  );
+}
+
+/** 本镜属性的低频设置(弹层左栏;手机版点一行从底部弹出同一个编辑) */
+export function shotRows(env: EditorEnv): LowRow[] {
+  const shot = env.shot;
   const chapters = env.project?.chapters ?? [];
   const chapterTitle = shot.chapter ? (chapters.find((c) => c.id === shot.chapter)?.title ?? null) : null;
   const has = (field: string) => env.issues.some((i) => i.field === field && i.level === "issue");
@@ -146,24 +169,7 @@ export function ShotPropsEditor() {
       </Field>
     ),
   });
-
-  return (
-    <Columns
-      body={<ShotCover shot={shot} />}
-      low={<LowList rows={low} />}
-      translation={env.desk ? <TranslationSection units={units} /> : undefined}
-      mid={
-        <>
-          <Field label="导演意图" target={SHOT} field="intent">
-            <TextBox value={shot.intent} multiline rows={4} maxLength={2000} placeholder="本镜要达成什么" onCommit={(v) => setField(env, SHOT, "intent", v)} />
-          </Field>
-          <Field label="玩家看到的简介" target={SHOT} field="summary">
-            <TextBox value={shot.summary ?? ""} multiline rows={3} maxLength={200} placeholder="一两句话告诉玩家这一幕发生了什么（剧情回廊里显示，可不填）" onCommit={(v) => setField(env, SHOT, "summary", v.trim() ? v : undefined)} />
-          </Field>
-        </>
-      }
-    />
-  );
+  return low;
 }
 
 /** 封面:第一个有画面的拍(有视频取视频第一帧,没有取首帧) */

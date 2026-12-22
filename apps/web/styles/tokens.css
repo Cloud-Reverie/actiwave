@@ -96,6 +96,7 @@
   --scrim: #0f172a;
   --scrim-deep: #070d16;
   --media-bg: #000;
+  --on-media: #fff; /* 压在画面、视频上的字和图标,不随作品主题变 */
   --surface-muted: #eef2f7;
   --slate-ink: #52627d;
 

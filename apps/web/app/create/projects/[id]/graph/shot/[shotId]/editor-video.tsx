@@ -11,7 +11,8 @@ import { Columns, LowList, useEditorEnv, type LowRow } from "./editor-kit";
 
 const sizeText = (bytes: number | null) => (bytes === null ? "—" : bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`);
 
-export function VideoEditor({ nodeId }: { nodeId: string }) {
+/** 视频节点要显示的东西(弹层和手机版共用);null = 节点不在了 */
+export function useVideoFile(nodeId: string) {
   const env = useEditorEnv();
   const doc = env.shot as ShotDoc;
   const asset = "board" in doc ? videoNodeAsset(doc, nodeId) : undefined;
@@ -19,7 +20,7 @@ export function VideoEditor({ nodeId }: { nodeId: string }) {
   const file = useMemo(() => (asset ? env.board.videos.fileOf(asset) : undefined), [env.board.videos, asset]);
   const [meta, setMeta] = useState<{ w: number; h: number; sec: number } | null>(null);
   useEffect(() => setMeta(null), [url]);
-  if (!asset) return <Columns body={<p className="shc-hint-text">这个节点已经不在画布上了。</p>} />;
+  if (!asset) return null;
   const beatId = wiredVideoBeat(nodeId);
   const beatNo = beatId !== undefined ? doc.beats.findIndex((b) => b.id === beatId) + 1 : 0;
   const rows: LowRow[] = [
@@ -29,6 +30,13 @@ export function VideoEditor({ nodeId }: { nodeId: string }) {
     { key: "dims", label: "尺寸", value: meta ? `${meta.w} × ${meta.h}` : "—" },
     { key: "size", label: "大小", value: sizeText(file?.size ?? null) },
   ];
+  return { url, file, rows, setMeta, beatNo };
+}
+
+export function VideoEditor({ nodeId }: { nodeId: string }) {
+  const view = useVideoFile(nodeId);
+  if (!view) return <Columns body={<p className="shc-hint-text">这个节点已经不在画布上了。</p>} />;
+  const { url, file, rows, setMeta } = view;
   return (
     <Columns
       body={

@@ -14,31 +14,57 @@ import { beatVideoPromptOf, deleteOp, insertOp, moveToIndexOp, promptStaleSource
 import { Select } from "@/components/select";
 import { unitsUnder } from "@/lib/localization";
 import { BEAT_STATUS_LABEL, type BeatMedia } from "./beat-media";
-import { Columns, ConflictBox, Field, FieldIssues, LowList, Section, TextBox, TranslationSection, conflictOf, setField, useEditorEnv, type LowRow } from "./editor-kit";
-import { PromptEditor } from "./editor-prompt";
+import { Columns, ConflictBox, Field, FieldIssues, LowList, Section, TextBox, TranslationSection, conflictOf, setField, useEditorEnv, type EditorEnv, type LowRow } from "./editor-kit";
+import { PromptEditor, type PromptEditorProps } from "./editor-prompt";
 import { LINE_VOICE_LABEL } from "./use-voice-jobs";
 import { Tabs } from "@/components/tabs";
 
-const TRANSITION_LABEL: Record<BeatTransition, string> = {
+export const TRANSITION_LABEL: Record<BeatTransition, string> = {
   fade: "淡入淡出",
   cut: "硬切",
   black: "黑场渐亮",
 };
 
-const secs = (ms: number) => Number((ms / 1000).toFixed(1));
+export const secs = (ms: number) => Number((ms / 1000).toFixed(1));
 
 export function BeatEditor({ beatId }: { beatId: string }) {
   const env = useEditorEnv();
   const beat = env.shot.beats.find((b) => b.id === beatId);
   if (!beat) return <Columns body={<p className="shc-hint-text">这一拍已经不在了。</p>} />;
   const t: OpTarget = { kind: "beat", beat: beatId };
+  const units = env.desk?.view ? unitsUnder(env.desk.view.units, l10nPrefix.beat(env.shot.id, beatId)) : [];
+
+  return (
+    <Columns
+      body={<BeatPreview media={env.media.get(beatId)} />}
+      low={<LowList rows={beatRows(env, beat)} />}
+      translation={env.desk ? <TranslationSection units={units} /> : undefined}
+      mid={
+        <>
+          <Field label="情节" target={t} field="description">
+            <TextBox value={beat.description} multiline rows={4} mention maxLength={2000} placeholder="这一拍发生了什么；输入 @ 引用人物、场景、物品" onCommit={(v) => setField(env, t, "description", v)} />
+          </Field>
+          <LinesSection beat={beat} />
+          <Field label="音效" target={t} field="sfx">
+            <TextBox value={beat.sfx} maxLength={500} placeholder="如：雨声、远处的汽笛" onCommit={(v) => setField(env, t, "sfx", v)} />
+          </Field>
+          <VideoPromptSection beat={beat} />
+        </>
+      }
+    />
+  );
+}
+
+/** 节拍的低频设置(弹层左栏;手机版点一行从底部弹出同一个编辑) */
+export function beatRows(env: EditorEnv, beat: Beat): LowRow[] {
+  const beatId = beat.id;
+  const t: OpTarget = { kind: "beat", beat: beatId };
   const has = (field: string) => env.issues.some((i) => i.field === field && i.level === "issue");
   const clash = (field: string) => conflictOf(env.conflicts, t, field) !== undefined;
-  const units = env.desk?.view ? unitsUnder(env.desk.view.units, l10nPrefix.beat(env.shot.id, beatId)) : [];
   const characters = env.entities.filter((e) => e.type === "character");
   const cardName = beat.card ? (env.entityName(beat.card.entity) ?? beat.card.entity) : null;
 
-  const low: LowRow[] = [
+  return [
     {
       key: "durationMs",
       label: "时长",
@@ -134,43 +160,25 @@ export function BeatEditor({ beatId }: { beatId: string }) {
       ),
     },
   ];
-
-  return (
-    <Columns
-      body={<BeatPreview media={env.media.get(beatId)} />}
-      low={<LowList rows={low} />}
-      translation={env.desk ? <TranslationSection units={units} /> : undefined}
-      mid={
-        <>
-          <Field label="情节" target={t} field="description">
-            <TextBox value={beat.description} multiline rows={4} mention maxLength={2000} placeholder="这一拍发生了什么；输入 @ 引用人物、场景、物品" onCommit={(v) => setField(env, t, "description", v)} />
-          </Field>
-          <LinesSection beat={beat} />
-          <Field label="音效" target={t} field="sfx">
-            <TextBox value={beat.sfx} maxLength={500} placeholder="如：雨声、远处的汽笛" onCommit={(v) => setField(env, t, "sfx", v)} />
-          </Field>
-          <VideoPromptSection beat={beat} />
-        </>
-      }
-    />
-  );
 }
 
 /** 视频提示词:生成时发出去的就是这一段 */
 function VideoPromptSection({ beat }: { beat: Beat }) {
-  const env = useEditorEnv();
-  return (
-    <PromptEditor
-      title="视频提示词"
-      target={{ kind: "beat", beat: beat.id }}
-      field="videoprompt"
-      writeTarget={{ kind: "beat", beatId: beat.id }}
-      value={beat.videoprompt}
-      resolved={beatVideoPromptOf(beat, env.board.promptCtx)}
-      stale={promptStaleSources(beat.videoprompt, env.shot as ShotDoc, beat.id, env.board.promptCtx)}
-      limit={env.prompt.videoLimit(beat.id)}
-    />
-  );
+  return <PromptEditor {...beatPromptProps(useEditorEnv(), beat)} />;
+}
+
+/** 视频提示词编辑器要的东西(弹层和手机版共用) */
+export function beatPromptProps(env: EditorEnv, beat: Beat): PromptEditorProps {
+  return {
+    title: "视频提示词",
+    target: { kind: "beat", beat: beat.id },
+    field: "videoprompt",
+    writeTarget: { kind: "beat", beatId: beat.id },
+    value: beat.videoprompt,
+    resolved: beatVideoPromptOf(beat, env.board.promptCtx),
+    stale: promptStaleSources(beat.videoprompt, env.shot as ShotDoc, beat.id, env.board.promptCtx),
+    limit: env.prompt.videoLimit(beat.id),
+  };
 }
 
 function BeatPreview({ media }: { media: BeatMedia | undefined }) {
@@ -238,17 +246,15 @@ function LinesSection({ beat }: { beat: Beat }) {
     <Section
       title="对白与旁白"
       aside={
-        env.viewOnly ? undefined : (
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            disabled={todo.length === 0 || env.voice.submitting}
-            title={todo.length === 0 ? "没有待配音的句子" : undefined}
-            onClick={() => void env.voice.generate(todo.map((l) => ({ beatId: beat.id, lineId: l.id })))}
-          >
-            {env.voice.submitting ? "受理中…" : todo.length ? `全部配音（${todo.length}）` : "全部配音"}
-          </button>
-        )
+        <button
+          type="button"
+          className="btn btn-secondary btn-sm"
+          disabled={todo.length === 0 || env.voice.submitting}
+          title={todo.length === 0 ? "没有待配音的句子" : undefined}
+          onClick={() => void env.voice.generate(todo.map((l) => ({ beatId: beat.id, lineId: l.id })))}
+        >
+          {env.voice.submitting ? "受理中…" : todo.length ? `全部配音（${todo.length}）` : "全部配音"}
+        </button>
       }
     >
       <ol className="shc-lines">
@@ -268,18 +274,16 @@ function LinesSection({ beat }: { beat: Beat }) {
       </ol>
       {beat.dialogue.length === 0 && !draft && <p className="shc-hint-text">这一拍没有对白或旁白。</p>}
       {listConflict && <ConflictBox conflict={listConflict} label="对白的增删和顺序" />}
-      {!env.viewOnly && (
-        <div className="shc-row-actions">
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            disabled={draft !== null}
-            onClick={() => setDraft({ id: newContentId("line"), speaker: beat.dialogue[beat.dialogue.length - 1]?.speaker ?? "旁白" })}
-          >
-            ＋ 加一句
-          </button>
-        </div>
-      )}
+      <div className="shc-row-actions">
+        <button
+          type="button"
+          className="btn btn-secondary btn-sm"
+          disabled={draft !== null}
+          onClick={() => setDraft({ id: newContentId("line"), speaker: beat.dialogue[beat.dialogue.length - 1]?.speaker ?? "旁白" })}
+        >
+          ＋ 加一句
+        </button>
+      </div>
       {env.voice.error && (
         <p className="shc-issue issue" role="alert">
           {env.voice.error}
@@ -341,35 +345,31 @@ function LineRow({
               ▶ 试听
             </button>
           )}
-          {!env.viewOnly && (
-            <>
-              {!draft && (
-                <button
-                  type="button"
-                  className="shc-link-btn"
-                  disabled={!canVoice || voice?.state === "running" || env.voice.submitting}
-                  title={canVoice ? undefined : "这位还没有音色：人物在「人物与场景」里设，旁白在作品设置里设"}
-                  onClick={() => void env.voice.generate([{ beatId, lineId: line.id }])}
-                >
-                  {line.voice ? "重做" : "配音"}
-                </button>
-              )}
-              <button type="button" className="shc-icon-btn" aria-label="上移" disabled={draft !== undefined || index === 0} onClick={() => env.change((v) => [moveToIndexOp(v, list, line.id, index - 1)])}>
-                ↑
-              </button>
-              <button type="button" className="shc-icon-btn" aria-label="下移" disabled={draft !== undefined || index >= count - 1} onClick={() => env.change((v) => [moveToIndexOp(v, list, line.id, index + 1)])}>
-                ↓
-              </button>
-              <button
-                type="button"
-                className="shc-icon-btn"
-                aria-label="删除这一句"
-                onClick={() => (draft ? draft.cancel() : env.change((v) => [deleteOp(v, list, line.id)]))}
-              >
-                ✕
-              </button>
-            </>
+          {!draft && (
+            <button
+              type="button"
+              className="shc-link-btn"
+              disabled={!canVoice || voice?.state === "running" || env.voice.submitting}
+              title={canVoice ? undefined : "这位还没有音色：人物在「人物与场景」里设，旁白在作品设置里设"}
+              onClick={() => void env.voice.generate([{ beatId, lineId: line.id }])}
+            >
+              {line.voice ? "重做" : "配音"}
+            </button>
           )}
+          <button type="button" className="shc-icon-btn" aria-label="上移" disabled={draft !== undefined || index === 0} onClick={() => env.change((v) => [moveToIndexOp(v, list, line.id, index - 1)])}>
+            ↑
+          </button>
+          <button type="button" className="shc-icon-btn" aria-label="下移" disabled={draft !== undefined || index >= count - 1} onClick={() => env.change((v) => [moveToIndexOp(v, list, line.id, index + 1)])}>
+            ↓
+          </button>
+          <button
+            type="button"
+            className="shc-icon-btn"
+            aria-label="删除这一句"
+            onClick={() => (draft ? draft.cancel() : env.change((v) => [deleteOp(v, list, line.id)]))}
+          >
+            ✕
+          </button>
         </span>
       </div>
       <TextBox

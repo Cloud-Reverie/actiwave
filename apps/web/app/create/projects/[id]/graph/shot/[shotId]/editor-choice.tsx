@@ -11,13 +11,12 @@ import { ChoiceOption, l10nKey, l10nPrefix, type ChoiceCard } from "@actiwave/ds
 import { deleteOp, insertOp, setOp, type OpTarget } from "@actiwave/canvas-model";
 import { Select } from "@/components/select";
 import { shownText, unitsUnder } from "@/lib/localization";
-import { conditionText, effectText } from "../../chapter-view";
 import { ConditionEditor } from "../../condition-editor";
 import { ChoiceIdleEditor } from "./choice-idle-editor";
 import { EffectListEditor } from "./shot-fields";
-import { Columns, Field, LowList, Section, TextBox, TranslationSection, conflictOf, setField, useEditorEnv, type LowRow } from "./editor-kit";
+import { Columns, Field, LowList, Section, TextBox, TranslationSection, conflictOf, setField, useEditorEnv, type EditorEnv, type LowRow } from "./editor-kit";
 
-const NUMBERS = ["一", "二", "三", "四"];
+export const NUMBERS = ["一", "二", "三", "四"];
 
 /** 新选项的 id(EntityId:小写字母开头) */
 export function freshOptionId(): string {
@@ -31,13 +30,59 @@ export function ChoiceEditor({ choiceId }: { choiceId: string }) {
   const card = env.shot.choices.find((c) => c.id === choiceId);
   if (!card) return <Columns body={<p className="shc-hint-text">这张选择卡已经不在了。</p>} />;
   const t: OpTarget = { kind: "choice", choice: choiceId };
-  const anchorIndex = env.shot.beats.findIndex((b) => b.id === card.anchorBeat);
   const units = env.desk?.view ? unitsUnder(env.desk.view.units, l10nPrefix.choice(env.shot.id, choiceId)) : [];
-  const conditional = card.options.filter((o) => o.condition);
-  const clips = card.idle?.clips.length ?? 0;
   const whole = env.issues.filter((i) => i.field === undefined);
 
-  const low: LowRow[] = [
+  return (
+    <Columns
+      body={<ChoicePreview card={card} />}
+      low={<LowList rows={choiceRows(env, card)} />}
+      translation={env.desk ? <TranslationSection units={units} /> : undefined}
+      mid={
+        <>
+          {whole.map((i, n) => (
+            <p key={n} className={`shc-issue ${i.level}`}>
+              {i.message}
+            </p>
+          ))}
+          <Field label="弹卡叙述" target={t} field="narration">
+            <TextBox value={card.narration} multiline rows={2} maxLength={2000} placeholder="如：雨夜巷口，你握紧了手中的信封……" onCommit={(v) => setField(env, t, "narration", v)} />
+          </Field>
+          <Section title={`选项（2～4 个）`}>
+            <ol className="shc-m-options">
+              {card.options.map((o, i) => (
+                <OptionCard key={o.id} card={card} option={o} index={i} />
+              ))}
+            </ol>
+            <div className="shc-row-actions">
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={card.options.length >= 4}
+                onClick={() =>
+                  env.change((view) => [
+                    insertOp(view, { kind: "options", choice: card.id }, ChoiceOption.parse({ id: freshOptionId(), label: `选项${NUMBERS[card.options.length] ?? card.options.length + 1}` })),
+                  ])
+                }
+              >
+                ＋ 加选项
+              </button>
+            </div>
+          </Section>
+        </>
+      }
+    />
+  );
+}
+
+/** 选择卡的低频设置(弹层左栏;手机版点一行从底部弹出同一个编辑) */
+export function choiceRows(env: EditorEnv, card: ChoiceCard): LowRow[] {
+  const t: OpTarget = { kind: "choice", choice: card.id };
+  const anchorIndex = env.shot.beats.findIndex((b) => b.id === card.anchorBeat);
+  const conditional = card.options.filter((o) => o.condition);
+  const clips = card.idle?.clips.length ?? 0;
+
+  return [
     { key: "anchor", label: "弹出时机", value: anchorIndex >= 0 ? `第 ${anchorIndex + 1} 拍播完` : "接的拍不在了" },
     {
       key: "idle",
@@ -64,49 +109,6 @@ export function ChoiceEditor({ choiceId }: { choiceId: string }) {
       editor: conditional.length ? <LockedDisplayEditor card={card} /> : undefined,
     },
   ];
-
-  return (
-    <Columns
-      body={<ChoicePreview card={card} />}
-      low={<LowList rows={low} />}
-      translation={env.desk ? <TranslationSection units={units} /> : undefined}
-      mid={
-        <>
-          {whole.map((i, n) => (
-            <p key={n} className={`shc-issue ${i.level}`}>
-              {i.message}
-            </p>
-          ))}
-          <Field label="弹卡叙述" target={t} field="narration">
-            <TextBox value={card.narration} multiline rows={2} maxLength={2000} placeholder="如：雨夜巷口，你握紧了手中的信封……" onCommit={(v) => setField(env, t, "narration", v)} />
-          </Field>
-          <Section title={`选项（2～4 个）`}>
-            <ol className="shc-m-options">
-              {card.options.map((o, i) => (
-                <OptionCard key={o.id} card={card} option={o} index={i} />
-              ))}
-            </ol>
-            {!env.viewOnly && (
-              <div className="shc-row-actions">
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  disabled={card.options.length >= 4}
-                  onClick={() =>
-                    env.change((view) => [
-                      insertOp(view, { kind: "options", choice: card.id }, ChoiceOption.parse({ id: freshOptionId(), label: `选项${NUMBERS[card.options.length] ?? card.options.length + 1}` })),
-                    ])
-                  }
-                >
-                  ＋ 加选项
-                </button>
-              </div>
-            )}
-          </Section>
-        </>
-      }
-    />
-  );
 }
 
 /** 玩家看到的弹卡:叙述加选项按钮;带条件的标「有条件」,问询的标「问询」 */
@@ -144,18 +146,16 @@ function OptionCard({ card, option, index }: { card: ChoiceCard; option: ChoiceO
             onCommit={(v) => (v.trim() ? setField(env, t, "label", v) : "选项文案不能空着")}
           />
         </Field>
-        {!env.viewOnly && (
-          <button
-            type="button"
-            className="shc-icon-btn"
-            aria-label="删除这个选项"
-            disabled={card.options.length <= 2}
-            title={card.options.length <= 2 ? "一张选择卡至少要有两个选项" : undefined}
-            onClick={() => env.change((view) => [deleteOp(view, { kind: "options", choice: card.id }, option.id)])}
-          >
-            ✕
-          </button>
-        )}
+        <button
+          type="button"
+          className="shc-icon-btn"
+          aria-label="删除这个选项"
+          disabled={card.options.length <= 2}
+          title={card.options.length <= 2 ? "一张选择卡至少要有两个选项" : undefined}
+          onClick={() => env.change((view) => [deleteOp(view, { kind: "options", choice: card.id }, option.id)])}
+        >
+          ✕
+        </button>
       </div>
       {issues.map((i, n) => (
         <p key={n} className={`shc-issue ${i.level}`}>
@@ -169,61 +169,35 @@ function OptionCard({ card, option, index }: { card: ChoiceCard; option: ChoiceO
             {gotoTitle} ›
           </button>
         ) : (
-          <span className="shc-hint-text">{option.revisit ? "不跳转，效果生效后回到这张卡" : "顺序继续"}{env.viewOnly ? "" : "（在右边「接入」或画布上连线）"}</span>
+          <span className="shc-hint-text">{option.revisit ? "不跳转，效果生效后回到这张卡" : "顺序继续"}（在右边「接入」或画布上连线）</span>
         )}
       </div>
-      {env.viewOnly ? (
-        <OptionFacts option={option} />
-      ) : (
-        <>
-          <label className="shc-check">
-            <input type="checkbox" checked={Boolean(option.revisit)} onChange={(e) => setField(env, t, "revisit", e.target.checked || undefined)} />
-            问询：问完回到这张卡（问过的不再显示）
-          </label>
-          <Field label="效果" target={t} field="effects">
-            <EffectListEditor effects={option.effects} variables={env.variables} entityName={env.entityName} onChange={(effects) => setField(env, t, "effects", effects)} />
-          </Field>
-          <Field label="出现条件" target={t} field="condition">
-            <ConditionEditor
-              value={option.condition}
-              variables={env.variables}
-              entityName={env.entityName}
-              addPlaceholder="选择变量，满足时才可选…"
-              removeTitle="移除条件（总是可选）"
-              onChange={(condition) =>
-                env.change(
-                  (view) =>
-                    condition
-                      ? [setOp(view, t, "condition", condition)]
-                      : [setOp(view, t, "condition", undefined), setOp(view, t, "lockedDisplay", undefined), setOp(view, t, "lockedHint", undefined)],
-                  `option:${card.id}/${option.id}/condition`,
-                )
-              }
-            />
-          </Field>
-        </>
-      )}
+      <label className="shc-check">
+        <input type="checkbox" checked={Boolean(option.revisit)} onChange={(e) => setField(env, t, "revisit", e.target.checked || undefined)} />
+        问询：问完回到这张卡（问过的不再显示）
+      </label>
+      <Field label="效果" target={t} field="effects">
+        <EffectListEditor effects={option.effects} variables={env.variables} entityName={env.entityName} onChange={(effects) => setField(env, t, "effects", effects)} />
+      </Field>
+      <Field label="出现条件" target={t} field="condition">
+        <ConditionEditor
+          value={option.condition}
+          variables={env.variables}
+          entityName={env.entityName}
+          addPlaceholder="选择变量，满足时才可选…"
+          removeTitle="移除条件（总是可选）"
+          onChange={(condition) =>
+            env.change(
+              (view) =>
+                condition
+                  ? [setOp(view, t, "condition", condition)]
+                  : [setOp(view, t, "condition", undefined), setOp(view, t, "lockedDisplay", undefined), setOp(view, t, "lockedHint", undefined)],
+              `option:${card.id}/${option.id}/condition`,
+            )
+          }
+        />
+      </Field>
     </li>
-  );
-}
-
-/** 手机上只看:问询、效果、出现条件写成文字,没有的不列 */
-function OptionFacts({ option }: { option: ChoiceOption }) {
-  const env = useEditorEnv();
-  return (
-    <>
-      {option.revisit && <p className="shc-hint-text">问询：问完回到这张卡（问过的不再显示）</p>}
-      {option.effects.length > 0 && (
-        <Field label="效果" field="effects">
-          <p className="shc-view-text">{option.effects.map((e) => effectText(e, env.entityName)).join("\n")}</p>
-        </Field>
-      )}
-      {option.condition && (
-        <Field label="出现条件" field="condition">
-          <p className="shc-view-text">{conditionText(option.condition, env.entityName)}</p>
-        </Field>
-      )}
-    </>
   );
 }
 
