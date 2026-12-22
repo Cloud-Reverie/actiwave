@@ -811,6 +811,129 @@
   }
 }
 
+/* 分镜的编辑弹层在手机上是全屏的详情页:一列排开(主体、高频、低频、连接),整页一起滚,页头页脚不动。
+   第 6 期之前只看不改,字段都是文字(editor-kit.tsx 的 viewOnly) */
+.shc-view-text {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.65;
+  color: var(--ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.shc-view-text.empty {
+  color: var(--ink-faint);
+}
+@media (max-width: 760px), (min-width: 761px) and (max-width: 1023px) and (max-height: 600px) {
+  .shc-modal-mask {
+    padding: 0;
+    place-items: stretch;
+  }
+  .shc-modal {
+    width: 100%;
+    height: 100%;
+    max-height: none;
+    min-width: 0;
+    border: 0;
+    border-radius: 0;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+  }
+  .shc-modal kbd {
+    display: none;
+  }
+  .shc-modal-head {
+    flex-wrap: wrap;
+    gap: 2px 8px;
+    padding: 8px 8px 10px 16px;
+  }
+  .shc-modal-title {
+    flex: 1;
+  }
+  .shc-modal-meta {
+    order: 1;
+    flex-basis: 100%;
+  }
+  .shc-modal-head-tools {
+    gap: 4px;
+  }
+  .shc-modal-step .shc-icon-btn,
+  .shc-modal-close {
+    min-width: 44px;
+    height: 44px;
+    justify-content: center;
+  }
+  .shc-modal-step .shc-icon-btn {
+    border-color: transparent;
+  }
+  .shc-modal-crumb {
+    padding: 10px 16px 0;
+  }
+  .shc-crumb-btn {
+    min-height: 40px;
+  }
+  .shc-modal-grid.two,
+  .shc-modal-grid.three {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    padding: 16px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .shc-modal .shc-col {
+    flex: none;
+    max-height: none;
+    overflow: visible;
+    padding: 0;
+  }
+  .shc-modal .shc-col.left {
+    display: contents;
+  }
+  .shc-modal .shc-col.left > fieldset {
+    order: 1;
+  }
+  .shc-modal .shc-col.conn {
+    order: 2;
+    border-left: 0;
+    border-top: 1px solid var(--line);
+    padding-top: 16px;
+    background: none;
+  }
+  .shc-modal .shc-conn-row {
+    min-height: 44px;
+  }
+  .shc-modal .shc-low-value {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .shc-modal .shc-line-speaker {
+    width: auto;
+    font-weight: 600;
+  }
+  .shc-modal .shc-line-head {
+    align-items: center;
+  }
+  .shc-modal .shc-line-head > .shc-chip {
+    margin-top: 0;
+  }
+  .shc-modal .shc-line-tools .shc-link-btn {
+    min-height: 40px;
+  }
+  .shc-modal-foot {
+    padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+  }
+  .shc-modal-foot .btn {
+    flex: none;
+    white-space: nowrap;
+  }
+  /* 横屏时画面别占满整屏 */
+  .shc-modal .shc-preview-media,
+  .shc-modal .shc-preview-empty {
+    max-height: 60vh;
+    object-fit: contain;
+  }
+}
+
 /* 页内的模块标签行与侧栏「当前作品」重复:侧栏在场时收起。
    只在侧栏收进抽屉的手机横屏显示;手机竖屏由底部标签栏代替。 */
 .project-tabs {

@@ -41,6 +41,8 @@ export interface EditorEnv {
   lockReason: string | null;
   /** 正在改译文时的译文工作台;null = 原文 */
   desk: TranslationDesk | null;
+  /** 手机上只看不改(第 6 期之前):输入框换成文字,不显示改动用的按钮 */
+  viewOnly: boolean;
   /** 按最新内容拼操作并执行;返回改不了的原因,null = 改了 */
   change: (build: (view: Shot) => ReadonlyArray<ShotOp | undefined>, undoKey?: string) => string | null;
   conflicts: readonly SessionConflict[];
@@ -165,6 +167,9 @@ export function TextBox({
   const env = useEditorEnv();
   const buf = useBuffer(value, onCommit);
   let box: ReactNode;
+  if (env.viewOnly) {
+    return <p className={`shc-view-text${className ? ` ${className}` : ""}${value.trim() ? "" : " empty"}`}>{value.trim() ? value : "没写"}</p>;
+  }
   if (mention && multiline) {
     box = (
       <MentionTextarea
@@ -294,16 +299,17 @@ export interface LowRow {
 
 /** 低频设置:一行一项,点开就地修改,一次只展开一项 */
 export function LowList({ rows, title = "设置" }: { rows: readonly LowRow[]; title?: string }) {
+  const { viewOnly } = useEditorEnv();
   const [open, setOpen] = useState<string | null>(null);
   return (
     <section className="shc-sec">
       <h4 className="shc-sec-title">{title}</h4>
       <ul className="shc-low">
         {rows.map((r) => {
-          const expanded = open === r.key && r.editor !== undefined;
+          const expanded = open === r.key && r.editor !== undefined && !viewOnly;
           return (
             <li key={r.key} className={expanded ? "open" : undefined}>
-              {r.editor !== undefined ? (
+              {r.editor !== undefined && !viewOnly ? (
                 <button type="button" className="shc-low-row" aria-expanded={expanded} onClick={() => setOpen(expanded ? null : r.key)}>
                   <span className="shc-low-label">{r.label}</span>
                   <span className="shc-low-value">{r.value}</span>
@@ -342,11 +348,12 @@ export function Section({ title, aside, children, className }: { title: string; 
 
 /**
  * 两栏、三栏的左栏和中栏。左栏上是主体(预览不变淡),下面是低频设置;中栏是高频字段。
- * 改不了的时候(预览恢复点、手机、改译文)设置和字段变淡、不能点;改译文时中栏顶上是这个节点的译文行,可以改。
+ * 改不了的时候(预览恢复点、改译文)设置和字段变淡、不能点;改译文时中栏顶上是这个节点的译文行,可以改。
+ * 手机上只看不改(viewOnly):字段本身就换成了文字,不变淡;译文行也不能改。
  */
 export function Columns({ body, low, mid, translation }: { body?: ReactNode; low?: ReactNode; mid?: ReactNode; translation?: ReactNode }) {
   const env = useEditorEnv();
-  const frozen = env.lockReason !== null;
+  const frozen = env.lockReason !== null && !env.viewOnly;
   return (
     <>
       <div className="shc-col left">
@@ -359,7 +366,7 @@ export function Columns({ body, low, mid, translation }: { body?: ReactNode; low
       </div>
       {mid !== undefined && (
         <div className="shc-col mid">
-          {translation}
+          {translation && <fieldset disabled={env.viewOnly}>{translation}</fieldset>}
           <fieldset className={frozen ? "shc-dim" : undefined} disabled={frozen}>
             {mid}
           </fieldset>

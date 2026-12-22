@@ -75,7 +75,7 @@ export function PromptEditor(props: PromptEditorProps) {
       aside={
         <span className="shc-prompt-tagrow">
           <span className={`shc-chip ${tag.cls}`}>{tag.text}</span>
-          {!follows && !writing && !props.noScript && (
+          {!follows && !writing && !props.noScript && !env.viewOnly && (
             <button type="button" className="shc-link-btn" disabled={locked} onClick={restore}>
               恢复跟随剧本
             </button>
@@ -109,8 +109,8 @@ export function PromptEditor(props: PromptEditorProps) {
           {over && `，超过 ${props.limit!.model} 的上限，先压缩一下`}
         </span>
         <span className="shc-foot-spacer" />
-        <TextModelPill />
-        {writing ? (
+        {!env.viewOnly && <TextModelPill />}
+        {env.viewOnly ? null : writing ? (
           <button type="button" className="btn btn-secondary btn-sm" onClick={() => env.prompt.writes.stop(props.writeTarget)}>
             停止
           </button>

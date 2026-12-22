@@ -904,13 +904,18 @@ test("small screens: phone landscape drops the sidebar and footer; the shot canv
 }) => {
   const context = await phoneContext(browser, baseURL, { width: 812, height: 375 });
   const page = await context.newPage();
-  // 第 6 期之前手机上只看不改:带 ?edit= 的地址当 ?node= 读,只选中那个节点,不开编辑弹层
+  // 第 6 期之前手机上只看不改:弹层是全屏的详情页,字段都是文字,没有改动用的按钮
   await goto(page, `/create/projects/${project}/graph/shot/${shot}?edit=beat:beat_test`);
   await expect(page.locator(".admin-sidebar").first()).toBeHidden();
   await expect(page.locator(".site-footer")).toBeHidden();
   const beat = page.locator('.react-flow__node[data-id="beat:beat_test"]');
   await expect(beat).toBeVisible();
-  await expect(page.locator('[role="dialog"][aria-modal="false"]')).toHaveCount(0);
+  const detail = page.locator('[role="dialog"][aria-modal="false"]');
+  await expect(detail).toBeVisible();
+  await expect(detail.locator("input, textarea, select")).toHaveCount(0);
+  await expect(detail.getByRole("button", { name: /生成|配音|加一句|更多|删除/ })).toHaveCount(0);
+  await detail.getByRole("button", { name: /关闭/ }).tap();
+  await expect(detail).toHaveCount(0);
   await expect(beat).toHaveClass(/selected/);
   // 不给添加、撤销重做和编辑、删除按钮
   await expect(page.getByRole("toolbar", { name: "编辑" })).toHaveCount(0);
@@ -921,6 +926,29 @@ test("small screens: phone landscape drops the sidebar and footer; the shot canv
   await expect(page.locator(".asset-dock-tab")).toBeHidden();
   await page.keyboard.press("Delete");
   await expect(page.getByText("手机上只能看，到电脑上改")).toBeVisible();
+  await context.close();
+});
+
+test("small screens: tapping a shot node on a portrait phone opens the full-screen detail; Back returns to the canvas", async ({
+  browser,
+  baseURL,
+}) => {
+  const context = await phoneContext(browser, baseURL, { width: 390, height: 844 });
+  const page = await context.newPage();
+  await goto(page, `/create/projects/${project}/graph/shot/${shot}?node=beat:beat_test`);
+  const beat = page.locator('.react-flow__node[data-id="beat:beat_test"]');
+  await expect(beat).toBeVisible();
+  const detail = page.locator('[role="dialog"][aria-modal="false"]');
+  await expect(detail).toHaveCount(0);
+  await beat.locator(".shc-node").tap();
+  await expect(detail).toBeVisible();
+  const box = (await detail.boundingBox())!;
+  expect([box.x, box.y, box.width, box.height].map(Math.round)).toEqual([0, 0, 390, 844]);
+  await page.goBack();
+  await expect(detail).toHaveCount(0);
+  // 浮条上也能再打开
+  await page.getByRole("toolbar", { name: "选中的节拍" }).getByRole("button", { name: "详情" }).tap();
+  await expect(detail).toBeVisible();
   await context.close();
 });
 

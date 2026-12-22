@@ -6,6 +6,8 @@
  * - 返回条:从连接栏跳过来时出现「‹ 返回」,一层层退回;Esc 一次全部关闭。
  * - 正文三栏:左栏主体 + 低频设置,中栏高频字段,右栏连接(260);宽度四档,高度最多到屏幕的 88%,三栏各自滚动。
  * - 页脚:左边保存状态和待处理问题汇总,右边唯一的主操作(⌘↵)。
+ * - 手机上是全屏的详情页,排成一列(主体、高频、低频、连接),页脚吸底;第 6 期之前只看不改(env.viewOnly):
+ *   不显示 ⋯ 菜单和点不了的主操作。
  * - 弹层和遮罩只盖内容区:AI 小秘书停靠时让出 --assistant-dock-width;不把焦点锁在弹层里。
  * - 快捷键只在焦点位于画布或弹层里时响应;输入框里用 Alt + ← → 切换。
  */
@@ -143,7 +145,7 @@ export function EditModal(props: EditModalProps) {
             {editor === "shotProps" ? <ShotTitle /> : <h3 className="shc-modal-title">{title}</h3>}
             <span className="shc-modal-meta">{props.meta}</span>
             <span className="shc-modal-head-tools">
-              <EditLangSwitch edit={props.editLang} />
+              {!env.viewOnly && <EditLangSwitch edit={props.editLang} />}
               {props.siblings.length > 1 && index >= 0 && (
                 <span className="shc-modal-step">
                   <button type="button" className="shc-icon-btn" aria-label="上一个" disabled={index <= 0} onClick={() => step(-1)}>
@@ -157,7 +159,7 @@ export function EditModal(props: EditModalProps) {
                   </button>
                 </span>
               )}
-              <MoreMenu menu={props.menu} />
+              {!env.viewOnly && <MoreMenu menu={props.menu} />}
               <button type="button" className="shc-modal-close" aria-label="关闭（Esc）" onClick={props.onClose}>
                 ✕ <kbd>Esc</kbd>
               </button>
@@ -175,7 +177,7 @@ export function EditModal(props: EditModalProps) {
             <ConnectionsColumn groups={connectionsOf(edit, env.shot, canvas, names)} onAdd={props.onAdd} onBeatVideo={props.onBeatVideo} />
           </div>
           <footer className="shc-modal-foot">
-            <span className={`shc-m-save ${props.saveStatus}`}>{SAVE_LABEL[props.saveStatus]}</span>
+            {!env.viewOnly && <span className={`shc-m-save ${props.saveStatus}`}>{SAVE_LABEL[props.saveStatus]}</span>}
             {env.lockReason && <span className="shc-foot-lock">{env.lockReason}</span>}
             {props.issueCount > 0 && (
               <button
@@ -200,17 +202,19 @@ export function EditModal(props: EditModalProps) {
               </span>
             )}
             <span className="shc-foot-spacer" />
-            {props.primary.aside && <div className="shc-foot-aside">{props.primary.aside}</div>}
-            <button
-              type="button"
-              className="btn btn-primary"
-              disabled={Boolean(props.primary.busy || props.primary.disabled)}
-              title={props.primary.disabled ?? undefined}
-              aria-busy={props.primary.busy || undefined}
-              onClick={props.primary.run}
-            >
-              {props.primary.busy ? "正在提交…" : props.primary.label} <kbd>{isMac() ? "⌘↵" : "Ctrl+↵"}</kbd>
-            </button>
+            {props.primary.aside && !env.viewOnly && <div className="shc-foot-aside">{props.primary.aside}</div>}
+            {!(env.viewOnly && props.primary.disabled) && (
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={Boolean(props.primary.busy || props.primary.disabled)}
+                title={props.primary.disabled ?? undefined}
+                aria-busy={props.primary.busy || undefined}
+                onClick={props.primary.run}
+              >
+                {props.primary.busy ? "正在提交…" : props.primary.label} <kbd>{isMac() ? "⌘↵" : "Ctrl+↵"}</kbd>
+              </button>
+            )}
           </footer>
         </div>
       </div>

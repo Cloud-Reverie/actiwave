@@ -3,7 +3,7 @@
  * 节点归章、章节色带、「只看本章」筛选、倒叙连线、章节面板的统计。纯函数,页面与测试共用。
  * 颜色只给 CSS 变量(tokens.css 的 --chapter-*),按章序取模。
  */
-import { displayVar, reachableShots, type Chapter, type ChapterRecap, type Condition, type Graph, type RecapQuote } from "@actiwave/dsl";
+import { displayVar, reachableShots, type Chapter, type ChapterRecap, type Condition, type Graph, type RecapQuote, type VarEffect } from "@actiwave/dsl";
 
 export const CHAPTER_COLOR_COUNT = 8;
 export const chapterColor = (index: number): string => `var(--chapter-${(index % CHAPTER_COLOR_COUNT) + 1})`;
@@ -254,6 +254,11 @@ export function conditionText(cond: Condition, entityName?: EntityName): string 
   return `${varLabel(cond.entity, cond.var ?? "?", entityName)} ${OP_TEXT[cond.op ?? "eq"] ?? cond.op} ${String(cond.value)}`;
 }
 
+/** 变量效果的读法:顾晚秋.trust +2、met = true */
+export function effectText(e: VarEffect, entityName?: EntityName): string {
+  const name = varLabel(e.entity, e.key, entityName);
+  return e.op === "add" ? `${name} ${Number(e.value) < 0 ? "" : "+"}${e.value}` : `${name} = ${String(e.value)}`;
+}
 
 /** 一条评语的配音状态:有配音且台词没改过 = done;台词改过 = stale(播放器不播,ADR-058) */
 export function quoteVoiceStatus(quote: RecapQuote): "done" | "stale" | "none" {

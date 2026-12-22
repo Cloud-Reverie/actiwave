@@ -38,9 +38,9 @@ export function SelectionBar({
   onConfirmDelete: (on: boolean) => void;
   onDelete: () => void;
   onDuration: (beatId: string, ms: number) => void;
-  /** 没有编辑器的节点不给;手机上也不给 */
+  /** 没有编辑器的节点不给 */
   onEdit?: () => void;
-  /** 手机上只看不改(第 6 期之前):只显示时长,不给加减和删除 */
+  /** 手机上只看不改(第 6 期之前):只显示时长,不给加减和删除,「编辑」写成「详情」 */
   readOnly?: boolean;
   onEnterShot: (shotId: string) => void;
   projectId: string;
@@ -133,7 +133,7 @@ export function SelectionBar({
       )}
       {onEdit && (
         <button type="button" className="isl-btn primary" onClick={onEdit}>
-          {editable ? "编辑" : "详情"} <kbd>↵</kbd>
+          {editable && !readOnly ? "编辑" : "详情"} {!readOnly && <kbd>↵</kbd>}
         </button>
       )}
     </div>

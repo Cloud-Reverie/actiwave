@@ -177,7 +177,7 @@ function BeatPreview({ media }: { media: BeatMedia | undefined }) {
   return (
     <div className="shc-preview">
       {media?.videoUrl ? (
-        <video className="shc-preview-media" src={media.videoUrl} controls preload="metadata" poster={media.frameUrl} />
+        <video className="shc-preview-media" src={media.videoUrl} controls playsInline preload="metadata" poster={media.frameUrl} />
       ) : media?.frameUrl ? (
         // eslint-disable-next-line @next/next/no-img-element -- 素材直出,不走 next/image
         <img className="shc-preview-media" src={media.frameUrl} alt="首帧" />
@@ -238,15 +238,17 @@ function LinesSection({ beat }: { beat: Beat }) {
     <Section
       title="对白与旁白"
       aside={
-        <button
-          type="button"
-          className="btn btn-secondary btn-sm"
-          disabled={todo.length === 0 || env.voice.submitting}
-          title={todo.length === 0 ? "没有待配音的句子" : undefined}
-          onClick={() => void env.voice.generate(todo.map((l) => ({ beatId: beat.id, lineId: l.id })))}
-        >
-          {env.voice.submitting ? "受理中…" : todo.length ? `全部配音（${todo.length}）` : "全部配音"}
-        </button>
+        env.viewOnly ? undefined : (
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            disabled={todo.length === 0 || env.voice.submitting}
+            title={todo.length === 0 ? "没有待配音的句子" : undefined}
+            onClick={() => void env.voice.generate(todo.map((l) => ({ beatId: beat.id, lineId: l.id })))}
+          >
+            {env.voice.submitting ? "受理中…" : todo.length ? `全部配音（${todo.length}）` : "全部配音"}
+          </button>
+        )
       }
     >
       <ol className="shc-lines">
@@ -266,16 +268,18 @@ function LinesSection({ beat }: { beat: Beat }) {
       </ol>
       {beat.dialogue.length === 0 && !draft && <p className="shc-hint-text">这一拍没有对白或旁白。</p>}
       {listConflict && <ConflictBox conflict={listConflict} label="对白的增删和顺序" />}
-      <div className="shc-row-actions">
-        <button
-          type="button"
-          className="btn btn-secondary btn-sm"
-          disabled={draft !== null}
-          onClick={() => setDraft({ id: newContentId("line"), speaker: beat.dialogue[beat.dialogue.length - 1]?.speaker ?? "旁白" })}
-        >
-          ＋ 加一句
-        </button>
-      </div>
+      {!env.viewOnly && (
+        <div className="shc-row-actions">
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            disabled={draft !== null}
+            onClick={() => setDraft({ id: newContentId("line"), speaker: beat.dialogue[beat.dialogue.length - 1]?.speaker ?? "旁白" })}
+          >
+            ＋ 加一句
+          </button>
+        </div>
+      )}
       {env.voice.error && (
         <p className="shc-issue issue" role="alert">
           {env.voice.error}
@@ -337,31 +341,35 @@ function LineRow({
               ▶ 试听
             </button>
           )}
-          {!draft && (
-            <button
-              type="button"
-              className="shc-link-btn"
-              disabled={!canVoice || voice?.state === "running" || env.voice.submitting}
-              title={canVoice ? undefined : "这位还没有音色：人物在「人物与场景」里设，旁白在作品设置里设"}
-              onClick={() => void env.voice.generate([{ beatId, lineId: line.id }])}
-            >
-              {line.voice ? "重做" : "配音"}
-            </button>
+          {!env.viewOnly && (
+            <>
+              {!draft && (
+                <button
+                  type="button"
+                  className="shc-link-btn"
+                  disabled={!canVoice || voice?.state === "running" || env.voice.submitting}
+                  title={canVoice ? undefined : "这位还没有音色：人物在「人物与场景」里设，旁白在作品设置里设"}
+                  onClick={() => void env.voice.generate([{ beatId, lineId: line.id }])}
+                >
+                  {line.voice ? "重做" : "配音"}
+                </button>
+              )}
+              <button type="button" className="shc-icon-btn" aria-label="上移" disabled={draft !== undefined || index === 0} onClick={() => env.change((v) => [moveToIndexOp(v, list, line.id, index - 1)])}>
+                ↑
+              </button>
+              <button type="button" className="shc-icon-btn" aria-label="下移" disabled={draft !== undefined || index >= count - 1} onClick={() => env.change((v) => [moveToIndexOp(v, list, line.id, index + 1)])}>
+                ↓
+              </button>
+              <button
+                type="button"
+                className="shc-icon-btn"
+                aria-label="删除这一句"
+                onClick={() => (draft ? draft.cancel() : env.change((v) => [deleteOp(v, list, line.id)]))}
+              >
+                ✕
+              </button>
+            </>
           )}
-          <button type="button" className="shc-icon-btn" aria-label="上移" disabled={draft !== undefined || index === 0} onClick={() => env.change((v) => [moveToIndexOp(v, list, line.id, index - 1)])}>
-            ↑
-          </button>
-          <button type="button" className="shc-icon-btn" aria-label="下移" disabled={draft !== undefined || index >= count - 1} onClick={() => env.change((v) => [moveToIndexOp(v, list, line.id, index + 1)])}>
-            ↓
-          </button>
-          <button
-            type="button"
-            className="shc-icon-btn"
-            aria-label="删除这一句"
-            onClick={() => (draft ? draft.cancel() : env.change((v) => [deleteOp(v, list, line.id)]))}
-          >
-            ✕
-          </button>
         </span>
       </div>
       <TextBox

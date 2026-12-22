@@ -201,7 +201,7 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
   const qc = useQueryClient();
   const formFactor = useFormFactor();
   const phone = formFactor === "phone";
-  /** 手机竖屏和横屏在第 6 期之前只看不改(方案「手机与窄屏」);带 ?edit= 的地址只选中 */
+  /** 手机竖屏和横屏在第 6 期之前只看不改(方案「手机与窄屏」):点一下节点就打开全屏的详情页 */
   const phoneReadOnly = phone || formFactor === "phone-l";
   const editLangRaw = useEditLang(projectId, project?.languages);
   // 切换语言前先把还没发出的改动发完(方案:不再要求「先保存草稿」)
@@ -354,7 +354,7 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
   const issueNodes = useMemo(() => new Set(issues.filter((i) => i.level === "issue").map((i) => formatNodeRef(i.node))), [issues]);
 
   // ---------- 网址:选中和弹层 ----------
-  const url = useMemo(() => readCanvasUrl(search, { readOnly: phoneReadOnly }), [search, phoneReadOnly]);
+  const url = useMemo(() => readCanvasUrl(search), [search]);
   const selected = url.node && placedByKey.has(formatNodeRef(url.node)) ? url.node : undefined;
   /** 这一次打开弹层是不是我们新增的那条历史(是就后退关闭,否则替换) */
   const pushedEdit = useRef(false);
@@ -370,14 +370,13 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
   const select = useCallback((ref: NodeRef | undefined) => writeUrl(ref ? { node: ref } : {}, "replace"), [writeUrl]);
   const openEditor = useCallback(
     (ref: NodeRef) => {
-      if (phoneReadOnly) return select(ref);
       if (url.edit) writeUrl({ edit: ref }, "replace");
       else {
         pushedEdit.current = true;
         writeUrl({ edit: ref }, "push");
       }
     },
-    [phoneReadOnly, url.edit, writeUrl, select],
+    [url.edit, writeUrl],
   );
   useEffect(() => {
     if (!url.edit) pushedEdit.current = false;
@@ -1302,6 +1301,7 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
       project,
       shot: shown,
       lockReason,
+      viewOnly: phoneReadOnly,
       desk: editLang.lang ? desk : null,
       change,
       conflicts: s.session?.conflicts ?? [],
@@ -1321,7 +1321,7 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
       endingTargets: ending.targets,
       saved: s.status === "saved",
     };
-  }, [shown, editRef, projectId, project, lockReason, editLang.lang, desk, change, s, report, editIssues, variables, codex, shotSummaries, jump, media, images, promptCtx, imageName, canAddImage, videos, voice, promptEnv, ending]);
+  }, [shown, editRef, projectId, project, lockReason, phoneReadOnly, editLang.lang, desk, change, s, report, editIssues, variables, codex, shotSummaries, jump, media, images, promptCtx, imageName, canAddImage, videos, voice, promptEnv, ending]);
   /** 网址里的弹层还在不在(删掉了、分享的旧链接):不在就不开,并从网址里去掉 */
   const editExists = useMemo(() => {
     if (!editRef || !shown || !editorId) return false;
@@ -1590,10 +1590,13 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
                 isValidConnection={isValidConnection}
                 onNodeClick={(ref) => {
                   setSelectedEdge(null);
+                  // 触屏没有好用的双击:手机上点一下就打开详情
+                  if (phoneReadOnly && editorOf(ref, shown)) return openEditor(ref);
                   select(ref);
                   rootRef.current?.querySelector<HTMLElement>(".shc-canvas")?.focus({ preventScroll: true });
                 }}
                 onNodeDoubleClick={(ref) => {
+                  if (phoneReadOnly) return;
                   if (ref.kind === "shot") enterShot(ref.id);
                   else if (editorOf(ref, shown)) openEditor(ref);
                 }}
@@ -1689,7 +1692,7 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
               onDelete={() => selected && deleteNode(selected)}
               onDuration={setDuration}
               readOnly={phoneReadOnly}
-              onEdit={selected && !phoneReadOnly && editorOf(selected, shown) ? () => openEditor(selected) : undefined}
+              onEdit={selected && editorOf(selected, shown) ? () => openEditor(selected) : undefined}
               onEnterShot={enterShot}
               projectId={projectId}
               entityType={selected?.kind === "entity" ? codex.find((c) => c.id === selected.id)?.type : undefined}

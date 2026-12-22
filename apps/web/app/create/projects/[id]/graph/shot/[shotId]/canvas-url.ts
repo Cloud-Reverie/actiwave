@@ -3,7 +3,7 @@
  * 刷新、分享链接、浏览器后退都回到同一处。AI 小秘书读同一对参数(层由所在页面决定)。
  * - 选中、取消选中:替换当前这条历史;
  * - 打开弹层:新增一条历史;弹层里 ← → 切换、连接栏里连跳:替换当前这条;所以后退一次就回到画布;
- * - 手机上只看不改:?edit= 按 ?node= 处理。
+ * - 手机上弹层是全屏的详情页,只看不改,网址规则一样。
  * 其它参数(如 ?storyline=)原样保留。
  */
 import { formatNodeRef, parseNodeRef, type NodeRef } from "@actiwave/canvas-model";
@@ -18,10 +18,9 @@ export interface CanvasUrlState {
   edit?: NodeRef;
 }
 
-export function readCanvasUrl(search: URLSearchParams | null | undefined, opts: { readOnly?: boolean } = {}): CanvasUrlState {
+export function readCanvasUrl(search: URLSearchParams | null | undefined): CanvasUrlState {
   const edit = parseNodeRef(search?.get("edit"));
   const node = parseNodeRef(search?.get("node")) ?? edit;
-  if (opts.readOnly) return node ? { node } : {};
   return { ...(node ? { node } : {}), ...(edit ? { edit } : {}) };
 }
 
