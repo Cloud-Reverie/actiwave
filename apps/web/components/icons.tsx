@@ -299,6 +299,25 @@ const ISLAND_PATHS = {
       <path d="M2.5 14L10 18l7.5-4" />
     </>
   ),
+  // 手机版分镜(方案第 6 期)用到的
+  next: <path d="M8 4l6 6-6 6" />,
+  up: <path d="M4 12l6-6 6 6" />,
+  down: <path d="M4 8l6 6 6-6" />,
+  more: <path d="M4.5 10h.01M10 10h.01M15.5 10h.01" strokeWidth={2.4} />,
+  grip: <path d="M4 7h12M4 10h12M4 13h12" />,
+  spark: <path d="M9 3l1.6 4.4L15 9l-4.4 1.6L9 15l-1.6-4.4L3 9l4.4-1.6zM15.5 13.5v3M14 15h3" />,
+  camera: (
+    <>
+      <path d="M3 7h3l1.5-2.5h5L14 7h3v9H3z" />
+      <circle cx="10" cy="11.2" r="2.8" />
+    </>
+  ),
+  user: (
+    <>
+      <circle cx="10" cy="7" r="3" />
+      <path d="M4 16.5c.8-3 3-4.5 6-4.5s5.2 1.5 6 4.5" />
+    </>
+  ),
 } as const;
 
 export type IslandIconName = keyof typeof ISLAND_PATHS;

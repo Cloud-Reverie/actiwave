@@ -13,7 +13,7 @@ import { PROMPT_TEXT_MAX, type GenPrompt } from "@actiwave/dsl";
 import { PROMPT_SOURCE_LABELS, setOp, type OpTarget, type PromptSourceKind, type ResolvedPrompt } from "@actiwave/canvas-model";
 import type { PromptWriteTarget } from "@actiwave/api";
 import { textModelSummary, TextModelCards } from "@/components/gen-model-picker";
-import { Section, TextBox, conflictOf, ConflictBox, targetKey, useEditorEnv } from "./editor-kit";
+import { Section, TextBox, conflictOf, ConflictBox, targetKey, useEditorEnv, type EditorEnv } from "./editor-kit";
 
 export interface PromptEditorProps {
   title: string;
@@ -32,9 +32,10 @@ export interface PromptEditorProps {
   noScript?: string;
 }
 
-const promptValueText = (v: unknown): string => (v && typeof v === "object" && "text" in v ? String((v as { text: unknown }).text) : "（跟随剧本）");
+export const promptValueText = (v: unknown): string => (v && typeof v === "object" && "text" in v ? String((v as { text: unknown }).text) : "（跟随剧本）");
 
-export function PromptEditor(props: PromptEditorProps) {
+/** 来源标签、改字和恢复、AI 按钮、字数:弹层和手机版共用 */
+export function usePromptField(props: PromptEditorProps) {
   const env = useEditorEnv();
   const { value, resolved } = props;
   const writing = env.prompt.writes.stateOf(props.writeTarget);
@@ -62,11 +63,19 @@ export function PromptEditor(props: PromptEditorProps) {
 
   const mode = value?.src === "mine" ? "polish" : "write";
   const aiLabel = value?.src === "mine" ? "✦ AI 润色" : value?.src === "ai" ? "✦ 重写" : "✦ AI 写";
-  const aiBlocked = locked ? env.lockReason : props.noScript && mode === "write" ? "没有剧本可以跟随：先在左边「归属」里选一拍，或者自己写几句再让 AI 润色" : null;
+  const aiBlocked = locked ? env.lockReason : props.noScript && mode === "write" ? "没有剧本可以跟随：先在「归属」里选一拍，或者自己写几句再让 AI 润色" : null;
 
   const sent = resolved?.text ?? "";
   const over = props.limit !== undefined && sent.length > props.limit.max;
   const expanded = !follows && value.text.trim().length !== sent.length;
+
+  return { writing, locked, follows, conflict, tag, commit, restore, mode, aiLabel, aiBlocked, sent, over, expanded } as const;
+}
+
+export function PromptEditor(props: PromptEditorProps) {
+  const env = useEditorEnv();
+  const { value, resolved } = props;
+  const { writing, locked, follows, conflict, tag, commit, restore, mode, aiLabel, aiBlocked, sent, over, expanded } = usePromptField(props);
 
   return (
     <Section
@@ -85,7 +94,7 @@ export function PromptEditor(props: PromptEditorProps) {
     >
       <div className={`shc-prompt-box${follows ? " follow" : ""}${writing ? " writing" : ""}`}>
         <TextBox
-          value={follows ? (resolved?.text ?? "") : value.text}
+          value={value === undefined ? (resolved?.text ?? "") : value.text}
           multiline
           rows={8}
           mention
@@ -130,10 +139,36 @@ export function PromptEditor(props: PromptEditorProps) {
   );
 }
 
+/** 写提示词的模型,一行:名字 · 每次大约多少点 */
+export function textModelLine(env: EditorEnv): string {
+  const { models, workModelKey } = env.prompt;
+  const current = (workModelKey ? models?.find((m) => m.key === workModelKey) : undefined) ?? models?.find((m) => m.isDefault);
+  return !current ? "后台默认的模型" : textModelSummary(current);
+}
+
+/** 选写提示词的模型(整部作品一个) */
+export function TextModelChoice() {
+  const env = useEditorEnv();
+  const { models, workModelKey } = env.prompt;
+  const locked = env.lockReason !== null || env.prompt.choosing;
+  return (
+    <>
+      {models === undefined ? (
+        <p className="shc-gen-line">模型列表暂时读不到。</p>
+      ) : (
+        <>
+          <TextModelCards name="shc-text-model" models={models} selected={workModelKey} disabled={locked} onPick={env.prompt.choose} />
+          {models.length === 0 && <p className="shc-gen-line">后台还没有开放可选的模型，先用后台默认的。</p>}
+        </>
+      )}
+      <p className="shc-gen-line">每次的价钱是按常见用量估的，没有实测。</p>
+    </>
+  );
+}
+
 /** 「MiniMax-M4 · 约 ¥0.05」:写提示词的模型摘要,点开选模型 */
 function TextModelPill() {
   const env = useEditorEnv();
-  const { models, workModelKey } = env.prompt;
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -160,10 +195,7 @@ function TextModelPill() {
     };
   }, [open]);
 
-  const route = models?.find((m) => m.isDefault);
-  const current = (workModelKey ? models?.find((m) => m.key === workModelKey) : undefined) ?? route;
-  const summary = !current ? "后台默认的模型" : textModelSummary(current);
-  const locked = env.lockReason !== null || env.prompt.choosing;
+  const summary = textModelLine(env);
 
   return (
     <div
@@ -188,15 +220,7 @@ function TextModelPill() {
               <p>整部作品通用，节拍和图片的提示词都用它；按实际用量结算</p>
             </div>
           </header>
-          {models === undefined ? (
-            <p className="shc-gen-line">模型列表暂时读不到。</p>
-          ) : (
-            <>
-              <TextModelCards name="shc-text-model" models={models} selected={workModelKey} disabled={locked} onPick={env.prompt.choose} />
-              {models.length === 0 && <p className="shc-gen-line">后台还没有开放可选的模型，先用后台默认的。</p>}
-            </>
-          )}
-          <p className="shc-gen-line">每次的价钱是按常见用量估的，没有实测。</p>
+          <TextModelChoice />
           <footer className="shc-gen-foot">
             <button type="button" className="btn btn-primary btn-sm" onClick={() => setOpen(false)}>
               完成

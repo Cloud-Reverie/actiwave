@@ -14,9 +14,9 @@ import { shownText, unitsUnder } from "@/lib/localization";
 import { ConditionEditor } from "../../condition-editor";
 import { ChoiceIdleEditor } from "./choice-idle-editor";
 import { EffectListEditor } from "./shot-fields";
-import { Columns, Field, LowList, Section, TextBox, TranslationSection, conflictOf, setField, useEditorEnv, type LowRow } from "./editor-kit";
+import { Columns, Field, LowList, Section, TextBox, TranslationSection, conflictOf, setField, useEditorEnv, type EditorEnv, type LowRow } from "./editor-kit";
 
-const NUMBERS = ["一", "二", "三", "四"];
+export const NUMBERS = ["一", "二", "三", "四"];
 
 /** 新选项的 id(EntityId:小写字母开头) */
 export function freshOptionId(): string {
@@ -30,44 +30,13 @@ export function ChoiceEditor({ choiceId }: { choiceId: string }) {
   const card = env.shot.choices.find((c) => c.id === choiceId);
   if (!card) return <Columns body={<p className="shc-hint-text">这张选择卡已经不在了。</p>} />;
   const t: OpTarget = { kind: "choice", choice: choiceId };
-  const anchorIndex = env.shot.beats.findIndex((b) => b.id === card.anchorBeat);
   const units = env.desk?.view ? unitsUnder(env.desk.view.units, l10nPrefix.choice(env.shot.id, choiceId)) : [];
-  const conditional = card.options.filter((o) => o.condition);
-  const clips = card.idle?.clips.length ?? 0;
   const whole = env.issues.filter((i) => i.field === undefined);
-
-  const low: LowRow[] = [
-    { key: "anchor", label: "弹出时机", value: anchorIndex >= 0 ? `第 ${anchorIndex + 1} 拍播完` : "接的拍不在了" },
-    {
-      key: "idle",
-      label: "待机画面",
-      value: clips ? `${clips} 段` : "停在最后一帧",
-      conflict: conflictOf(env.conflicts, t, "idle") !== undefined,
-      editor: (
-        <Field label="待机画面" target={t} field="idle">
-          <ChoiceIdleEditor
-            projectId={env.projectId}
-            shotId={env.shot.id}
-            beats={env.shot.beats}
-            anchorBeat={card.anchorBeat}
-            value={card.idle}
-            onChange={(idle) => setField(env, t, "idle", idle)}
-          />
-        </Field>
-      ),
-    },
-    {
-      key: "locked",
-      label: "锁定选项",
-      value: conditional.length ? `${conditional.length} 个选项带条件` : "没有带条件的选项",
-      editor: conditional.length ? <LockedDisplayEditor card={card} /> : undefined,
-    },
-  ];
 
   return (
     <Columns
       body={<ChoicePreview card={card} />}
-      low={<LowList rows={low} />}
+      low={<LowList rows={choiceRows(env, card)} />}
       translation={env.desk ? <TranslationSection units={units} /> : undefined}
       mid={
         <>
@@ -104,6 +73,42 @@ export function ChoiceEditor({ choiceId }: { choiceId: string }) {
       }
     />
   );
+}
+
+/** 选择卡的低频设置(弹层左栏;手机版点一行从底部弹出同一个编辑) */
+export function choiceRows(env: EditorEnv, card: ChoiceCard): LowRow[] {
+  const t: OpTarget = { kind: "choice", choice: card.id };
+  const anchorIndex = env.shot.beats.findIndex((b) => b.id === card.anchorBeat);
+  const conditional = card.options.filter((o) => o.condition);
+  const clips = card.idle?.clips.length ?? 0;
+
+  return [
+    { key: "anchor", label: "弹出时机", value: anchorIndex >= 0 ? `第 ${anchorIndex + 1} 拍播完` : "接的拍不在了" },
+    {
+      key: "idle",
+      label: "待机画面",
+      value: clips ? `${clips} 段` : "停在最后一帧",
+      conflict: conflictOf(env.conflicts, t, "idle") !== undefined,
+      editor: (
+        <Field label="待机画面" target={t} field="idle">
+          <ChoiceIdleEditor
+            projectId={env.projectId}
+            shotId={env.shot.id}
+            beats={env.shot.beats}
+            anchorBeat={card.anchorBeat}
+            value={card.idle}
+            onChange={(idle) => setField(env, t, "idle", idle)}
+          />
+        </Field>
+      ),
+    },
+    {
+      key: "locked",
+      label: "锁定选项",
+      value: conditional.length ? `${conditional.length} 个选项带条件` : "没有带条件的选项",
+      editor: conditional.length ? <LockedDisplayEditor card={card} /> : undefined,
+    },
+  ];
 }
 
 /** 玩家看到的弹卡:叙述加选项按钮;带条件的标「有条件」,问询的标「问询」 */

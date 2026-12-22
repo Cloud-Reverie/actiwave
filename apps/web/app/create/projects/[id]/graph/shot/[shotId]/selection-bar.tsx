@@ -25,7 +25,6 @@ export function SelectionBar({
   onDelete,
   onDuration,
   onEdit,
-  readOnly = false,
   onEnterShot,
   projectId,
   entityType,
@@ -38,10 +37,8 @@ export function SelectionBar({
   onConfirmDelete: (on: boolean) => void;
   onDelete: () => void;
   onDuration: (beatId: string, ms: number) => void;
-  /** 没有编辑器的节点不给;手机上也不给 */
+  /** 没有编辑器的节点不给 */
   onEdit?: () => void;
-  /** 手机上只看不改(第 6 期之前):只显示时长,不给加减和删除 */
-  readOnly?: boolean;
   onEnterShot: (shotId: string) => void;
   projectId: string;
   /** 设定的类型(人物与场景页按类型分页) */
@@ -74,33 +71,29 @@ export function SelectionBar({
               {playing ? "收起预览" : "预览"}
             </button>
           )}
-          {readOnly ? (
-            <span className="shc-selbar-meta">{Number((beat.durationMs / 1000).toFixed(1))} 秒</span>
-          ) : (
-            <span className="shc-stepper" role="group" aria-label="时长">
-              <button
-                type="button"
-                className="isl-btn icon-only"
-                aria-label="缩短半秒"
-                disabled={locked || beat.durationMs <= STEP_MS}
-                title={lockReason ?? undefined}
-                onClick={() => onDuration(beat.id, beat.durationMs - STEP_MS)}
-              >
-                −
-              </button>
-              <span className="shc-stepper-value">{Number((beat.durationMs / 1000).toFixed(1))} 秒</span>
-              <button
-                type="button"
-                className="isl-btn icon-only"
-                aria-label="加长半秒"
-                disabled={locked}
-                title={lockReason ?? undefined}
-                onClick={() => onDuration(beat.id, beat.durationMs + STEP_MS)}
-              >
-                +
-              </button>
-            </span>
-          )}
+          <span className="shc-stepper" role="group" aria-label="时长">
+            <button
+              type="button"
+              className="isl-btn icon-only"
+              aria-label="缩短半秒"
+              disabled={locked || beat.durationMs <= STEP_MS}
+              title={lockReason ?? undefined}
+              onClick={() => onDuration(beat.id, beat.durationMs - STEP_MS)}
+            >
+              −
+            </button>
+            <span className="shc-stepper-value">{Number((beat.durationMs / 1000).toFixed(1))} 秒</span>
+            <button
+              type="button"
+              className="isl-btn icon-only"
+              aria-label="加长半秒"
+              disabled={locked}
+              title={lockReason ?? undefined}
+              onClick={() => onDuration(beat.id, beat.durationMs + STEP_MS)}
+            >
+              +
+            </button>
+          </span>
         </>
       )}
       {card && <span className="shc-selbar-meta">{card.options.length} 个选项</span>}
@@ -119,7 +112,7 @@ export function SelectionBar({
           去作品结构 ›
         </Link>
       )}
-      {deletable && !readOnly && (
+      {deletable && (
         <button
           type="button"
           className={`isl-btn${confirmDelete ? " danger" : ""}`}

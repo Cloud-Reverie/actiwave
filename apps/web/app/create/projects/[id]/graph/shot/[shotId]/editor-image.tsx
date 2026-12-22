@@ -14,7 +14,7 @@ import type { ImageModelOption } from "@actiwave/api";
 import { IMAGE_NODE_COUNT_MAX, type BoardNode, type BoardSrc } from "@actiwave/dsl";
 import { Select } from "@/components/select";
 import { Columns, LowList, useEditorEnv, type LowRow } from "./editor-kit";
-import { PromptEditor } from "./editor-prompt";
+import { PromptEditor, type PromptEditorProps } from "./editor-prompt";
 import { Tabs } from "@/components/tabs";
 
 /** 出图尺寸固定(和首帧一样) */
@@ -33,7 +33,8 @@ const busyStatus = (s: string) => s === "pending" || s === "generating";
 /** 「默认模型」在分段控件里的值(模型标识不会是它) */
 const DEFAULT_MODEL = "__default";
 
-export function ImageAiEditor({ nodeId }: { nodeId: string }) {
+/** AI 图片节点要显示的东西:轮次、挑图、低频设置、提示词(弹层和手机版共用) */
+export function useImageAi(nodeId: string) {
   const env = useEditorEnv();
   const doc = env.shot as ShotDoc;
   const node = useBoardNode(nodeId, "imageAi");
@@ -44,7 +45,7 @@ export function ImageAiEditor({ nodeId }: { nodeId: string }) {
   // 新出一轮时回到最新一轮
   const latestKey = rounds[0]?.round;
   useEffect(() => setRoundIndex(0), [latestKey]);
-  if (!node) return <Columns body={<p className="shc-hint-text">这个节点已经不在画布上了。</p>} />;
+  if (!node) return null;
   const t: OpTarget = { kind: "node", node: nodeId };
   const round = rounds[Math.min(roundIndex, Math.max(0, rounds.length - 1))];
   const pickedId = node.picked?.assetId;
@@ -93,7 +94,7 @@ export function ImageAiEditor({ nodeId }: { nodeId: string }) {
     ]),
   ];
 
-  const low: LowRow[] = [
+  const rows: LowRow[] = [
     {
       key: "owner",
       label: "归属",
@@ -199,9 +200,24 @@ export function ImageAiEditor({ nodeId }: { nodeId: string }) {
     { key: "size", label: "出图尺寸", value: IMAGE_SIZE },
   ];
 
-  const prompt = nodeImagePromptOf(doc, node, env.board.promptCtx);
-  const stale = promptStaleSources(node.prompt, doc, node.owner?.beatId, env.board.promptCtx);
+  const prompt: PromptEditorProps = {
+    title: "画面提示词",
+    target: t,
+    field: "prompt",
+    writeTarget: { kind: "node", nodeId },
+    value: node.prompt,
+    resolved: nodeImagePromptOf(doc, node, env.board.promptCtx),
+    stale: promptStaleSources(node.prompt, doc, node.owner?.beatId, env.board.promptCtx),
+    noScript: node.owner ? undefined : "这个节点不跟随哪一拍，没有剧本可以拼提示词：先在「归属」里选一拍，或者在这里自己写",
+  };
+  return { node, state, rounds, round, roundIndex, setRoundIndex, pickedId, shown, owner, ownerText, pick, rows, prompt };
+}
 
+export function ImageAiEditor({ nodeId }: { nodeId: string }) {
+  const env = useEditorEnv();
+  const ai = useImageAi(nodeId);
+  if (!ai) return <Columns body={<p className="shc-hint-text">这个节点已经不在画布上了。</p>} />;
+  const { state, rounds, round, roundIndex, setRoundIndex, pickedId, shown, pick } = ai;
   return (
     <Columns
       body={
@@ -259,38 +275,35 @@ export function ImageAiEditor({ nodeId }: { nodeId: string }) {
           )}
         </div>
       }
-      low={<LowList rows={low} />}
-      mid={
-        <PromptEditor
-          title="画面提示词"
-          target={t}
-          field="prompt"
-          writeTarget={{ kind: "node", nodeId }}
-          value={node.prompt}
-          resolved={prompt}
-          stale={stale}
-          noScript={node.owner ? undefined : "这个节点不跟随哪一拍，没有剧本可以拼提示词：在左边「归属」里选一拍，或者在这里自己写"}
-        />
-      }
+      low={<LowList rows={ai.rows} />}
+      mid={<PromptEditor {...ai.prompt} />}
     />
   );
 }
 
 const sizeText = (bytes: number | null) => (bytes === null ? "—" : bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`);
 
-export function ImageFileEditor({ nodeId }: { nodeId: string }) {
+/** 文件图片节点要显示的东西(弹层和手机版共用);null = 节点不在了 */
+export function useImageFile(nodeId: string) {
   const env = useEditorEnv();
   const node = useBoardNode(nodeId, "image");
   const [dims, setDims] = useState<{ w: number; h: number } | null>(null);
   const url = node ? env.board.images.urlOfAsset(node.asset) : undefined;
   useEffect(() => setDims(null), [url]);
   const file = useMemo(() => (node ? env.board.images.fileOf(node.asset) : undefined), [env.board.images, node]);
-  if (!node) return <Columns body={<p className="shc-hint-text">这个节点已经不在画布上了。</p>} />;
+  if (!node) return null;
   const rows: LowRow[] = [
     { key: "source", label: "来源", value: file ? `${file.source === "ai" ? "AI 生成" : "上传"} · ${file.path}` : "素材库里找不到这张图" },
     { key: "dims", label: "尺寸", value: dims ? `${dims.w} × ${dims.h}` : "—" },
     { key: "size", label: "大小", value: sizeText(file?.size ?? null) },
   ];
+  return { url, file, rows, setDims };
+}
+
+export function ImageFileEditor({ nodeId }: { nodeId: string }) {
+  const view = useImageFile(nodeId);
+  if (!view) return <Columns body={<p className="shc-hint-text">这个节点已经不在画布上了。</p>} />;
+  const { url, file, rows, setDims } = view;
   return (
     <Columns
       body={

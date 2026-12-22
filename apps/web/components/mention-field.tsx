@@ -10,7 +10,7 @@ import type { CodexEntityInfo } from "@actiwave/api";
 import { MAIN_IMAGE_SLOT_ORDER } from "@actiwave/dsl";
 
 /** 主图 URL:按展示优先级取首个命中槽(ADR-021;与 codex 卡面同规则) */
-const mainImageOf = (e: CodexEntityInfo): string | null =>
+export const mainImageOf = (e: CodexEntityInfo): string | null =>
   e.media.slots.find((s) => s.url && MAIN_IMAGE_SLOT_ORDER.includes(s.slot))?.url ??
   e.media.slots.find((s) => s.url)?.url ??
   null;
@@ -18,7 +18,7 @@ const mainImageOf = (e: CodexEntityInfo): string | null =>
 const TOKEN_CHARS = /^[^\s@,,。;:!?()【】""''\n\r]*$/;
 
 /** 光标处的激活引用段:返回 @ 下标与已输入过滤词;不在引用态返回 null */
-function activeMention(value: string, caret: number): { at: number; query: string } | null {
+export function activeMention(value: string, caret: number): { at: number; query: string } | null {
   const before = value.slice(0, caret);
   const at = before.lastIndexOf("@");
   if (at < 0) return null;

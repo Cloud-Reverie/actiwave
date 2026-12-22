@@ -1599,7 +1599,7 @@ a.isl-btn {
   padding: 16px;
   border-radius: var(--r-md);
   background: linear-gradient(160deg, color-mix(in srgb, var(--scrim-deep) 92%, var(--shc-interaction)), var(--scrim-deep));
-  color: var(--on-accent);
+  color: var(--on-media);
   min-height: 160px;
 }
 .shc-choice-narr {

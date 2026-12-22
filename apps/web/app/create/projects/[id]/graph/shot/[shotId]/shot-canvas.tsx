@@ -11,6 +11,7 @@
  *   AI 图片节点自动接上的人物参考(虚线,可移除);从画面口拖到空白处或点口上的标签弹出「接入」菜单,图片文件可以直接拖到口上。
  * - 第 2B 期:节拍的「指定成片」口和视频节点(口上的由 Beat.video 画出,画布板上的是草稿);资产栏的视频拖到节拍卡上 = 设为指定成片,
  *   拖到空白处 = 放一个草稿视频节点。
+ * - 第 6 期:手机上不是画布,换成 phone/ 里的列表和全屏详情;保存、撤销、上传、生成仍都在这个文件里。
  * 第 2B 期切换:旧分镜页(分镜表、侧滑面板、关系视图、提示词弹窗)删除,这一页换到原地址。
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -70,6 +71,7 @@ import {
   removeAutoRefOps,
   removeNodeOps,
   duplicateBeatOps,
+  estimateText,
   formatNodeRef,
   joinShotDoc,
   removeBeatOps,
@@ -119,14 +121,17 @@ import { layoutShot, readingOrder, type PlacedNode } from "./shot-layout";
 import { ShotNodeEnvContext, shotNodeTypes, type BeatImagePort, type BeatPortsData, type ShotNodeEnv } from "./shot-nodes";
 import { entityCardOf, entityHasImage, useBoardImages } from "./board-images";
 import { FloatMenu, type FloatItem } from "./float-menu";
-import { SaveStatusButton, restorePointsKey, RESTORE_REASON_LABEL, formatPointTime } from "./restore-panel";
+import { SaveStatusButton, type SavePanelProps, restorePointsKey, RESTORE_REASON_LABEL, formatPointTime } from "./restore-panel";
 import { SelectionBar } from "./selection-bar";
 import { useShotSession, type Refusal } from "./use-shot-session";
 import { genKey, useBoardGenerate, type GenTarget } from "./use-board-generate";
 import { usePromptWrites, type PromptEnv } from "./use-prompt-writes";
 import { saveGenDefaults, withGenDefault } from "@/lib/gen-defaults";
-import { GenConfirm, modelsFitting } from "./gen-confirm";
+import { GenConfirm, modelsFitting, type GenConfirmProps } from "./gen-confirm";
 import { GenSettingsAside } from "./gen-settings";
+import type { PhoneApi } from "./phone/phone-api";
+import { PhoneHistory } from "./phone/phone-history";
+import { PhoneView } from "./phone/phone-view";
 
 const REF_LAYER_KEY = (projectId: string) => `actiwave.shotCanvas.refs.${projectId}`;
 /** 资产栏拖出视频卡的类型名(ADR-051,lib/asset-drag.ts) */
@@ -201,8 +206,9 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
   const qc = useQueryClient();
   const formFactor = useFormFactor();
   const phone = formFactor === "phone";
-  /** 手机竖屏和横屏在第 6 期之前只看不改(方案「手机与窄屏」);带 ?edit= 的地址只选中 */
-  const phoneReadOnly = phone || formFactor === "phone-l";
+  /** 手机上不是画布:竖屏是列表和全屏详情,横屏只看(方案第 6 期,phone/) */
+  const land = formFactor === "phone-l";
+  const onPhone = phone || land;
   const editLangRaw = useEditLang(projectId, project?.languages);
   // 切换语言前先把还没发出的改动发完(方案:不再要求「先保存草稿」)
   const editLang = useMemo(
@@ -245,8 +251,8 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
   const shown = preview?.shot ?? view;
   const lockReason = preview
     ? "正在预览恢复点，只能看"
-    : phoneReadOnly
-      ? "手机上只能看，到电脑上改"
+    : land
+      ? "横屏只能看，把手机竖过来改"
       : editLang.lang
         ? `正在改${langName(editLang.lang)}译文，结构切回原文再改`
         : null;
@@ -354,7 +360,7 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
   const issueNodes = useMemo(() => new Set(issues.filter((i) => i.level === "issue").map((i) => formatNodeRef(i.node))), [issues]);
 
   // ---------- 网址:选中和弹层 ----------
-  const url = useMemo(() => readCanvasUrl(search, { readOnly: phoneReadOnly }), [search, phoneReadOnly]);
+  const url = useMemo(() => readCanvasUrl(search), [search]);
   const selected = url.node && placedByKey.has(formatNodeRef(url.node)) ? url.node : undefined;
   /** 这一次打开弹层是不是我们新增的那条历史(是就后退关闭,否则替换) */
   const pushedEdit = useRef(false);
@@ -367,17 +373,27 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
     },
     [pathname],
   );
-  const select = useCallback((ref: NodeRef | undefined) => writeUrl(ref ? { node: ref } : {}, "replace"), [writeUrl]);
+  /** 手机上没有「选中」,只有打开哪一页 */
+  const select = useCallback((ref: NodeRef | undefined) => void (onPhone || writeUrl(ref ? { node: ref } : {}, "replace")), [onPhone, writeUrl]);
+  /** 手机上的返回:每进一层一条历史,弹出层先收(phone/phone-history.ts) */
+  const phoneHistory = useMemo(() => (typeof window === "undefined" || !pathname ? null : new PhoneHistory(window)), [pathname]);
+  useEffect(() => {
+    if (!onPhone || !phoneHistory) return;
+    const onPop = () => phoneHistory.onPop();
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, [onPhone, phoneHistory]);
+  const editHref = useCallback((ref?: NodeRef) => `${pathname}${canvasSearch(new URLSearchParams(window.location.search), ref ? { edit: ref } : {})}`, [pathname]);
   const openEditor = useCallback(
     (ref: NodeRef) => {
-      if (phoneReadOnly) return select(ref);
-      if (url.edit) writeUrl({ edit: ref }, "replace");
+      if (onPhone) phoneHistory?.push(editHref(ref));
+      else if (url.edit) writeUrl({ edit: ref }, "replace");
       else {
         pushedEdit.current = true;
         writeUrl({ edit: ref }, "push");
       }
     },
-    [phoneReadOnly, url.edit, writeUrl, select],
+    [onPhone, phoneHistory, editHref, url.edit, writeUrl],
   );
   useEffect(() => {
     if (!url.edit) pushedEdit.current = false;
@@ -399,12 +415,13 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
   /** 从连接栏跳到另一个节点:替换当前这条历史,出现「‹ 返回」 */
   const jump = useCallback(
     (ref: NodeRef) => {
-      if (!url.edit) return openEditor(ref);
+      // 手机上每跳一层都能用系统的返回退回来,不另做「‹ 返回」
+      if (onPhone || !url.edit) return openEditor(ref);
       const from = url.edit;
       setCrumbs((c) => [...c, from]);
       writeUrl({ edit: ref }, "replace");
     },
-    [url.edit, openEditor, writeUrl],
+    [onPhone, url.edit, openEditor, writeUrl],
   );
   const back = useCallback(() => {
     const prev = crumbs[crumbs.length - 1];
@@ -493,11 +510,14 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
     [project?.stylePrompt, s.entities],
   );
 
-  const addBeat = useCallback(() => {
-    if (!view) return;
+  /** 加一拍,返回它的 id */
+  const addBeat = useCallback((): string | undefined => {
+    if (!view) return undefined;
     const beat = Beat.parse({ id: newContentId("beat") });
     const after = selected?.kind === "beat" ? selected.id : undefined;
-    if (apply([insertOp(view, { kind: "beats" }, beat, after)])) select({ kind: "beat", id: beat.id });
+    if (!apply([insertOp(view, { kind: "beats" }, beat, after)])) return undefined;
+    select({ kind: "beat", id: beat.id });
+    return beat.id;
   }, [view, selected, apply, select]);
 
   /** 接选择卡的拍:选中的拍空着就用它,否则从后往前找第一拍空着的 */
@@ -507,17 +527,21 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
     if (selected?.kind === "beat" && !used.has(selected.id)) return selected.id;
     return [...view.beats].reverse().find((b) => !used.has(b.id))?.id;
   }, [view, selected]);
-  const addChoice = useCallback(() => {
-    if (!view || !freeBeat) return;
+  /** 接一张选择卡(手机上指定接在哪一拍后面),返回它的 id */
+  const addChoice = useCallback((beatId?: string): string | undefined => {
+    const anchorBeat = beatId ?? freeBeat;
+    if (!view || !anchorBeat) return undefined;
     const card = ChoiceCard.parse({
       id: freshId("ch"),
-      anchorBeat: freeBeat,
+      anchorBeat,
       options: [
         { id: freshId("opt"), label: "选项一" },
         { id: freshId("opt"), label: "选项二" },
       ],
     });
-    if (apply([insertOp(view, { kind: "choices" }, card)])) select({ kind: "choice", id: card.id });
+    if (!apply([insertOp(view, { kind: "choices" }, card)])) return undefined;
+    select({ kind: "choice", id: card.id });
+    return card.id;
   }, [view, freeBeat, apply, select]);
 
   /** 删一拍:最后一拍不能删;接着选择卡的先改接或删卡;待机画面里用到这一拍的片段一起去掉 */
@@ -1274,6 +1298,26 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
   const title = shown?.title?.trim() || shotId;
   const theme = project?.theme ?? DEFAULT_THEME;
 
+  /** 现在生成不了的原因(弹层的主按钮变灰并说明;手机上点了再说) */
+  const genBlock = (target: GenTarget): string | null => {
+    if (lockReason) return lockReason;
+    if (target.kind === "node") return promptWrites.stateOf(target) ? "AI 正在写画面提示词，写好了再生成" : null;
+    const beat = shown?.beats.find((b) => b.id === target.beatId);
+    const model = genSettings.get(target.beatId)?.model;
+    const chars = beat ? beatVideoPromptOf(beat, promptCtx).text.length : 0;
+    const max = model?.capabilities.maxPromptChars;
+    if (max !== undefined && chars > max) return `视频提示词 ${chars} 字，${model!.label} 最多 ${max} 字，先压缩一下`;
+    return promptWrites.stateOf(target) ? "AI 正在写视频提示词，写好了再生成" : null;
+  };
+  /** 删不了的原因 */
+  const removeBlockOf = (ref: NodeRef): string | null => {
+    if (lockReason || ref.kind !== "beat" || !shown) return lockReason;
+    if (shown.beats.length <= 1) return "分镜至少要有一拍";
+    return shown.choices.some((c) => c.anchorBeat === ref.id) ? "后面接着选择卡，先改接或删掉它" : null;
+  };
+  const copyBlockOf = (ref: NodeRef): string | null =>
+    lockReason ?? (ref.kind === "choice" && shown?.beats.every((b) => shown.choices.some((c) => c.anchorBeat === b.id)) ? "每一拍都已经接了选择" : null);
+
   // ---------- 编辑弹层 ----------
   const desk = useTranslationDesk(projectId, editLang.lang);
   /** 当前剧情线和结局信息的关键选择候选(这一镜在这条线里是结局才有;没指定线时找它是结局的那条) */
@@ -1296,7 +1340,7 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
   const editorId = editRef && shown ? editorOf(editRef, shown) : null;
   const editIssues = useMemo(() => (editRef ? issues.filter((i) => sameNode(i.node, editRef)) : []), [issues, editRef]);
   const editorEnv = useMemo<EditorEnv | null>(() => {
-    if (!shown || !editRef) return null;
+    if (!shown || (!editRef && !onPhone)) return null;
     return {
       projectId,
       project,
@@ -1321,7 +1365,7 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
       endingTargets: ending.targets,
       saved: s.status === "saved",
     };
-  }, [shown, editRef, projectId, project, lockReason, editLang.lang, desk, change, s, report, editIssues, variables, codex, shotSummaries, jump, media, images, promptCtx, imageName, canAddImage, videos, voice, promptEnv, ending]);
+  }, [shown, editRef, onPhone, projectId, project, lockReason, editLang.lang, desk, change, s, report, editIssues, variables, codex, shotSummaries, jump, media, images, promptCtx, imageName, canAddImage, videos, voice, promptEnv, ending]);
   /** 网址里的弹层还在不在(删掉了、分享的旧链接):不在就不开,并从网址里去掉 */
   const editExists = useMemo(() => {
     if (!editRef || !shown || !editorId) return false;
@@ -1336,8 +1380,10 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
   const loaded = Boolean(shown) && graphsReady && graphData !== undefined;
   useEffect(() => {
     // 节点没了(比如刚删掉):弹层关掉,选中也一并去掉,免得网址留着找不到的节点
-    if (url.edit && loaded && !editExists) writeUrl(selected ? { node: selected } : {}, "replace");
-  }, [url.edit, selected, loaded, editExists, writeUrl]);
+    if (!url.edit || !loaded || editExists) return;
+    if (onPhone) phoneHistory?.replace(editHref());
+    else writeUrl(selected ? { node: selected } : {}, "replace");
+  }, [url.edit, selected, loaded, editExists, writeUrl, onPhone, phoneHistory, editHref]);
 
   if (s.query.isError) {
     return (
@@ -1375,9 +1421,8 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
   const selectedPlaced = selected ? placedByKey.get(formatNodeRef(selected)) : undefined;
 
   let modal: React.ReactNode = null;
-  if (editorEnv && editRef && editorId && editExists && canvas) {
+  if (!onPhone && editorEnv && editRef && editorId && editExists && canvas) {
     const onCanvas = placedByKey.has(formatNodeRef(editRef));
-    const usedAnchors = new Set(shown.choices.map((c) => c.anchorBeat));
     let meta = "";
     let primary: EditModalProps["primary"] = { label: "完成", run: closeEditor };
     if (editRef.kind === "beat") {
@@ -1388,15 +1433,11 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
       const target: GenTarget = { kind: "beat", beatId: b.id };
       const settings = genSettings.get(b.id);
       const promptChars = beatVideoPromptOf(b, promptCtx).text.length;
-      const promptMax = settings?.model?.capabilities.maxPromptChars;
       primary = {
         label: status === "ready" ? "重新生成视频" : "生成视频",
         run: () => generate(target),
         busy: gen.busy.has(genKey(target)) || status === "busy",
-        disabled:
-          lockReason ??
-          (promptMax !== undefined && promptChars > promptMax ? `视频提示词 ${promptChars} 字，${settings!.model!.label} 最多 ${promptMax} 字，先压缩一下` : null) ??
-          (promptWrites.stateOf({ kind: "beat", beatId: b.id }) ? "AI 正在写视频提示词，写好了再生成" : null),
+        disabled: genBlock(target),
         aside: settings && videoModels.data ? (
           <GenSettingsAside
             key={b.id}
@@ -1424,7 +1465,7 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
         label: st.rounds.length > 0 ? "再生成一轮" : "生成一轮",
         run: () => generate(target),
         busy: gen.busy.has(genKey(target)) || st.status === "busy",
-        disabled: lockReason ?? (promptWrites.stateOf({ kind: "node", nodeId: editRef.id }) ? "AI 正在写画面提示词，写好了再生成" : null),
+        disabled: genBlock(target),
       };
     } else if (editorId === "imageFile") {
       const wires = canvas.edges.filter((e) => sameNode(e.from.node, editRef)).length;
@@ -1453,14 +1494,8 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
       primary = { label: "去作品结构编辑", run: () => router.push(`/create/projects/${projectId}`) };
     }
     const structural = editRef.kind === "beat" || editRef.kind === "choice";
-    const removeBlock =
-      lockReason ??
-      (editRef.kind === "beat" && shown.beats.length <= 1
-        ? "分镜至少要有一拍"
-        : editRef.kind === "beat" && usedAnchors.has(editRef.id)
-          ? "后面接着选择卡，先改接或删掉它"
-          : null);
-    const copyBlock = lockReason ?? (editRef.kind === "choice" && shown.beats.every((b) => usedAnchors.has(b.id)) ? "每一拍都已经接了选择" : null);
+    const removeBlock = removeBlockOf(editRef);
+    const copyBlock = copyBlockOf(editRef);
     modal = (
       <EditModal
         edit={editRef}
@@ -1509,41 +1544,217 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
     );
   }
 
+  const savePanel: SavePanelProps = {
+    projectId,
+    shotId,
+    status: s.status,
+    error: s.error,
+    conflicts: s.session?.conflicts ?? [],
+    rejections: s.session?.rejections ?? [],
+    where,
+    previewing: preview?.point.id ?? null,
+    onPreview: (p) => void openPreview(p),
+    onRestore: restore,
+    onKeepMine: (id) => report(s.keepMine(id)),
+    onDismiss: s.dismiss,
+    onRetry: () => void s.flush(),
+  };
+
+  /** 生成前要先问的那一个 */
+  let genConfirm: GenConfirmProps | null = null;
+  if (gen.ask) {
+    const { target, question } = gen.ask;
+    const beatId = target.kind === "beat" ? target.beatId : undefined;
+    const ports = beatId ? portViews.get(beatId) : undefined;
+    const refsWired = beatId ? (shown.board.beats.find((b) => b.beatId === beatId)?.refs?.length ?? 0) : 0;
+    genConfirm = {
+      question,
+      what: target.kind === "beat" ? "video" : "image",
+      fitModels: beatId && question.kind === "unusable" ? modelsFitting(portModels, question.items, refsWired, ports?.model?.key) : [],
+      canMakeFirst: Boolean(beatId) && (question.kind === "noImage" && question.nodeId ? true : canCreateAt({ beat: beatId ?? "", port: "first" })),
+      onAnswer: gen.answer,
+      onPrefer: (prefer) => {
+        if (!beatId) return;
+        onPrefer(beatId, prefer);
+        gen.retry();
+      },
+      onModel: (modelKey) => beatId && switchModel(beatId, modelKey),
+      onMakeFirst: () => beatId && makeFirst(beatId, question.kind === "noImage" ? question.nodeId : undefined),
+      onCancel: gen.cancel,
+    };
+  }
+
+  /** 选文件的输入框、素材库:画布和手机版共用 */
+  const pickers = (
+    <>
+      {uploader.fileInput}
+      {videoUploader.fileInput}
+      {videoPicker && (
+        <AssetPickerOverlay
+          projectId={projectId}
+          kind="video"
+          title={videoPicker.replace ? "换一段视频" : videoPicker.beat ? `选一段视频给第 ${beatIndex(videoPicker.beat) + 1} 拍` : "选一段视频放到画布上"}
+          hint={
+            videoPicker.replace
+              ? "点一段就换成它。也可以把 MP4 直接拖进来上传。"
+              : videoPicker.beat
+                ? "点一段，这一拍就直接播它。想用之前某一轮生成的，先在任务队列采纳它。也可以把 MP4 直接拖进来上传。"
+                : "点一段就放成草稿。也可以把 MP4 直接拖进来上传。"
+          }
+          onClose={() => setVideoPicker(null)}
+          onPick={(file) => {
+            const { beat, replace } = videoPicker;
+            setVideoPicker(null);
+            const cur = viewRef.current;
+            if (replace && cur) apply(replaceVideoOps(cur, replace, assetOf(file)));
+            else if (beat) setBeatVideo(beat, assetOf(file));
+            else addVideoDraft(assetOf(file));
+          }}
+        />
+      )}
+      {picker && (
+        <AssetPickerOverlay
+          projectId={projectId}
+          title={picker.replace ? "换一张图" : picker.port ? "选一张图接上" : "选一张图放到画布上"}
+          hint={picker.replace ? "点一张就换成它，接着的线不变。也可以把图片直接拖进来上传。" : "点一张就用它。也可以把图片直接拖进来上传。"}
+          onClose={() => setPicker(null)}
+          onPick={(file) => {
+            const { port, replace } = picker;
+            setPicker(null);
+            if (replace) replaceFile(replace, file);
+            else addFile(file, port);
+          }}
+        />
+      )}
+    </>
+  );
+
+  if (onPhone && editorEnv && canvas && phoneHistory) {
+    const undoNotice = () => {
+      report(s.undo());
+      setNotice(null);
+    };
+    const leave = (href: string) =>
+      void s.flush().then((ok) => {
+        if (ok) router.push(href);
+        else setNotice({ text: "改动还没存上，存好了再离开" });
+      });
+    const line = search?.get("storyline");
+    const uploading = uploader.uploading || videoUploader.uploading;
+    const uploadError = uploader.error ?? videoUploader.error;
+    const progress = uploader.uploading ? uploader.progress : videoUploader.progress;
+    const estimate = gen.ask?.target.kind === "beat" ? genSettings.get(gen.ask.target.beatId)?.estimate : undefined;
+    const phoneApi: PhoneApi = {
+      shot: shown,
+      canvas,
+      title,
+      ...(lineTitle ? { lineTitle } : {}),
+      allIssues: issues,
+      preview: preview
+        ? {
+            label: formatPointTime(preview.point.createdAt),
+            restore: () => void restore(preview.point).catch((err: unknown) => setNotice({ text: err instanceof Error ? err.message : "恢复失败，请重试" })),
+            exit: () => setPreview(null),
+          }
+        : null,
+      editLang,
+      save: savePanel,
+      unsaved: (s.session?.pending.length ?? 0) + (s.session?.inflight?.ops.length ?? 0),
+      history: { undo: () => void report(s.undo()), redo: () => void report(s.redo()), canUndo: s.canUndo, canRedo: s.canRedo },
+      notice: notice ? { text: notice.text, ...(notice.undo ? { undo: undoNotice } : {}), close: () => setNotice(null) } : previewError ? { text: previewError, close: () => setPreviewError(null) } : null,
+      notify: (text, undo) => setNotice({ text, undo }),
+      upload: uploading
+        ? { text: `${uploader.uploading ? "图片" : "视频"}上传中${progress ? ` ${Math.round(progress * 100)}%` : "…"}` }
+        : uploadError
+          ? {
+              text: uploadError,
+              close: () => {
+                uploader.clearError();
+                videoUploader.clearError();
+              },
+            }
+          : null,
+      nav: {
+        history: phoneHistory,
+        open: jump,
+        swap: (ref) => phoneHistory.replace(editHref(ref)),
+        up: () => phoneHistory.up(editHref()),
+        toGraph: () => leave(`/create/projects/${projectId}/graph${line ? `?storyline=${encodeURIComponent(line)}` : ""}`),
+        enterShot,
+        goTo: leave,
+      },
+      addBeat,
+      addChoice,
+      moveBeat: (id, index) => view && apply([moveToIndexOp(view, { kind: "beats" }, id, index)]),
+      removeBlock: removeBlockOf,
+      copyBlock: copyBlockOf,
+      remove: deleteNode,
+      duplicate: duplicateNode,
+      ports: portViews,
+      uploadImage: (port) => {
+        uploadTarget.current = port ?? null;
+        uploader.open();
+      },
+      pickImage: (port) => setPicker(port ? { port } : {}),
+      replaceImage: (nodeId) => setPicker({ replace: nodeId }),
+      createImage: (node, port) => addImage({ id: newContentId("node"), kind: "imageAi", ...node }, port),
+      connect: (port, src) => {
+        if (!view) return;
+        const ops = connectImageOps(view, port, src);
+        if (!Array.isArray(ops)) setNotice({ text: ops.refused });
+        else apply(ops);
+      },
+      disconnect: (port, src) => view && apply(disconnectImageOps(view, port, src)),
+      prefer: onPrefer,
+      beatVideo: beatVideoAction,
+      uploadVideo: () => {
+        videoTarget.current = null;
+        videoUploader.open();
+      },
+      pickVideo: () => setVideoPicker({}),
+      replaceVideo: (nodeId) => setVideoPicker({ replace: nodeId }),
+      assignVideo: (beatId, nodeId) => {
+        if (!view) return;
+        const ops = wireVideoOps(view, beatId, nodeId, { newNodeId: () => newContentId("node") });
+        if (!Array.isArray(ops)) setNotice({ text: ops.refused });
+        else if (apply(ops)) setNotice({ text: `第 ${beatIndex(beatId) + 1} 拍改播这段视频`, undo: true });
+      },
+      gen: {
+        models: genModels,
+        work: workGen,
+        ready: videoModels.data !== undefined,
+        settings: (beatId) => genSettings.get(beatId),
+        set: (beatId, value) => void setBeatGen(beatId, value),
+        setAll: setAllBeatGen,
+        busy: (target) => gen.busy.has(genKey(target)),
+        block: genBlock,
+        run: generate,
+        confirm: genConfirm ? { ...genConfirm, ...(estimate ? { estimate: estimateText(estimate) } : {}) } : null,
+      },
+    };
+    return (
+      <div ref={rootRef}>
+        <PhoneView api={phoneApi} env={editorEnv} edit={editRef && editorId && editExists ? { ref: editRef, editor: editorId } : null} land={land} />
+        {pickers}
+      </div>
+    );
+  }
+
   return (
     <div className="graph-page shc-page" ref={rootRef}>
       <div className="canvas-workspace-bar shc-bar">
-        {phone ? (
-          <div className="canvas-bar-nav">
-            <CanvasStackNav variant="inline" compact titles={{ project: project?.title ?? "作品", shot: title }} />
-          </div>
-        ) : (
-          <div>
-            <button type="button" className="shc-title" title="本镜属性" onClick={() => openEditor({ kind: "shot", id: shown.id })}>
-              {title}
-            </button>
-            <span className="shc-meta">
-              {lineTitle ? `${lineTitle} · ` : ""}
-              {shown.beats.length} 拍 · {Number((totalMs / 1000).toFixed(1))} 秒
-            </span>
-          </div>
-        )}
+        <div>
+          <button type="button" className="shc-title" title="本镜属性" onClick={() => openEditor({ kind: "shot", id: shown.id })}>
+            {title}
+          </button>
+          <span className="shc-meta">
+            {lineTitle ? `${lineTitle} · ` : ""}
+            {shown.beats.length} 拍 · {Number((totalMs / 1000).toFixed(1))} 秒
+          </span>
+        </div>
         <div className="canvas-bar-actions">
           <EditLangSwitch edit={editLang} />
-          <SaveStatusButton
-            projectId={projectId}
-            shotId={shotId}
-            status={s.status}
-            error={s.error}
-            conflicts={s.session?.conflicts ?? []}
-            rejections={s.session?.rejections ?? []}
-            where={where}
-            previewing={preview?.point.id ?? null}
-            onPreview={(p) => void openPreview(p)}
-            onRestore={restore}
-            onKeepMine={(id) => report(s.keepMine(id))}
-            onDismiss={s.dismiss}
-            onRetry={() => void s.flush()}
-          />
+          <SaveStatusButton {...savePanel} />
         </div>
       </div>
       {preview && (
@@ -1573,7 +1784,7 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
         </div>
       )}
       <div className="canvas-frame" {...islandFrameProps(theme)}>
-        {!phone && <CanvasStackNav titles={{ project: project?.title ?? "作品", shot: title }} />}
+        <CanvasStackNav titles={{ project: project?.title ?? "作品", shot: title }} />
         <div className="graph-canvas shc-canvas" tabIndex={-1}>
           <ShotNodeEnvContext.Provider value={env}>
             <ReactFlowProvider>
@@ -1612,8 +1823,7 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
                 }}
                 onPaneVideo={onPaneVideo}
                 editIsland={
-                  // 手机上只看不改(第 6 期之前):不给添加、撤销重做
-                  phoneReadOnly ? null : <Island className="isl-edit" role="toolbar" aria-label="编辑">
+                  <Island className="isl-edit" role="toolbar" aria-label="编辑">
                     <IslandMenu
                       icon="plus"
                       label="添加"
@@ -1625,14 +1835,14 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
                           label: "节拍",
                           note: selected?.kind === "beat" ? "加在选中的这一拍后面" : "加在最后",
                           disabled: locked,
-                          onSelect: addBeat,
+                          onSelect: () => void addBeat(),
                         },
                         {
                           key: "choice",
                           label: "选择",
                           note: freeBeat ? `接在第 ${beatIndex(freeBeat) + 1} 拍后面，播完弹出` : "每一拍都已经接了选择",
                           disabled: locked || !freeBeat,
-                          onSelect: addChoice,
+                          onSelect: () => void addChoice(),
                         },
                         {
                           key: "image-upload",
@@ -1688,14 +1898,13 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
               onConfirmDelete={setConfirmDelete}
               onDelete={() => selected && deleteNode(selected)}
               onDuration={setDuration}
-              readOnly={phoneReadOnly}
-              onEdit={selected && !phoneReadOnly && editorOf(selected, shown) ? () => openEditor(selected) : undefined}
+              onEdit={selected && editorOf(selected, shown) ? () => openEditor(selected) : undefined}
               onEnterShot={enterShot}
               projectId={projectId}
               entityType={selected?.kind === "entity" ? codex.find((c) => c.id === selected.id)?.type : undefined}
             />
           )}
-          {!selectedPlaced && !phoneReadOnly && <div className="shc-hint">单击选中 · 双击或回车打开编辑 · 拖动节拍调顺序</div>}
+          {!selectedPlaced && <div className="shc-hint">单击选中 · 双击或回车打开编辑 · 拖动节拍调顺序</div>}
           {(uploader.uploading || uploader.error) && (
             <div className="shc-toast" role="status">
               <span>{uploader.uploading ? `图片上传中${uploader.progress ? ` ${Math.round(uploader.progress * 100)}%` : "…"}` : uploader.error}</span>
@@ -1739,72 +1948,12 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
         </div>
       </div>
       {modal}
-      {uploader.fileInput}
-      {videoUploader.fileInput}
-      {gen.ask && (() => {
-        const { target, question } = gen.ask;
-        const beatId = target.kind === "beat" ? target.beatId : undefined;
-        const ports = beatId ? portViews.get(beatId) : undefined;
-        const refsWired = beatId ? (shown.board.beats.find((b) => b.beatId === beatId)?.refs?.length ?? 0) : 0;
-        return (
-          <GenConfirm
-            question={question}
-            what={target.kind === "beat" ? "video" : "image"}
-            fitModels={beatId && question.kind === "unusable" ? modelsFitting(portModels, question.items, refsWired, ports?.model?.key) : []}
-            canMakeFirst={Boolean(beatId) && (question.kind === "noImage" && question.nodeId ? true : canCreateAt({ beat: beatId ?? "", port: "first" }))}
-            onAnswer={gen.answer}
-            onPrefer={(prefer) => {
-              if (!beatId) return;
-              onPrefer(beatId, prefer);
-              gen.retry();
-            }}
-            onModel={(modelKey) => beatId && switchModel(beatId, modelKey)}
-            onMakeFirst={() => beatId && makeFirst(beatId, question.kind === "noImage" ? question.nodeId : undefined)}
-            onCancel={gen.cancel}
-          />
-        );
-      })()}
+      {genConfirm && <GenConfirm {...genConfirm} />}
       {portMenu && portMenuItems.length > 0 && <FloatMenu at={portMenu.at} title={portMenuTitle} items={portMenuItems} onClose={() => setPortMenu(null)} />}
       {videoMenu && videoMenuItems.length > 0 && (
         <FloatMenu at={videoMenu.at} title={`第 ${beatIndex(videoMenu.beat) + 1} 拍的指定成片`} items={videoMenuItems} onClose={() => setVideoMenu(null)} />
       )}
-      {videoPicker && (
-        <AssetPickerOverlay
-          projectId={projectId}
-          kind="video"
-          title={videoPicker.replace ? "换一段视频" : videoPicker.beat ? `选一段视频给第 ${beatIndex(videoPicker.beat) + 1} 拍` : "选一段视频放到画布上"}
-          hint={
-            videoPicker.replace
-              ? "点一段就换成它。也可以把 MP4 直接拖进来上传。"
-              : videoPicker.beat
-                ? "点一段，这一拍就直接播它。想用之前某一轮生成的，先在任务队列采纳它。也可以把 MP4 直接拖进来上传。"
-                : "点一段就放成草稿。也可以把 MP4 直接拖进来上传。"
-          }
-          onClose={() => setVideoPicker(null)}
-          onPick={(file) => {
-            const { beat, replace } = videoPicker;
-            setVideoPicker(null);
-            const cur = viewRef.current;
-            if (replace && cur) apply(replaceVideoOps(cur, replace, assetOf(file)));
-            else if (beat) setBeatVideo(beat, assetOf(file));
-            else addVideoDraft(assetOf(file));
-          }}
-        />
-      )}
-      {picker && (
-        <AssetPickerOverlay
-          projectId={projectId}
-          title={picker.replace ? "换一张图" : picker.port ? "选一张图接上" : "选一张图放到画布上"}
-          hint={picker.replace ? "点一张就换成它，接着的线不变。也可以把图片直接拖进来上传。" : "点一张就用它。也可以把图片直接拖进来上传。"}
-          onClose={() => setPicker(null)}
-          onPick={(file) => {
-            const { port, replace } = picker;
-            setPicker(null);
-            if (replace) replaceFile(replace, file);
-            else addFile(file, port);
-          }}
-        />
-      )}
+      {pickers}
     </div>
   );
 }

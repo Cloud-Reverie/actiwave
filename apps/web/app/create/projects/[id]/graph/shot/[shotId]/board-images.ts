@@ -12,6 +12,7 @@ import { useCreatorAssetFiles, useCreatorNodeRounds } from "@actiwave/api/react"
 import type { AssetFile, AssetInfo, CodexEntityInfo, NodeRound } from "@actiwave/api";
 import { entityImageOf, type ShotDoc } from "@actiwave/canvas-model";
 import { characterRefOf, type AssetRef, type BoardSrc, type EntityCard } from "@actiwave/dsl";
+import { mainImageOf } from "@/components/mention-field";
 
 export type CodexCard = Pick<EntityCard, "id" | "name" | "type" | "visual">;
 
@@ -33,6 +34,9 @@ export function entityCardOf(e: CodexEntityInfo): CodexCard {
 export function entityHasImage(e: CodexEntityInfo): boolean {
   return characterRefOf(entityCardOf(e)) !== undefined;
 }
+
+/** 设定的小头像:先用定妆照,没有再用设定图 */
+export const entityThumbUrl = (e: CodexEntityInfo): string | null => e.media.anchor?.url ?? mainImageOf(e);
 
 /** AI 图片节点现在的样子:还没出过图、在出图、出了没挑、挑了 */
 export type AiNodeStatus = "empty" | "busy" | "pick" | "picked" | "failed";

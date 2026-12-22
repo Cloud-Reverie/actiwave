@@ -342,7 +342,7 @@ export function Section({ title, aside, children, className }: { title: string; 
 
 /**
  * 两栏、三栏的左栏和中栏。左栏上是主体(预览不变淡),下面是低频设置;中栏是高频字段。
- * 改不了的时候(预览恢复点、手机、改译文)设置和字段变淡、不能点;改译文时中栏顶上是这个节点的译文行,可以改。
+ * 改不了的时候(预览恢复点、改译文)设置和字段变淡、不能点;改译文时中栏顶上是这个节点的译文行,可以改。
  */
 export function Columns({ body, low, mid, translation }: { body?: ReactNode; low?: ReactNode; mid?: ReactNode; translation?: ReactNode }) {
   const env = useEditorEnv();

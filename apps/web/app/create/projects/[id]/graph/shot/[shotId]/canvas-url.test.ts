@@ -8,10 +8,6 @@ describe("分镜页的网址状态", () => {
     expect(readCanvasUrl(new URLSearchParams("node=bogus:1&edit=x"))).toEqual({});
   });
 
-  it("手机上只看不改:?edit= 按 ?node= 处理", () => {
-    expect(readCanvasUrl(new URLSearchParams("edit=beat:b1"), { readOnly: true })).toEqual({ node: { kind: "beat", id: "b1" } });
-  });
-
   it("写回时保留别的参数,冒号不转义", () => {
     const base = new URLSearchParams("storyline=main&node=beat:b1");
     expect(canvasSearch(base, { edit: { kind: "beat", id: "b2" } })).toBe("?storyline=main&node=beat:b2&edit=beat:b2");

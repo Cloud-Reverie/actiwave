@@ -10,6 +10,7 @@ import {
   chapterSummary,
   coverFrames,
   conditionText,
+  effectText,
   dimmedNodes,
   quoteVoiceStatus,
   speakersWithoutFallback,
@@ -140,6 +141,13 @@ describe("章节视图（ADR-064 E2）", () => {
     expect(unassignedReachable(g, shots, [], chapters)).toEqual([{ nodeId: "n4", shotId: "s4", title: "灯散" }]);
     expect(unassignedReachable(g, shots, [{ fromShot: "s1", toShot: "sx" }], chapters).map((x) => x.title)).toEqual(["追人", "灯散"]);
     expect(unassignedReachable(g, shots, [], [])).toEqual([]);
+  });
+
+  it("变量效果的读法", () => {
+    const name = (id: string) => (id === "su" ? "苏小小" : undefined);
+    expect(effectText({ key: "trust", entity: "su", op: "add", value: 2 }, name)).toBe("苏小小.trust +2");
+    expect(effectText({ key: "clues", op: "add", value: -1 })).toBe("clues -1");
+    expect(effectText({ key: "met", op: "set", value: true })).toBe("met = true");
   });
 
   it("条件读法：单条件、实体变量、且或非组合（嵌套加括号）；实体变量显示设定集名字", () => {

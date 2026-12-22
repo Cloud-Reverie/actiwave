@@ -898,29 +898,94 @@ test("small screens: tap-to-place an image onto an entity slot asks for confirma
   await context.close();
 });
 
-test("small screens: phone landscape drops the sidebar and footer; the shot canvas is read-only", async ({
+test("small screens: a shot on a landscape phone is a view-only player with text beside it", async ({
   browser,
   baseURL,
 }) => {
   const context = await phoneContext(browser, baseURL, { width: 812, height: 375 });
   const page = await context.newPage();
-  // 第 6 期之前手机上只看不改:带 ?edit= 的地址当 ?node= 读,只选中那个节点,不开编辑弹层
   await goto(page, `/create/projects/${project}/graph/shot/${shot}?edit=beat:beat_test`);
   await expect(page.locator(".admin-sidebar").first()).toBeHidden();
   await expect(page.locator(".site-footer")).toBeHidden();
-  const beat = page.locator('.react-flow__node[data-id="beat:beat_test"]');
-  await expect(beat).toBeVisible();
-  await expect(page.locator('[role="dialog"][aria-modal="false"]')).toHaveCount(0);
-  await expect(beat).toHaveClass(/selected/);
-  // 不给添加、撤销重做和编辑、删除按钮
-  await expect(page.getByRole("toolbar", { name: "编辑" })).toHaveCount(0);
-  const bar = page.getByRole("toolbar", { name: "选中的节拍" });
-  await expect(bar).toBeVisible();
-  await expect(bar.getByRole("button", { name: /编辑|删除/ })).toHaveCount(0);
-  // 资产栏入口也收起(拖素材到画布是改动;横屏时它还会压住视图岛)
   await expect(page.locator(".asset-dock-tab")).toBeHidden();
-  await page.keyboard.press("Delete");
-  await expect(page.getByText("手机上只能看，到电脑上改")).toBeVisible();
+  await expect(page.locator(".react-flow")).toHaveCount(0);
+  const view = page.locator(".shp");
+  await expect(view.getByRole("heading", { name: "第 1 拍" })).toBeVisible();
+  await expect(view.getByText("看见灯塔。")).toBeVisible();
+  await expect(view.getByText("要改内容，把手机竖过来")).toBeVisible();
+  await expect(view.locator("input, textarea, select")).toHaveCount(0);
+  await expect(view.getByRole("button", { name: /生成|加一句|更多|删除|添加/ })).toHaveCount(0);
+  await context.close();
+});
+
+test("small screens: a shot on a portrait phone is a list; tapping a beat opens a full-screen page that saves edits; Back goes one step at a time", async ({
+  browser,
+  baseURL,
+}) => {
+  const context = await phoneContext(browser, baseURL, { width: 390, height: 844 });
+  const page = await context.newPage();
+  const beats = async () => (await api("GET", `/creator/projects/${project}/shots/${shot}`)).shot.beats as Array<{ id: string; sfx: string; shotSize: string }>;
+  await goto(page, `/create/projects/${project}/graph/shot/${shot}`);
+  const view = page.locator(".shp");
+  await expect(view.getByRole("heading", { name: "灯塔" })).toBeVisible();
+  await expect(page.locator(".react-flow")).toHaveCount(0);
+  // 站点页头和底部标签栏让位,整页归这一镜
+  const box = (await view.boundingBox())!;
+  expect([box.x, box.y, box.width, box.height].map(Math.round)).toEqual([0, 0, 390, 844]);
+
+  await view.getByText("看见灯塔。").tap();
+  await expect(view.getByRole("heading", { name: "第 1 拍" })).toBeVisible();
+  // 文字在全屏里写,停手自动保存
+  await view.getByRole("button", { name: "音效：没写" }).tap();
+  await view.getByRole("textbox").fill("海浪声");
+  await view.getByRole("button", { name: "完成" }).tap();
+  await expect(view.getByRole("button", { name: "音效：海浪声" })).toBeVisible();
+  await expect.poll(async () => (await beats())[0]!.sfx).toBe("海浪声");
+  // 低频设置从底部弹出;系统返回先收弹出,再回列表
+  await view.getByRole("button", { name: /^镜头 .*秒/ }).tap();
+  const sheet = view.getByRole("dialog");
+  await sheet.getByRole("radio", { name: "特写", exact: true }).tap();
+  await expect.poll(async () => (await beats())[0]!.shotSize).toBe("特写");
+  await page.goBack();
+  await expect(sheet).toHaveCount(0);
+  await expect(view.getByRole("heading", { name: "第 1 拍" })).toBeVisible();
+  await page.goBack();
+  await expect(view.getByRole("heading", { name: "灯塔" })).toBeVisible();
+
+  // 加一拍会打开它;删掉后回到列表,提示条上能撤销
+  await view.getByRole("button", { name: "添加" }).tap();
+  await sheet.getByRole("button", { name: /^节拍/ }).tap();
+  await expect(view.getByRole("heading", { name: "第 2 拍" })).toBeVisible();
+  await expect.poll(async () => (await beats()).length).toBe(2);
+  await view.getByRole("button", { name: "更多", exact: true }).tap();
+  await sheet.getByRole("button", { name: /删除这一拍/ }).tap();
+  await sheet.getByRole("button", { name: "再点一次确认" }).tap();
+  await expect(view.getByRole("heading", { name: "灯塔" })).toBeVisible();
+  await expect(view.getByText("已删除第 2 拍")).toBeVisible();
+  await expect.poll(async () => (await beats()).length).toBe(1);
+  await context.close();
+});
+
+test("small screens: a beat without a first frame asks before generating, with 先出首帧 first", async ({
+  browser,
+  baseURL,
+}) => {
+  const context = await phoneContext(browser, baseURL, { width: 390, height: 844 });
+  const page = await context.newPage();
+  await page.route(/\/beats\/beat_test\/video$/, (route) => route.fulfill({ json: { status: "confirm", questions: [{ kind: "noImage", message: "这一拍没有接首帧" }] } }));
+  await goto(page, `/create/projects/${project}/graph/shot/${shot}`);
+  const view = page.locator(".shp");
+  await view.getByRole("button", { name: "接首帧" }).tap();
+  const sheet = view.getByRole("dialog");
+  await expect(sheet.getByRole("heading", { name: "接第 1 拍的首帧" })).toBeVisible();
+  await expect(sheet.getByRole("button", { name: /^AI 出图/ })).toBeVisible();
+  await page.goBack();
+  await expect(sheet).toHaveCount(0);
+  await view.getByRole("button", { name: "生成视频" }).tap();
+  await expect(sheet.getByRole("heading", { name: "这一拍没有接首帧" })).toBeVisible();
+  await expect(sheet.getByRole("button", { name: "先出首帧" })).toBeVisible();
+  await sheet.getByRole("button", { name: "取消" }).tap();
+  await expect(sheet).toHaveCount(0);
   await context.close();
 });
 

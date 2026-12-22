@@ -14,31 +14,57 @@ import { beatVideoPromptOf, deleteOp, insertOp, moveToIndexOp, promptStaleSource
 import { Select } from "@/components/select";
 import { unitsUnder } from "@/lib/localization";
 import { BEAT_STATUS_LABEL, type BeatMedia } from "./beat-media";
-import { Columns, ConflictBox, Field, FieldIssues, LowList, Section, TextBox, TranslationSection, conflictOf, setField, useEditorEnv, type LowRow } from "./editor-kit";
-import { PromptEditor } from "./editor-prompt";
+import { Columns, ConflictBox, Field, FieldIssues, LowList, Section, TextBox, TranslationSection, conflictOf, setField, useEditorEnv, type EditorEnv, type LowRow } from "./editor-kit";
+import { PromptEditor, type PromptEditorProps } from "./editor-prompt";
 import { LINE_VOICE_LABEL } from "./use-voice-jobs";
 import { Tabs } from "@/components/tabs";
 
-const TRANSITION_LABEL: Record<BeatTransition, string> = {
+export const TRANSITION_LABEL: Record<BeatTransition, string> = {
   fade: "淡入淡出",
   cut: "硬切",
   black: "黑场渐亮",
 };
 
-const secs = (ms: number) => Number((ms / 1000).toFixed(1));
+export const secs = (ms: number) => Number((ms / 1000).toFixed(1));
 
 export function BeatEditor({ beatId }: { beatId: string }) {
   const env = useEditorEnv();
   const beat = env.shot.beats.find((b) => b.id === beatId);
   if (!beat) return <Columns body={<p className="shc-hint-text">这一拍已经不在了。</p>} />;
   const t: OpTarget = { kind: "beat", beat: beatId };
+  const units = env.desk?.view ? unitsUnder(env.desk.view.units, l10nPrefix.beat(env.shot.id, beatId)) : [];
+
+  return (
+    <Columns
+      body={<BeatPreview media={env.media.get(beatId)} />}
+      low={<LowList rows={beatRows(env, beat)} />}
+      translation={env.desk ? <TranslationSection units={units} /> : undefined}
+      mid={
+        <>
+          <Field label="情节" target={t} field="description">
+            <TextBox value={beat.description} multiline rows={4} mention maxLength={2000} placeholder="这一拍发生了什么；输入 @ 引用人物、场景、物品" onCommit={(v) => setField(env, t, "description", v)} />
+          </Field>
+          <LinesSection beat={beat} />
+          <Field label="音效" target={t} field="sfx">
+            <TextBox value={beat.sfx} maxLength={500} placeholder="如：雨声、远处的汽笛" onCommit={(v) => setField(env, t, "sfx", v)} />
+          </Field>
+          <VideoPromptSection beat={beat} />
+        </>
+      }
+    />
+  );
+}
+
+/** 节拍的低频设置(弹层左栏;手机版点一行从底部弹出同一个编辑) */
+export function beatRows(env: EditorEnv, beat: Beat): LowRow[] {
+  const beatId = beat.id;
+  const t: OpTarget = { kind: "beat", beat: beatId };
   const has = (field: string) => env.issues.some((i) => i.field === field && i.level === "issue");
   const clash = (field: string) => conflictOf(env.conflicts, t, field) !== undefined;
-  const units = env.desk?.view ? unitsUnder(env.desk.view.units, l10nPrefix.beat(env.shot.id, beatId)) : [];
   const characters = env.entities.filter((e) => e.type === "character");
   const cardName = beat.card ? (env.entityName(beat.card.entity) ?? beat.card.entity) : null;
 
-  const low: LowRow[] = [
+  return [
     {
       key: "durationMs",
       label: "时长",
@@ -134,50 +160,32 @@ export function BeatEditor({ beatId }: { beatId: string }) {
       ),
     },
   ];
-
-  return (
-    <Columns
-      body={<BeatPreview media={env.media.get(beatId)} />}
-      low={<LowList rows={low} />}
-      translation={env.desk ? <TranslationSection units={units} /> : undefined}
-      mid={
-        <>
-          <Field label="情节" target={t} field="description">
-            <TextBox value={beat.description} multiline rows={4} mention maxLength={2000} placeholder="这一拍发生了什么；输入 @ 引用人物、场景、物品" onCommit={(v) => setField(env, t, "description", v)} />
-          </Field>
-          <LinesSection beat={beat} />
-          <Field label="音效" target={t} field="sfx">
-            <TextBox value={beat.sfx} maxLength={500} placeholder="如：雨声、远处的汽笛" onCommit={(v) => setField(env, t, "sfx", v)} />
-          </Field>
-          <VideoPromptSection beat={beat} />
-        </>
-      }
-    />
-  );
 }
 
 /** 视频提示词:生成时发出去的就是这一段 */
 function VideoPromptSection({ beat }: { beat: Beat }) {
-  const env = useEditorEnv();
-  return (
-    <PromptEditor
-      title="视频提示词"
-      target={{ kind: "beat", beat: beat.id }}
-      field="videoprompt"
-      writeTarget={{ kind: "beat", beatId: beat.id }}
-      value={beat.videoprompt}
-      resolved={beatVideoPromptOf(beat, env.board.promptCtx)}
-      stale={promptStaleSources(beat.videoprompt, env.shot as ShotDoc, beat.id, env.board.promptCtx)}
-      limit={env.prompt.videoLimit(beat.id)}
-    />
-  );
+  return <PromptEditor {...beatPromptProps(useEditorEnv(), beat)} />;
+}
+
+/** 视频提示词编辑器要的东西(弹层和手机版共用) */
+export function beatPromptProps(env: EditorEnv, beat: Beat): PromptEditorProps {
+  return {
+    title: "视频提示词",
+    target: { kind: "beat", beat: beat.id },
+    field: "videoprompt",
+    writeTarget: { kind: "beat", beatId: beat.id },
+    value: beat.videoprompt,
+    resolved: beatVideoPromptOf(beat, env.board.promptCtx),
+    stale: promptStaleSources(beat.videoprompt, env.shot as ShotDoc, beat.id, env.board.promptCtx),
+    limit: env.prompt.videoLimit(beat.id),
+  };
 }
 
 function BeatPreview({ media }: { media: BeatMedia | undefined }) {
   return (
     <div className="shc-preview">
       {media?.videoUrl ? (
-        <video className="shc-preview-media" src={media.videoUrl} controls preload="metadata" poster={media.frameUrl} />
+        <video className="shc-preview-media" src={media.videoUrl} controls playsInline preload="metadata" poster={media.frameUrl} />
       ) : media?.frameUrl ? (
         // eslint-disable-next-line @next/next/no-img-element -- 素材直出,不走 next/image
         <img className="shc-preview-media" src={media.frameUrl} alt="首帧" />
