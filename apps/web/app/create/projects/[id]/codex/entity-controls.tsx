@@ -22,7 +22,7 @@ import { Select } from "@/components/select";
 import { slotLabel } from "@/lib/slot-label";
 import { useUnsavedChanges } from "@/lib/unsaved-changes";
 import { AssetPickerOverlay } from "./asset-picker";
-import { AnchorSection } from "./anchor-section";
+import { ANCHOR_SLOT, AnchorSection } from "./anchor-section";
 import { VoicePicker } from "@/components/voice-picker";
 import { useAssetDrop } from "@/lib/asset-drag";
 import type { ReactNode } from "react";
@@ -195,7 +195,8 @@ export function EntityControls({
     if (!focusSlot) return;
     document
       .getElementById(`entity-slot-row-${focusSlot}`)
-      ?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      // 定妆照的候选出在这一块下面,滚到顶上才看得到
+      ?.scrollIntoView({ block: focusSlot === ANCHOR_SLOT ? "start" : "nearest", behavior: "smooth" });
   }, [focusSlot, slotRows.length]);
 
   const generateImagesetAll = async (skipAnchorCheck = false) => {
@@ -480,6 +481,7 @@ export function EntityControls({
                 entity={initial}
                 revision={() => formRevision.current}
                 disabled={expanding || !name.trim()}
+                focus={focusSlot === ANCHOR_SLOT}
                 onChanged={syncRevision}
                 onError={setAiError}
               />

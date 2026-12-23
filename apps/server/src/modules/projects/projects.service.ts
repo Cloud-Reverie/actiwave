@@ -28,7 +28,7 @@ import type { CodexAppearances, VariableUsage, VariableUsageByLine } from "@acti
 import {
   EntityCard, Graph, Project as ProjectT, Shot, withContentIds,
   cleanEntityPlayer, cleanEntityText, entityFactsLine, collectConditionVars, displayVar, extractMentions,
-  blankGraph, chapterCoverageIssues, describeIssue, graphSaveIssues, playProblems, problemText, validateChapters, validateProject, validateVariables,
+  blankGraph, chapterCoverageIssues, describeIssue, graphSaveIssues, playProblems, problemText, storyShotOrder, validateChapters, validateProject, validateVariables,
   MAIN_IMAGE_SLOT_ORDER, ProjectSelection as ProjectSelectionT, boardImageRefs, wiredBoardOf, type AssetRef, type Beat,
   CONTENT_LANGS, LANG_NAMES, langFallbacks, readLanguages, type LocalizableWork,
 } from "@actiwave/dsl";
@@ -1246,6 +1246,12 @@ export class ProjectsService {
         const u = slotUrl(c, s);
         if (u) { portraitUrl = u; break; }
       }
+      // 只定了长相、没出图组的人物用定妆照:选角卡和身份卡不能只剩一个字
+      const anchor = c.visual.anchor;
+      if (!portraitUrl && anchor) {
+        const urls = urlOf.get(anchor.assetId);
+        portraitUrl = urls?.get(anchor.variant ?? null) ?? urls?.get(null) ?? undefined;
+      }
       return {
         id: c.id,
         name: c.name,
@@ -1266,10 +1272,15 @@ export class ProjectsService {
     ]);
     const coverUrl = row.coverAssetId ? singleUrls.get(row.coverAssetId) : undefined;
     const titleImageUrl = row.titleImageAssetId ? singleUrls.get(row.titleImageAssetId) : undefined;
-    const finalCover = coverUrl ?? playEntities.find((e) => e.type === "scene")?.portraitUrl;
 
     const playShots: Record<string, PlayShot> = {};
     const media = await this.shotMedia(projectId, shotDocs, cards);
+    // 没挑封面:先用场景图,没有就用故事里最先出现的那张画面(新手常常只出首帧,不出场景图)
+    const finalCover =
+      coverUrl ??
+      playEntities.find((e) => e.type === "scene")?.portraitUrl ??
+      storyShotOrder(graphs.map((g) => g.graph), shots.map((s) => s.id)).map((shot) => media.get(shot)?.thumbUrl).find(Boolean) ??
+      undefined;
     const videoUrls = await this.resolveBeatVideoUrls(projectId);
     // 拍上显式引用的视频(ADR-050):优先于按 provenance 找的 AI 视频;null = 明确不放
     const beatVideoIds = shots.flatMap((s) => [

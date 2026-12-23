@@ -314,6 +314,8 @@
   border-radius: 7px;
   background: none;
   display: grid;
+  /* 行高跟着外框走:不然方图、竖图会按自己的比例撑出去 */
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
   font-size: 11px;
   color: var(--ink-faint);

@@ -21,6 +21,7 @@ import {
 import { ContentCard } from "@/components/content-card";
 import { slotLabel } from "@/lib/slot-label";
 import { Tabs } from "@/components/tabs";
+import { ANCHOR_SLOT } from "./anchor-section";
 const labels = {
   character: "人物",
   scene: "场景",
@@ -30,14 +31,17 @@ const labels = {
 function imageOf(e: CodexEntityInfo) {
   return (
     e.media.slots.find((s) => s.url && MAIN_IMAGE_SLOT_ORDER.includes(s.slot))
-      ?.url ?? e.media.slots.find((s) => s.url)?.url
+      ?.url ?? e.media.slots.find((s) => s.url)?.url ?? e.media.anchor?.url
   );
 }
-/** 角色栏每行名字下的两行:头衔/类别 + 一句介绍(图鉴资料);都没填时退回图片数 */
+/** 角色栏每行名字下的两行:头衔/类别 + 一句介绍(图鉴资料);都没填时退回图片数,一张图都没有的人物写有没有定长相 */
 function rosterLines(e: CodexEntityInfo): string[] {
   // 没填头衔时用结构化设定的第一项(人物身份、场景位置)
   const lines = [e.player?.title?.trim() || entityFacts(e)[0]?.value, e.player?.intro].map((v) => v?.trim()).filter((v): v is string => Boolean(v));
-  return lines.length ? lines : [`${e.media.slots.filter((s) => s.url).length} 张图片`];
+  if (lines.length) return lines;
+  const images = e.media.slots.filter((s) => s.url).length;
+  if (images || e.type !== "character") return [`${images} 张图片`];
+  return [e.media.anchor?.url ? "定好长相了" : "还没定长相"];
 }
 export function CodexLibrary({
   id,
@@ -88,6 +92,8 @@ export function CodexLibrary({
         ...selected.media.slots.map((s) => s.slot),
       ].filter((s, i, a) => a.indexOf(s) === i)
     : [];
+  // 一张图都没有的人物:主按钮就是定长相,不让人在「换图」「管理图组」里找
+  const needsLook = !tr && selected?.type === "character" && !imageOf(selected);
   return (
     <div className="codex-library">
       <WorkPageHead
@@ -245,9 +251,14 @@ export function CodexLibrary({
                     <div className="entity-portrait-empty">
                       <span>{selected.name.slice(0, 1)}</span>
                       <p>形象，正待描绘。</p>
+                      {needsLook && (
+                        <button type="button" className="btn btn-primary" onClick={() => onEdit(selected.slug, ANCHOR_SLOT)}>
+                          定长相
+                        </button>
+                      )}
                     </div>
                   )}
-                  {tr ? null : (
+                  {tr || needsLook ? null : (
                     <button
                       type="button"
                       className="btn btn-secondary btn-sm entity-hero-swap"

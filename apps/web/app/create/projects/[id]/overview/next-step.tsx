@@ -58,11 +58,11 @@ export function NextStepCard({ projectId, progress }: { projectId: string; progr
       }
       case "frames": {
         if (missing.length === 0)
-          return { title: `正在出首帧，还有 ${c.frameBusy} 拍`, text: "出好会自动用上第一张，不用等在这里。", action: { label: "去看看", href: `${base}/frames` } };
+          return { title: `正在出首帧，还有 ${c.frameBusy} 拍`, text: "先出好的那张会自动用上，不用等在这里。", action: { label: "去看看", href: `${base}/frames` } };
         const cost = estimate.data?.totalMpt;
         return {
           title: c.framed === 0 && c.frameBusy === 0 ? `给 ${missing.length} 拍出首帧` : `给剩下的 ${missing.length} 拍出首帧`,
-          text: "每一拍出两张，先用第一张，不满意再换。首帧齐了，就能带着画面试玩。",
+          text: "每一拍出两张，先出好的那张直接用上，不满意再换。首帧齐了，就能带着画面试玩。",
           action: { label: "去出首帧", href: `${base}/frames?do=frame` },
           note: cost ? `约 ${points(cost)}${credits.data ? `，现有 ${points(credits.data.generateMpt)}` : ""}` : undefined,
         };

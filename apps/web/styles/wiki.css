@@ -342,8 +342,9 @@
   margin: 0 0 8px;
   font-size: 19px;
 }
-.wiki-article main section > :is(p, ul, ol),
-.wiki-live > p {
+/* :where 不加权重,下面的段间距才压得过这里的 margin: 0 */
+.wiki-article main section > :where(p, ul, ol),
+.wiki-live > :where(p) {
   margin: 0;
   font-size: 15.5px;
   line-height: 1.8;

@@ -108,6 +108,12 @@ describe("定妆照 e2e(ADR-056)", () => {
     expect(card.visual.slots).toEqual([]);
     expect((await codexEntity()).media.anchor).toMatchObject({ assetId: candidateId, variant: "anchor_b", url: expect.stringMatching(/anchor_b\.png$/) });
     expect((await codexEntity()).anchorCandidates).toBeNull();
+    // 只定了长相、没出图组:玩家看到的人物图就是定妆照
+    const play = (await app.inject({ method: "GET", url: `/api/creator/projects/${projectId}/playdata`, headers: creator })).json();
+    expect(play.codex.find((e: { id: string }) => e.id === slug)).toMatchObject({
+      portraitUrl: expect.stringMatching(/anchor_b\.png$/),
+      fullFrontUrl: expect.stringMatching(/anchor_b\.png$/),
+    });
 
     const bad = await app.inject({ method: "POST", url: `/api/creator/projects/${projectId}/assets/${candidateId}/adopt`, headers: creator, payload: { variant: "nope" } });
     expect(bad.statusCode).toBe(400);

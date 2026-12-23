@@ -67,7 +67,7 @@ export function BatchConfirm({
       // 内容刚变过,多出了要选的一类:按新的汇总再问一次
       if (res.status === "summary") return void estimate.refetch();
       if (res.replayed) return onStarted("这一批刚才已经开始做了，没有重复扣点。");
-      const head = kind === "frame" ? `开始出图了：${res.beats} 拍，共 ${res.assetIds.length} 张。出好会自动用上第一张，不满意再换。` : `开始做 ${res.beats} 拍的视频了，做好会直接用上，不用等在这里。`;
+      const head = kind === "frame" ? `开始出图了：${res.beats} 拍，共 ${res.assetIds.length} 张。先出好的那张会自动用上，不满意再换。` : `开始做 ${res.beats} 拍的视频了，做好会直接用上，不用等在这里。`;
       onStarted([res.beats > 0 ? head : "这几拍这次都没有做。", res.skipped.length > 0 ? `${res.skipped.length} 拍跳过了。` : "", ...res.notices].filter(Boolean).join(" "));
     } catch {
       /* 错误信息由 batch.error 显示,框留着,可以改了再试 */

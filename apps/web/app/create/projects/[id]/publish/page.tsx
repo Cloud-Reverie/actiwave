@@ -73,7 +73,7 @@ function PublishForm({ id, project }: { id: string; project: ProjectDetail }) {
         <div className="publish-field">
           <h2>封面</h2>
           <ImagePicker projectId={id} images={images.covers} value={project.coverAssetId} none="不用封面" onPick={(coverAssetId) => void save({ coverAssetId })} onUploaded={images.refresh} />
-          <small>从这部作品的画面里挑一张，也可以自己上传。{project.coverAssetId ? "" : "没挑的时候，用第一张场景图。"}</small>
+          <small>从这部作品的画面里挑一张，也可以自己上传。{project.coverAssetId ? "" : "没挑的时候，用第一张场景图；没有场景图就用开场的画面。"}</small>
         </div>
         <div className="publish-field">
           <h2 id="publish-synopsis">简介</h2>
