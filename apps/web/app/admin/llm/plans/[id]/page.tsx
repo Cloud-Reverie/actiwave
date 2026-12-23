@@ -526,6 +526,9 @@ const CHANGE_TEXT: Record<PlanPreview["rows"][number]["change"], string> = {
   none: "不变",
 };
 
+/** 「按天 715 ×1.00」:预览表里改前、改后各写一段 */
+const poolText = (p: NonNullable<PlanPreview["rows"][number]["before"]>) => `${PERIOD_LABEL[p.period]} ${points(p.pointsMpt, false)} ${discount(p.discountPermille)}`;
+
 /** 保存前的统一预览:每个额度池怎么变、本期已发的每人怎么动、成本怎么变;填原因后确认 */
 function SaveDialog({ plan, input, onClose }: { plan: PlanDetail; input: { name: string; note: string; discountPermille: number; pools: PlanPoolInput[]; features: FeatureKey[] }; onClose: () => void }) {
   const save = useAdminSavePlan();
@@ -556,77 +559,81 @@ function SaveDialog({ plan, input, onClose }: { plan: PlanDetail; input: { name:
         <>
           <p className="plan-summary">
             <b>{preview.members} 人</b>
-            <span className="row-sub"> · {rows.length} 个额度池有变更 · 本期合计</span>
+            <span className="row-sub"> · {rows.length} 个额度池有变更 · 本期合计 </span>
             <b>
               {preview.totalMpt > 0 ? "+" : ""}
               {points(preview.totalMpt)}
-            </b>
+            </b>{" "}
             <span className="ai-chip creator">同时生效</span>
           </p>
           {rows.length > 0 && (
-            <table className="admin-table usage-table compact">
-              <thead>
-                <tr>
-                  <th>额度池</th>
-                  <th>变更</th>
-                  <th>本期已发放</th>
-                  <th>下一期起</th>
-                  <th>成本（额度用满时）</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((r) => (
-                  <tr key={r.poolTypeId}>
-                    <td>
-                      <b>{r.name}</b>
-                    </td>
-                    <td>
-                      <span className="ai-cell-two">
-                        <span>{CHANGE_TEXT[r.change]}</span>
-                        <span className="row-sub">
-                          {r.before && r.after
-                            ? `${PERIOD_LABEL[r.before.period]} ${points(r.before.pointsMpt, false)} ${discount(r.before.discountPermille)} → ${PERIOD_LABEL[r.after.period]} ${points(r.after.pointsMpt, false)} ${discount(r.after.discountPermille)}`
-                            : r.after
-                              ? `每${PERIOD_UNIT[r.after.period]} ${points(r.after.pointsMpt)}`
-                              : ""}
-                        </span>
-                      </span>
-                    </td>
-                    <td>
-                      <span className="ai-cell-two">
-                        <span>
-                          {r.change === "add"
-                            ? `每人立即发放 ${points(r.perUserMpt)}`
-                            : r.change === "remove"
-                              ? "保留至到期"
-                              : r.perUserMpt > 0
-                                ? `每人 +${points(r.perUserMpt)}`
-                                : r.perUserMpt < 0
-                                  ? `每人 ${points(r.perUserMpt)}，最低为 0`
-                                  : "余额不变"}
-                        </span>
-                        <span className="row-sub">
-                          {r.issued} 份 · 共 {r.totalMpt > 0 ? "+" : ""}
-                          {points(r.totalMpt)}
-                        </span>
-                      </span>
-                    </td>
-                    <td>{period(r)}</td>
-                    <td>
-                      <span className="ai-cell-two">
-                        <span>
-                          {yuan(r.costBeforeMilli)} → {yuan(r.costAfterMilli)}
-                        </span>
-                        <span className="row-sub">
-                          {r.costAfterMilli >= r.costBeforeMilli ? "+" : "−"}
-                          {yuan(Math.abs(r.costAfterMilli - r.costBeforeMilli))}
-                        </span>
-                      </span>
-                    </td>
+            <div className="plan-diff">
+              <table className="admin-table usage-table compact">
+                <thead>
+                  <tr>
+                    <th>额度池</th>
+                    <th>变更</th>
+                    <th>本期已发放</th>
+                    <th>下一期起</th>
+                    <th>成本（额度用满时）</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {rows.map((r) => (
+                    <tr key={r.poolTypeId}>
+                      <td data-label="额度池">
+                        <b>{r.name}</b>
+                      </td>
+                      <td data-label="变更">
+                        <span className="ai-cell-two">
+                          <span>{CHANGE_TEXT[r.change]}</span>
+                          <span className="row-sub">
+                            {r.before && r.after ? (
+                              <>
+                                <span className="nowrap">{poolText(r.before)}</span> <span className="nowrap">→ {poolText(r.after)}</span>
+                              </>
+                            ) : r.after ? (
+                              `每${PERIOD_UNIT[r.after.period]} ${points(r.after.pointsMpt)}`
+                            ) : null}
+                          </span>
+                        </span>
+                      </td>
+                      <td data-label="本期已发放">
+                        <span className="ai-cell-two">
+                          <span>
+                            {r.change === "add"
+                              ? `每人立即发放 ${points(r.perUserMpt)}`
+                              : r.change === "remove"
+                                ? "保留至到期"
+                                : r.perUserMpt > 0
+                                  ? `每人 +${points(r.perUserMpt)}`
+                                  : r.perUserMpt < 0
+                                    ? `每人 ${points(r.perUserMpt)}，最低为 0`
+                                    : "余额不变"}
+                          </span>
+                          <span className="row-sub">
+                            {r.issued} 份 · 共 {r.totalMpt > 0 ? "+" : ""}
+                            {points(r.totalMpt)}
+                          </span>
+                        </span>
+                      </td>
+                      <td data-label="下一期起">{period(r)}</td>
+                      <td data-label="成本（额度用满时）">
+                        <span className="ai-cell-two">
+                          <span>
+                            <span className="nowrap">{yuan(r.costBeforeMilli)}</span> <span className="nowrap">→ {yuan(r.costAfterMilli)}</span>
+                          </span>
+                          <span className="row-sub">
+                            {r.costAfterMilli >= r.costBeforeMilli ? "+" : "−"}
+                            {yuan(Math.abs(r.costAfterMilli - r.costBeforeMilli))}
+                          </span>
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
           {preview.other.length > 0 && <p className="row-sub">其他：{preview.other.join("；")}</p>}
           {preview.features.map((f) => (

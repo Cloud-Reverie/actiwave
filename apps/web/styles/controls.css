@@ -771,6 +771,24 @@ button.ghost {
   align-items: center;
 }
 
+/* 表单类模态(正文直接放说明、字段、表格和 .graph-panel-actions 按钮行):
+   子块自带的 margin 大多被各自的类清零,块间距统一由正文给;内容高过屏幕时整框滚动 */
+.app-modal:has(> .app-modal-body > .graph-panel-actions) {
+  overflow-y: auto;
+}
+.app-modal-body:has(> .graph-panel-actions) {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.app-modal-body:has(> .graph-panel-actions) > :is(p, dl) {
+  margin: 0;
+}
+/* 表头吸顶是给整页列表用的,模态里跟着内容滚 */
+.app-modal .admin-table th {
+  position: static;
+}
+
 /* 槽位换图确认框内容 */
 .slot-confirm {
   display: flex;

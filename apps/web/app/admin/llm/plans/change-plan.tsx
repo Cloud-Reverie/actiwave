@@ -76,11 +76,11 @@ export function ChangePlanDialog({ userIds, who, currentPlanId, onClose }: { use
             <tbody>
               {preview.rows.map((r) => (
                 <tr key={r.poolTypeId}>
-                  <td>
+                  <td data-label="额度池">
                     <b>{r.name}</b>
                   </td>
-                  <td>{CHANGE_LABEL[r.change]}</td>
-                  <td>
+                  <td data-label="类型">{CHANGE_LABEL[r.change]}</td>
+                  <td data-label="变更后">
                     <span className="ai-cell-two">
                       <span>
                         {r.change === "removed"
@@ -94,7 +94,7 @@ export function ChangePlanDialog({ userIds, who, currentPlanId, onClose }: { use
                       <span className="row-sub">{r.note}</span>
                     </span>
                   </td>
-                  <td>
+                  <td data-label="差额">
                     <span className={`ai-chip ${r.deltaMpt > 0 ? "creator" : r.deltaMpt < 0 ? "warn" : ""}`}>
                       {r.change === "removed" ? "作废" : r.change === "kept" ? "不变" : r.deltaMpt > 0 ? `+${points(r.deltaMpt, false)}` : r.deltaMpt < 0 ? points(r.deltaMpt, false) : "不变"}
                     </span>
