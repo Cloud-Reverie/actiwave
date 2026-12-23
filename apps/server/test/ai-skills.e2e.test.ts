@@ -62,9 +62,9 @@ describe("技能清单", () => {
     expect(translate.params).toMatchObject({ defaultMaxTokens: SKILLS["work.translate"]!.maxTokens });
     expect(translate.prompt?.vars.length).toBeGreaterThan(0);
     expect(items.find((s) => s.key === "video.beat")).toMatchObject({ params: null, prompt: null, creatorPick: true });
-    // 小秘书的对话轮已经接入(ADR-086 第零期),辅助任务第一期起用
+    // 小秘书的对话轮(ADR-086)和整理对话(ADR-093)都已经接入
     expect(items.find((s) => s.key === "assistant.chat")?.pending ?? null).toBeNull();
-    expect(items.find((s) => s.key === "assistant.util")?.pending).toBeTruthy();
+    expect(items.find((s) => s.key === "assistant.util")?.pending ?? null).toBeNull();
     expect((await app.inject({ method: "GET", url: "/api/admin/ai/skills", headers: creator })).statusCode).toBe(403);
     expect((await patch("work.translate", { creatorChoice: false }, creator)).statusCode).toBe(403);
     expect((await patch("no.such.skill", { creatorChoice: false })).statusCode).toBe(404);

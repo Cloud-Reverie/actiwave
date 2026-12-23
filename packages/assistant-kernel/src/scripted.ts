@@ -101,9 +101,9 @@ export function replyStream(model: Model<any>, context: TranscriptContext, ask: 
     const final: AssistantMessage = {
       ...base, content,
       usage: { ...empty, ...u, totalTokens: u.input + u.output + u.cacheRead + u.cacheWrite },
-      stopReason: reply.toolCalls?.length ? 'toolUse' : 'stop',
+      stopReason: reply.truncated ? 'length' : reply.toolCalls?.length ? 'toolUse' : 'stop',
     };
-    stream.push({ type: 'done', reason: final.stopReason as 'stop' | 'toolUse', message: final });
+    stream.push({ type: 'done', reason: final.stopReason as 'stop' | 'length' | 'toolUse', message: final });
     stream.end(final);
   })();
   return stream;

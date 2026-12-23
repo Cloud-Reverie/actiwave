@@ -30,7 +30,7 @@ export {
 } from "./types";
 export { MiniMaxProvider, type MiniMaxConfig } from "./minimax";
 export { parseSSEChunk, OpenAICompatibleProvider, type OpenAICompatibleConfig } from "./openai-compatible";
-export { AICloudChatProvider, aicloudChatBase, type AICloudChatConfig } from "./aicloud";
+export { AICloudChatProvider, aicloudChatBase, aicloudContextWindow, type AICloudChatConfig } from "./aicloud";
 export { MockProvider, type MockOptions } from "./mock";
 export { AnthropicProvider, AnthropicRefusalError, ANTHROPIC_DEFAULT_MODEL, type AnthropicConfig } from "./anthropic";
 export { encryptSecret, decryptSecret, maskSecret, deriveAesKey } from "./crypto";

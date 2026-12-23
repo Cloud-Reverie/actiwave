@@ -16,6 +16,22 @@ export function aicloudChatBase(baseUrl: string | undefined): string {
   return `${(baseUrl ?? "https://aicloud-api.jdocloud.com").replace(/\/+$/, "").replace(/\/v[13]$/, "")}/v1`;
 }
 
+/**
+ * 上下文长度(输入加输出,token):网关 GET /v1/models 的 context_window,2026-12-23 读到的值。
+ * 按模型系列认,同一系列换日期版本不用改;带厂商前缀的写法(deepseek/deepseek-v4.1-flash)也认。
+ */
+const CHAT_CONTEXT_WINDOWS: ReadonlyArray<[RegExp, number]> = [
+  [/^deepseek-v4(\.\d+)?-/, 1_000_000],
+  [/^qwen4-max/, 1_000_000],
+  [/^minimax-m4/, 1_000_000],
+];
+
+/** 这个上游模型的上下文长度;表里没有的返回 undefined,由调用方按保守的默认值处理 */
+export function aicloudContextWindow(upstream: string): number | undefined {
+  const id = upstream.trim().toLowerCase().replace(/^[^/]+\//, "");
+  return CHAT_CONTEXT_WINDOWS.find(([family]) => family.test(id))?.[1];
+}
+
 export class AICloudChatProvider extends OpenAICompatibleProvider {
   readonly name = "aicloud";
   protected readonly label = "AICloud";

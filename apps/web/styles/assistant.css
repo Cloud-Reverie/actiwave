@@ -541,6 +541,21 @@
   }
 }
 
+.asst-compacted {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font-size: 12px;
+  color: var(--ink-faint);
+}
+.asst-compacted::before,
+.asst-compacted::after {
+  content: "";
+  flex: 1 1 16px;
+  height: 1px;
+  background: var(--line);
+}
 .asst-progress,
 .asst-state {
   display: flex;

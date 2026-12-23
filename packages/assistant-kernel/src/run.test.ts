@@ -214,6 +214,54 @@ describe('runKernel(假模型)', () => {
     expect(out.stop).toBe('aborted');
   });
 
+  it('输出被截断:这一步的工具都不执行,模型和落库的消息看到同一句中文说明,下一步照常', async () => {
+    const seen: KernelMessage[][] = [];
+    const ends: KernelEvent[] = [];
+    let ran = 0;
+    const edit: KernelTool = { name: 'shot_edit', description: '改分镜', parameters: { type: 'object', properties: {} }, async execute() { ran++; return { text: 'ok' }; } };
+    const out = await runKernel({
+      model: scripted(({ step, messages }) => {
+        seen.push(messages);
+        return step === 1 ? { toolCalls: [{ name: 'shot_edit', args: {} }, { name: 'shot_edit', args: {} }], truncated: true }
+          : step === 2 ? { toolCalls: [{ name: 'shot_edit', args: {} }] } : { text: '改好了' };
+      }),
+      systemPrompt: 's', tools: [edit], history: [], prompt: 'x',
+      hooks: { onEvent: (e) => { if (e.type === 'tool_end') ends.push(e); } },
+    });
+    expect(out.stop).toBe('completed');
+    expect(ran).toBe(1);
+    const results = seen[1]!.filter((m) => m.role === 'toolResult');
+    expect(results).toHaveLength(2);
+    expect(JSON.stringify(results[0])).toContain('请分几步重发');
+    expect(JSON.stringify(results)).not.toContain('was not executed');
+    expect(out.messages.filter((m) => m.role === 'toolResult')[0]!.content).toEqual(results[0]!.content);
+    expect(ends[0]).toMatchObject({ isError: true, text: expect.stringContaining('shot_edit 没有执行') });
+    expect(ends[2]).toMatchObject({ isError: false, text: 'ok' });
+  });
+
+  it('连续两步写工具参数时被截断:收尾,不一直重试', async () => {
+    const out = await runKernel({
+      model: scripted(() => ({ toolCalls: [{ name: 'work_outline', args: {} }], truncated: true })),
+      systemPrompt: 's', tools: [outline], history: [], prompt: 'x', maxSteps: 10,
+    });
+    expect(out.stop).toBe('length');
+    expect(out.steps).toBe(2);
+  });
+
+  it('对话太长装不下:不发起调用、不预占、不落空消息,以 context_full 结束', async () => {
+    let asked = 0;
+    let held = 0;
+    const out = await runKernel({
+      model: { ...scripted(({ step }) => { asked++; return { toolCalls: [{ name: 'work_outline', args: {} }], usage: { input: step === 1 ? 9_000 : 14_000, output: 100 } }; }), contextWindow: 20_000, maxTokens: 8_000 },
+      systemPrompt: 's', tools: [outline], history: [], prompt: 'x',
+      hooks: { async beforeCall() { held++; } },
+    });
+    expect(out.stop).toBe('context_full');
+    expect(out.error).toBeUndefined();
+    expect([asked, held, out.steps]).toEqual([2, 2, 2]);
+    expect(out.messages.at(-1)!.role).toBe('toolResult');
+  });
+
   it('模型出错:失败并带上原因', async () => {
     const out = await runKernel({ model: scripted(() => ({ error: '上游 500' })), systemPrompt: 's', tools: [], history: [], prompt: 'x' });
     expect(out.stop).toBe('failed');
@@ -276,6 +324,32 @@ describe('runKernel(OpenAI 兼容接口)', () => {
     expect((body.tools as unknown[]).length).toBe(1);
     const assistant = out.messages.find((m) => m.role === 'assistant') as unknown as { content: Array<{ type: string }> };
     expect(assistant.content.map((c) => c.type)).toEqual(['thinking', 'text']);
+  });
+
+  it('输出上限按模型真实的上下文长度给:十几万 token 的对话在 1M 的模型上不被压低,预占和请求用同一个数', async () => {
+    const sent: unknown[] = [];
+    const baseUrl = await fakeOpenAI((body, res) => {
+      sent.push(body.max_tokens);
+      sse(res, [{ id: 'c1', object: 'chat.completion.chunk', created: 1, model: 'm', choices: [{ index: 0, delta: { role: 'assistant', content: '好' }, finish_reason: 'stop' }],
+        usage: { prompt_tokens: 10, completion_tokens: 1, total_tokens: 11 } }]);
+    });
+    // 线上那次的长度(P-142):上一步累计 105012 token
+    const history = [
+      { role: 'user', content: '改一下', timestamp: 1 },
+      { role: 'assistant', content: [{ type: 'text', text: '看完了' }], api: 'openai-completions', provider: 'actiwave', model: 'm', stopReason: 'stop', timestamp: 2,
+        usage: { input: 1_012, output: 4_000, cacheRead: 100_000, cacheWrite: 0, totalTokens: 105_012, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } } },
+    ] as unknown as KernelMessage[];
+    const held: number[] = [];
+    const run = (contextWindow?: number) => runKernel({
+      model: { api: 'openai-completions', baseUrl, upstream: 'm', apiKey: 'k', maxTokens: 64_000, ...(contextWindow ? { contextWindow } : {}) },
+      systemPrompt: 's', tools: [], history, prompt: '继续', hooks: { async beforeCall(c) { held.push(c.maxTokens); } },
+    });
+    expect((await run(1_000_000)).stop).toBe('completed');
+    expect(sent[0]).toBe(64_000);
+    // 不知道上下文长度时按 128K 算,上限会被压低
+    expect((await run()).stop).toBe('completed');
+    expect(sent[1]).toBeLessThan(20_000);
+    expect(held).toEqual(sent);
   });
 
   it('渠道返回 503:本轮失败,结算记为出错', async () => {

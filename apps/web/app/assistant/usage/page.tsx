@@ -32,6 +32,7 @@ const RESULT: Record<string, string> = {
   cost_limit: "达到费用上限",
   repeat_error: "连续出错后停止",
   length: "回答过长被截断",
+  context_full: "对话过长",
   action_done: "已执行",
   action_partial: "部分执行",
   declined: "已取消",

@@ -32,6 +32,8 @@ let restoreSkill: () => Promise<void>;
 /** 假模型的脚本(每个用例自己设) */
 let script: (call: ScriptedCall) => ScriptedReply | Promise<ScriptedReply>;
 const calls: ScriptedCall[] = [];
+/** 假模型的上下文长度;不设就不检查 */
+let contextWindow: number | undefined;
 
 const work = () => ({
   format: "actiwave.script",
@@ -106,7 +108,7 @@ beforeAll(async () => {
   vi.spyOn(AssistantRunner.prototype as unknown as { modelOf: (c: KernelCandidate, n: number) => KernelModel }, "modelOf")
     .mockImplementation(function (this: unknown, c: KernelCandidate, n: number) {
       const model = original.call(this, c, n);
-      return model.api === "scripted" ? { ...model, script: (call: ScriptedCall) => (calls.push(call), script(call)) } : model;
+      return model.api === "scripted" ? { ...model, ...(contextWindow ? { contextWindow } : {}), script: (call: ScriptedCall) => (calls.push(call), script(call)) } : model;
     });
 });
 
@@ -338,6 +340,30 @@ describe("一轮", () => {
     expect((await api("PATCH", "creator/assistant/prefs", creator, { turnLimitMpt: null })).json().turnLimitMpt).toBeNull();
     await settings({ turnCostLimitMilli: 3000, maxSteps: 2 });
     script = () => ({ toolCalls: [{ name: "work_overview", args: {} }], usage: { input: 1000, output: 1000 } });
+  });
+
+  it("对话太长装不下、整理也没成:以 context_full 结束,不多调对话模型;同一个对话再说一句也直接这样结束", async () => {
+    contextWindow = 60_000;
+    await settings({ turnCostLimitMilli: 1_000_000 });
+    try {
+      // 整理对话(ADR-093)写摘要的那次调用没有工具:让它出错,对话压不下来
+      const chatCalls = () => calls.filter((c) => c.tools.length > 0).length;
+      script = (call) => (call.tools.length ? { toolCalls: [{ name: "work_overview", args: {} }], usage: { input: 55_000, output: 100 } } : { error: "上游 400 参数不对" });
+      const before = chatCalls();
+      const run = (await say(await newThread(), "读一遍")).json();
+      const end = (await events(run.id)).at(-1) as Extract<AssistantEvent, { type: "end" }>;
+      expect(end.run).toMatchObject({ status: "completed", stopReason: "context_full", steps: 1, error: null });
+      expect(chatCalls() - before).toBe(1);
+      const ledger = await db.select().from(cAiLedger).where(and(eq(cAiLedger.originRef, run.id), eq(cAiLedger.status, "settled")));
+      expect(ledger).toHaveLength(1);
+      const again = (await say(run.threadId, "接着读")).json();
+      const againEnd = (await events(again.id)).at(-1) as Extract<AssistantEvent, { type: "end" }>;
+      expect(againEnd.run).toMatchObject({ status: "completed", stopReason: "context_full", steps: 0, chatMpt: 0 });
+      expect(chatCalls() - before).toBe(1);
+    } finally {
+      contextWindow = undefined;
+      await settings({ turnCostLimitMilli: 3000 });
+    }
   });
 
   it("模型出错:这一轮失败,错误给到界面,能接着跑", async () => {

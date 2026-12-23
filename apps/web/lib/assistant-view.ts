@@ -12,6 +12,7 @@ import type {
   AssistantAsk,
   AssistantChange,
   AssistantChangeset,
+  AssistantCompaction,
   AssistantEvent,
   AssistantMessage,
   AssistantRun,
@@ -80,6 +81,16 @@ export function groupTurns(messages: AssistantMessage[]): Turn[] {
   return turns;
 }
 
+/** 哪几问里把较早的对话压成过摘要(ADR-093):压缩发生在序号为 seq 的消息之后,算在那条消息所在的一问里 */
+export function compactedTurns(turns: Turn[], compactions: AssistantCompaction[]): Set<string> {
+  const out = new Set<string>();
+  for (const c of compactions) {
+    const turn = turns.filter((t) => (t.user ?? t.replies[0])!.seq <= c.seq).at(-1);
+    if (turn) out.add(turn.key);
+  }
+  return out;
+}
+
 /** 合并库里的消息和事件流里新到的消息(按 id 去重,按序号排) */
 export function mergeMessages(stored: AssistantMessage[], live: AssistantMessage[]): AssistantMessage[] {
   const byId = new Map(stored.map((m) => [m.id, m]));
@@ -113,12 +124,16 @@ export interface LiveRun {
   changeset: AssistantChangeset | null;
   /** 动作轮(确认了的补翻)的进度 */
   action: AssistantActionState | null;
+  /** 对话太长,正在整理(ADR-093) */
+  compacting: boolean;
+  /** 这一轮里把较早的对话压成摘要的地方 */
+  compactions: AssistantCompaction[];
   /** 收到 end 后的最终运行记录 */
   final: AssistantRun | null;
 }
 
 export function startLive(run: AssistantRun): LiveRun {
-  return { runId: run.id, after: 0, status: run.status, text: "", thinking: "", step: run.steps, tools: {}, messages: [], changeset: null, action: null, final: null };
+  return { runId: run.id, after: 0, status: run.status, text: "", thinking: "", step: run.steps, tools: {}, messages: [], changeset: null, action: null, compacting: false, compactions: [], final: null };
 }
 
 /** 归并一条事件;序号不大于已收到的忽略(重连补发时去重) */
@@ -149,8 +164,10 @@ export function applyEvent(live: LiveRun, ev: AssistantEvent): LiveRun {
       return { ...next, changeset: ev.changeset };
     case "action":
       return { ...next, action: ev.action };
+    case "compact":
+      return { ...next, compacting: ev.running, compactions: ev.compaction ? [...live.compactions, ev.compaction] : live.compactions };
     case "end":
-      return { ...next, status: ev.run.status, final: ev.run, text: "", thinking: "" };
+      return { ...next, status: ev.run.status, final: ev.run, text: "", thinking: "", compacting: false };
     default:
       return next;
   }

@@ -12,9 +12,10 @@ export const KERNEL_PROTOCOLS: ReadonlySet<string> = new Set(["aicloud", "mock"]
 
 /** 候选模型 → 内核模型;maxTokens 是本轮的输出上限 */
 export function kernelModelOf(c: KernelCandidate, maxTokens: number): KernelModel {
-  if (c.protocol === "mock") return { api: "scripted", baseUrl: "", upstream: c.upstream, apiKey: "", name: c.name, maxTokens };
+  if (c.protocol === "mock") return { api: "scripted", baseUrl: "", upstream: c.upstream, apiKey: "", name: c.name, maxTokens, contextWindow: c.limits.contextWindow };
   if (c.protocol === "aicloud") {
-    return { api: "openai-completions", baseUrl: aicloudChatBase(c.baseUrl), upstream: c.upstream, apiKey: c.apiKey, name: c.name, maxTokens };
+    // 不传上下文长度时内核按 128K 算,对话长了输出上限会被悄悄压低(P-142);用哪个值见 llm/context-window.ts
+    return { api: "openai-completions", baseUrl: aicloudChatBase(c.baseUrl), upstream: c.upstream, apiKey: c.apiKey, name: c.name, maxTokens, contextWindow: c.limits.contextWindow };
   }
   throw new Error(`小秘书还接不了「${c.protocol}」协议的渠道`);
 }

@@ -1458,6 +1458,18 @@
           "primaryKey": false,
           "notNull": false
         },
+        "context_window": {
+          "name": "context_window",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "compact_threshold": {
+          "name": "compact_threshold",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -1534,6 +1546,14 @@
         "c_ai_models_coefficient": {
           "name": "c_ai_models_coefficient",
           "value": "\"c_ai_models\".\"price_coefficient_permille\" is null or \"c_ai_models\".\"price_coefficient_permille\" between 1 and 100000"
+        },
+        "c_ai_models_context_window": {
+          "name": "c_ai_models_context_window",
+          "value": "\"c_ai_models\".\"context_window\" is null or (\"c_ai_models\".\"modality\" = 'chat' and \"c_ai_models\".\"context_window\" between 4000 and 10000000)"
+        },
+        "c_ai_models_compact_threshold": {
+          "name": "c_ai_models_compact_threshold",
+          "value": "\"c_ai_models\".\"compact_threshold\" is null or (\"c_ai_models\".\"modality\" = 'chat' and \"c_ai_models\".\"compact_threshold\" >= 40000)"
         }
       },
       "isRLSEnabled": false
@@ -3381,6 +3401,140 @@
         "c_assistant_changesets_status": {
           "name": "c_assistant_changesets_status",
           "value": "\"c_assistant_changesets\".\"status\" in ('pending', 'applied', 'discarded', 'undone')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.c_assistant_compactions": {
+      "name": "c_assistant_compactions",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "thread_id": {
+          "name": "thread_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "run_id": {
+          "name": "run_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "seq": {
+          "name": "seq",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "trim_seq": {
+          "name": "trim_seq",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "summary_seq": {
+          "name": "summary_seq",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "head": {
+          "name": "head",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "tokens_before": {
+          "name": "tokens_before",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "tokens_after": {
+          "name": "tokens_after",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "model_key": {
+          "name": "model_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "c_assistant_compactions_thread": {
+          "name": "c_assistant_compactions_thread",
+          "columns": [
+            {
+              "expression": "thread_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "c_assistant_compactions_thread_id_c_assistant_threads_id_fk": {
+          "name": "c_assistant_compactions_thread_id_c_assistant_threads_id_fk",
+          "tableFrom": "c_assistant_compactions",
+          "tableTo": "c_assistant_threads",
+          "columnsFrom": [
+            "thread_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "c_assistant_compactions_run_id_c_assistant_runs_id_fk": {
+          "name": "c_assistant_compactions_run_id_c_assistant_runs_id_fk",
+          "tableFrom": "c_assistant_compactions",
+          "tableTo": "c_assistant_runs",
+          "columnsFrom": [
+            "run_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "c_assistant_compactions_summary": {
+          "name": "c_assistant_compactions_summary",
+          "value": "(\"c_assistant_compactions\".\"summary_seq\" is null) = (\"c_assistant_compactions\".\"head\" is null)"
         }
       },
       "isRLSEnabled": false
@@ -7491,80 +7645,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.c_wiki_questions": {
-      "name": "c_wiki_questions",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "question": {
-          "name": "question",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "handled_at": {
-          "name": "handled_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "c_wiki_questions_created": {
-          "name": "c_wiki_questions_created",
-          "columns": [
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "c_wiki_questions_user_id_users_id_fk": {
-          "name": "c_wiki_questions_user_id_users_id_fk",
-          "tableFrom": "c_wiki_questions",
-          "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.casbin_rule": {
       "name": "casbin_rule",
       "schema": "",
@@ -7960,6 +8040,80 @@
           ]
         }
       },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.c_wiki_questions": {
+      "name": "c_wiki_questions",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "question": {
+          "name": "question",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "handled_at": {
+          "name": "handled_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "c_wiki_questions_created": {
+          "name": "c_wiki_questions_created",
+          "columns": [
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "c_wiki_questions_user_id_users_id_fk": {
+          "name": "c_wiki_questions_user_id_users_id_fk",
+          "tableFrom": "c_wiki_questions",
+          "tableTo": "users",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false

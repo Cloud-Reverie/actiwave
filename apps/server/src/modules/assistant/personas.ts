@@ -17,7 +17,7 @@ import type { AuthUser } from "../../common/decorators/current-user.decorator";
 import { db } from "../../infra/db/client";
 import { LlmService } from "../llm/llm.service";
 import { QuotaService } from "../llm/quota.service";
-import { ASSISTANT_SKILL } from "./runner";
+import { ASSISTANT_SKILL } from "./metering";
 
 /** 一位创作者现在用的人设和偏好 */
 export interface UserVoice {

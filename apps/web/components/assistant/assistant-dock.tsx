@@ -42,6 +42,7 @@ import {
   askOf,
   cardsByTurn,
   elapsed,
+  compactedTurns,
   groupTurns,
   isActive,
   latestActionCalls,
@@ -472,6 +473,7 @@ function AssistantPanel({
             panelOpen={open}
             onLocalFailed={onCodexStale}
             onPlatform={() => pickRoute("platform")}
+            onNew={() => setThreadId(null)}
             onThread={async () => {
               const created = await createThread.mutateAsync(projectId);
               // 新对话里先选了用哪边的模型:建好对话就记上,第一条消息就按它走
@@ -483,6 +485,7 @@ function AssistantPanel({
                 lastRun: null,
                 changesets: [],
                 actions: [],
+                compactions: [],
               });
               setThreadId(t.id);
               return t.id;
@@ -558,6 +561,7 @@ function ChatView({
   onThread,
   onPlatform,
   onLocalFailed,
+  onNew,
 }: {
   projectId: string | null;
   projectTitle: string;
@@ -574,6 +578,8 @@ function ChatView({
   onPlatform: () => Promise<void>;
   /** 一轮因为我的 Codex 没做成而停下:重新看一眼电脑连没连上 */
   onLocalFailed: () => void;
+  /** 新建对话(对话太长、无法继续时卡片上点的) */
+  onNew: () => void;
 }) {
   const qc = useQueryClient();
   const unarchive = useAssistantPatchThread();
@@ -610,6 +616,7 @@ function ChatView({
   const turns = useMemo(() => groupTurns(messages), [messages]);
   const changesets = useMemo(() => mergeChangesets(detail?.changesets ?? [], live?.changeset), [detail?.changesets, live?.changeset]);
   const cards = useMemo(() => cardsByTurn(turns, changesets), [turns, changesets]);
+  const compacted = useMemo(() => compactedTurns(turns, [...(detail?.compactions ?? []), ...(live?.compactions ?? [])]), [turns, detail?.compactions, live?.compactions]);
   const [refine, setRefine] = useState(false);
 
   // 新内容到了自动滚到底;用户往上翻了就不打扰。空白页从顶上看起
@@ -708,6 +715,7 @@ function ChatView({
                 live={i === turns.length - 1 && chatRunning ? live : null}
                 running={i === turns.length - 1 && chatRunning}
                 cards={cards.get(turn.key) ?? []}
+                compacted={compacted.has(turn.key)}
                 projectId={projectId}
                 threadId={threadId}
                 actions={detail?.actions ?? []}
@@ -734,6 +742,7 @@ function ChatView({
                 busy={sending}
                 personaName={persona.name}
                 onResume={() => void start({})}
+                onNew={onNew}
                 onPlatform={() => {
                   setError(null);
                   void onPlatform().then(
@@ -811,6 +820,7 @@ function TurnView({
   live,
   running,
   cards,
+  compacted,
   projectId,
   threadId,
   actions,
@@ -826,6 +836,8 @@ function TurnView({
   live: LiveRun | null;
   running: boolean;
   cards: AssistantChangeset[];
+  /** 这一问里把较早的对话压成过摘要 */
+  compacted: boolean;
   projectId: string | null;
   threadId: string | null;
   /** 对话里各张确认卡后来怎样了,和正在跑的动作轮的进度 */
@@ -890,6 +902,7 @@ function TurnView({
           {failed && <p className="asst-muted">（本次回答未完成）</p>}
         </div>
       )}
+      {compacted && <p className="asst-compacted">对话较长，较早的内容已整理成摘要，聊天记录不受影响</p>}
     </div>
   );
 }
@@ -913,7 +926,7 @@ function RunProgress({ run, live, now }: { run: AssistantRun; live: LiveRun | nu
   }
   return (
     <p className="asst-progress">
-      <Spinner /> {live?.text ? "正在回答" : live?.thinking ? "正在思考" : "正在查阅"} · 已进行 {elapsed(run.startedAt ?? run.createdAt, now)}。可随时停止。
+      <Spinner /> {live?.compacting ? "对话较长，正在整理" : live?.text ? "正在回答" : live?.thinking ? "正在思考" : "正在查阅"} · 已进行 {elapsed(run.startedAt ?? run.createdAt, now)}。可随时停止。
     </p>
   );
 }
@@ -924,12 +937,14 @@ function RunEnd({
   busy,
   personaName,
   onResume,
+  onNew,
   onPlatform,
 }: {
   run: AssistantRun;
   busy: boolean;
   personaName: string;
   onResume: () => void;
+  onNew: () => void;
   onPlatform: () => void;
 }) {
   // 确认卡执行的那一轮(或点了取消记下的一条):结果和花费都在卡上,这里不再说,也不能「接着跑」
@@ -970,6 +985,21 @@ function RunEnd({
       return <StateCard icon="info" text={`本轮已执行 ${run.steps} 步，达到单轮步数上限。`} action={action("继续本轮")} cost={cost} />;
     case "repeat_error":
       return <StateCard icon="warn" text="同一读取操作连续出错，已暂停。请换一种说法再试。" action={null} cost={cost} />;
+    case "length":
+      return <StateCard icon="warn" text="本轮单次输出过长，写到一半被截断，截断的那一步没有执行。请把要求拆小，分几次发送。" action={null} cost={cost} />;
+    case "context_full":
+      return (
+        <StateCard
+          icon="info"
+          text="这个对话已经太长，无法继续。请新建对话；本对话中尚未应用的改动仍可在卡片上应用。"
+          action={
+            <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={onNew}>
+              新建对话
+            </button>
+          }
+          cost={cost}
+        />
+      );
     default:
       return cost ? <p className="asst-cost">{cost}</p> : null;
   }
