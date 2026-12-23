@@ -231,7 +231,11 @@ describe("AI 写视频提示词", () => {
     expect(Object.keys(vp.sourceHash).sort()).toEqual(["beat", "entities", "shot", "style"]);
     expect(lastModel).toBe("mock-route");
     expect(lastUser).toContain("镜头意图:让玩家决定信不信她");
-    expect(lastUser).toContain("林照(角色):少卿;青衫");
+    // 设定摘要分两行:外观进画面,设定只用来理解;分镜描述里的 @ 换成名字
+    expect(lastUser).toContain("画面内容:林照 提灯走进巷口");
+    expect(lastUser).toContain("- 林照(角色)\n  外观:青衫\n  设定(只用来理解,画不出来的不写进提示词):少卿");
+    expect(lastUser).toContain("随提示词发送的图:不带图");
+    expect(lastUser).toContain("创作者对写法的要求:(没有)");
     expect(lastUser).toContain("视觉风格:工笔重彩");
     expect(lastUser).toContain("字数上限:1800 字");
     expect(lastUser).toContain("创作者的草稿:(没有");
@@ -258,7 +262,7 @@ describe("AI 写视频提示词", () => {
     expect((await patch({})).statusCode).toBe(200);
     await write({ target: { kind: "beat", beatId: "b2" } });
     expect(lastModel).toBe("mock-route");
-    expect(lastUser).toContain("前一拍:第 1 拍:@林照 提灯走进巷口");
+    expect(lastUser).toContain("前一拍:第 1 拍:林照 提灯走进巷口");
   });
 
   it("润色:在现在存着的那段上写,草稿进用户消息;还没有内容时不能润色", async () => {

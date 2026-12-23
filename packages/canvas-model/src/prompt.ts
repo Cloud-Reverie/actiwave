@@ -82,6 +82,37 @@ export function expandPromptMentions(text: string, entities: readonly PromptEnti
   return { text: out, warnings };
 }
 
+/**
+ * @名 → 名(不带外貌摘要):给 AI 写提示词读的画面内容和上一拍用。设定的外貌另有一份名单(rosterOf),
+ * 这里再带一遍只会把同一段话重复几次;没匹配到的照原样留着。
+ */
+function nameMentions(text: string, entities: readonly PromptEntity[]): string {
+  const byToken = new Map<string, PromptEntity>();
+  for (const e of entities) {
+    byToken.set(e.name, e);
+    byToken.set(e.id, e);
+  }
+  return text.replace(/@([^\s@,,。;:!?()【】""''\n\r]+)/g, (raw, token: string) => byToken.get(token)?.name ?? raw);
+}
+
+/**
+ * AI 写提示词读的设定名单:一张设定一条,外观(进画面的结构化字段 + 外观描述)和设定(简介)分开两行。
+ * 简介里常是身份、经历这类画不出来的话,混在一段里模型会把它们当外形抄进提示词;分开标明后只拿来理解人物。
+ */
+function rosterOf(cards: readonly PromptEntity[]): string {
+  return cards
+    .map((e) => {
+      const look = [entityFactsLine(e, { visualOnly: true }), e.visual.prompt.trim().slice(0, 200)].filter(Boolean).join(";");
+      const profile = e.profile.trim().slice(0, 150);
+      return [
+        `- ${e.name}(${TYPE_LABEL[e.type]})`,
+        `  外观:${look || "(没填外观描述,从设定里取看得见的部分)"}`,
+        ...(profile ? [`  设定(只用来理解,画不出来的不写进提示词):${profile}`] : []),
+      ].join("\n");
+    })
+    .join("\n");
+}
+
 /** 台词加「」;创作者自己已经用「」括起来的不再套一层(否则成了「「…」」) */
 function quoteLine(text: string): string {
   const t = text.trim();
@@ -302,21 +333,20 @@ export function promptWriteInputOf(
   if (!beat || !sourceHash) return undefined;
   const assembled = assembleBeatVideoPrompt({ stylePrompt: ctx.stylePrompt, beat, entities: ctx.entities });
   const seconds = Math.round(beat.durationMs / 100) / 10;
-  const roster = mentionedEntities(beat, ctx.entities)
-    .map((e) => `- ${e.name}(${TYPE_LABEL[e.type]}):${visualSummaryOf(e) || "(无摘要)"}`)
-    .join("\n");
+  const roster = rosterOf(mentionedEntities(beat, ctx.entities));
   return {
     vars: {
       intent: doc.intent,
       tone: doc.ending?.tone ? TONE_LABEL[doc.ending.tone] ?? doc.ending.tone : "",
-      scene: assembled.segments.scene.replace(/^画面内容:/, ""),
+      // 画面内容和上一拍里的 @ 只换成名字:外貌在名单里给过一次,不在正文里再重复
+      scene: nameMentions(beat.description.trim(), ctx.entities),
       lighting: assembled.segments.lighting.replace(/^光影氛围:/, ""),
       camera: `${beat.shotSize},${seconds}秒,${assembled.segments.camera.replace(/^运镜:|。$/g, "")}`,
       audio: assembled.segments.audio.replace(/^声音:/, ""),
       style: ctx.stylePrompt.trim(),
       duration: String(seconds),
       entities: roster,
-      prevBeat: prevBeatSummaryOf(doc.beats, index),
+      prevBeat: nameMentions(prevBeatSummaryOf(doc.beats, index), ctx.entities),
     },
     sourceHash,
     warnings: assembled.warnings,

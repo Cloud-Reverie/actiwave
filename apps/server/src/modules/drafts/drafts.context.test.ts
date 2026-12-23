@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Beat, ChoiceCard, VariableDecl, withContentIds } from "@actiwave/dsl";
 import { enumeratePaths, type PlayBundle, type PlayShot } from "@actiwave/runtime-core";
-import { candidateLines, chapterScenes, choicesToEnding, clip, echoSpeakers, endingLines, endingText, entitySnippets, keyChoiceCandidates, otherEndingsText, recapSpeakers, variableLines } from "./drafts.context";
+import { candidateLines, chapterScenes, choicesToEnding, clip, echoSpeakers, endingLines, endingText, entitySnippets, keyChoiceCandidates, otherEndingsText, recapSpeakers, shotStages, variableLines } from "./drafts.context";
 
 const shot = (id: string, title: string, beats: unknown[], choices: unknown[] = [], extra: Partial<PlayShot> = {}): PlayShot => ({
   id,
@@ -89,6 +89,44 @@ describe("entitySnippets", () => {
     expect(entitySnippets(bundle(), { slug: "ent_x", name: "鹦鹉" })).toEqual([]);
     const out = entitySnippets(bundle(), { slug: "ent_nemo", name: "尼摩", aliases: ["船长"] }, { max: 1, each: 8 });
     expect(out).toEqual(["「甲板夜谈」尼摩 站在 甲板"]);
+  });
+
+  it("图鉴条目的片段标出在故事里的位置:结局分镜标结局,其余按从起点走到它要几步分前中后段", () => {
+    const b = bundle();
+    expect([...shotStages(b)]).toEqual([["lamp", "前段"], ["deck", "后段"], ["with", "结局"], ["away", "结局"]]);
+    const out = entitySnippets(b, { slug: "ent_nemo", name: "尼摩", aliases: ["船长"] }, { stage: true });
+    expect(out).toEqual(["〔后段〕「甲板夜谈」尼摩 站在 甲板 上 尼摩:你愿意留下吗?", "〔后段〕「甲板夜谈」船长的烟斗熄了", "〔结局〕「同行」和 尼摩 一起下潜"]);
+  });
+
+  it("位置按图上的连线算,不按节点在数组里的先后;几条线都有的取最靠前的;从起点走不到的不标", () => {
+    const b = bundle();
+    const line = b.storylines[0]!;
+    // 中间插两镜,把甲板推到第四步:点灯 → 夹层 → 走廊 → 甲板;节点故意倒着放
+    line.graph.nodes = [
+      { id: "n_deck", kind: "shot", shot: "deck" },
+      { id: "n_hall", kind: "shot", shot: "hall" },
+      { id: "n_mid", kind: "shot", shot: "mid" },
+      { id: "n_lamp", kind: "shot", shot: "lamp" },
+      { id: "n_start", kind: "start" },
+      { id: "n_lost", kind: "shot", shot: "lost" },
+      { id: "n_with", kind: "ending", shot: "with" },
+    ];
+    line.graph.edges = [
+      { from: "n_start", to: "n_lamp" },
+      { from: "n_lamp", to: "n_mid" },
+      { from: "n_mid", to: "n_hall" },
+      { from: "n_hall", to: "n_deck" },
+      { from: "n_deck", to: "n_with" },
+    ];
+    // 另一条线一开场就是甲板
+    b.storylines.push({ id: "side", title: "支线", graph: { nodes: [{ id: "m_start", kind: "start" }, { id: "m_deck", kind: "shot", shot: "deck" }], edges: [{ from: "m_start", to: "m_deck" }] } });
+    const stages = shotStages(b);
+    expect(stages.get("lamp")).toBe("前段");
+    expect(stages.get("mid")).toBe("前段");
+    expect(stages.get("hall")).toBe("中段");
+    expect(stages.get("deck")).toBe("前段");
+    expect(stages.get("with")).toBe("结局");
+    expect(stages.has("lost")).toBe(false);
   });
 });
 

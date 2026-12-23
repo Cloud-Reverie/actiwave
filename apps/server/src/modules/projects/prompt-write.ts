@@ -65,6 +65,7 @@ export class PromptWriteService {
     const read = beatId ? promptWriteInputOf(doc, beatId, ctx) : undefined;
     const modelKey = await this.modelFor(input.modelKey, work.promptModelKey);
     const max = await this.board.promptLimitOf(doc, input.target, work);
+    const sentImages = await this.imagesFor(doc, input.target, work, entities);
 
     if (writing.has(input.writeId)) throw new BadRequestException("这次写提示词已经在进行了");
     const abort = new AbortController();
@@ -77,6 +78,7 @@ export class PromptWriteService {
           ...(read?.vars ?? { style: row.stylePrompt.trim() }),
           limit: String(Math.floor(max * 0.9)),
           draft: input.mode === "polish" ? draft : "",
+          ...(sentImages ? { sentImages } : {}),
           ...(moment ? { moment } : {}),
         },
         { userId: user.id, projectId, signal: abort.signal, ...(modelKey ? { modelKey } : {}) },
@@ -108,7 +110,8 @@ export class PromptWriteService {
   /**
    * 小秘书的 skill_draft(ADR-088/089):按给的这一版分镜(小秘书的工作副本,可能带着还没应用的修改)写一拍的视频提示词
    * 或一个 AI 图片节点的画面提示词,不写库,交回带指纹的值,由小秘书暂存进改动卡片。目标、skill、模型、字数上限和
-   * 网页「AI 写」一样;note 是用户对写法的要求,跟在草稿后面带给技能;有草稿(polish)时在草稿上润色。
+   * 网页「AI 写」一样;note 是用户对写法的要求,单独一栏带给技能(不混进草稿:混进去会被当成要润色的正文);
+   * 有草稿(polish)时在草稿上润色。
    * 没有归属的图片节点没有剧本可以跟随,只能润色。费用来源记 assistant、记在那一轮名下。
    */
   async draftPrompt(
@@ -133,10 +136,17 @@ export class PromptWriteService {
     const read = beatId ? promptWriteInputOf(doc, beatId, { stylePrompt: row.stylePrompt, entities }) : undefined;
     const modelKey = await this.modelFor(undefined, work.promptModelKey);
     const max = await this.board.promptLimitOf(doc, to, work);
-    const draft = [opts.polish ? current : "", opts.note?.trim() ? `创作者对这次写法的要求:${opts.note.trim()}` : ""].filter(Boolean).join("\n\n");
+    const sentImages = await this.imagesFor(doc, to, work, entities);
     const { data } = await this.llm.runSkillOnce<string>(
       skill,
-      { ...(read?.vars ?? { style: row.stylePrompt.trim() }), limit: String(Math.floor(max * 0.9)), draft, ...(moment ? { moment } : {}) },
+      {
+        ...(read?.vars ?? { style: row.stylePrompt.trim() }),
+        limit: String(Math.floor(max * 0.9)),
+        draft: opts.polish ? current : "",
+        note: opts.note?.trim() ?? "",
+        ...(sentImages ? { sentImages } : {}),
+        ...(moment ? { moment } : {}),
+      },
       { userId: owner.userId, projectId: owner.projectId, signal: owner.signal, origin: "assistant", originRef: owner.runId, ...(modelKey ? { modelKey } : {}) },
     );
     const text = cleanPromptText(data);
@@ -152,6 +162,11 @@ export class PromptWriteService {
     if (!w || w.userId !== user.id || w.projectId !== projectId) return { cancelled: false };
     w.abort.abort();
     return { cancelled: true };
+  }
+
+  /** 视频提示词要知道这一拍生成时会带哪些图(首帧、尾帧、参考图);画面提示词不用 */
+  private async imagesFor(doc: ShotDoc, to: PromptWriteInput["target"], work: ReturnType<typeof readGenDefaults>, entities: readonly EntityCard[]): Promise<string | undefined> {
+    return to.kind === "beat" ? this.board.videoImagesOf(doc, to.beatId, work, entities) : undefined;
   }
 
   /** 写到哪:拍的视频提示词,或 AI 图片节点的画面提示词;不在了返回 undefined */

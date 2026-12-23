@@ -147,7 +147,8 @@ describe("小秘书 skill_draft", () => {
     const { runId, events: ev } = await turn(threadId, "给第一镜写视频提示词,冷色调");
     expect(ev.find((e) => e.type === "tool_end")).toMatchObject({ name: "skill_draft", isError: false });
     expect(drafted).toHaveLength(2); // 两拍各一次
-    expect(userOf(drafted[0]!)).toContain("创作者对这次写法的要求:冷色调");
+    expect(userOf(drafted[0]!)).toContain("创作者对写法的要求:冷色调");
+    expect(userOf(drafted[0]!)).toContain("创作者的草稿:(没有"); // 要求单独一栏,不再混进草稿
     const result = toolResults(calls.at(-1)!).at(-1)!;
     expect(result).toContain("暂存");
     expect(result).toContain("这次起草花了");
@@ -192,7 +193,7 @@ describe("小秘书 skill_draft", () => {
     expect(toolResults(calls.at(-1)!)[1]).toContain("不归哪一拍");
     expect(drafted).toHaveLength(2);
     expect(userOf(drafted[0]!)).toContain("画面时刻:这一拍开始时的画面");
-    expect(userOf(drafted[0]!)).toContain("创作者对这次写法的要求:冷色");
+    expect(userOf(drafted[0]!)).toContain("创作者对写法的要求:冷色");
     expect(userOf(drafted[1]!)).toContain("雾里一盏灯");
     expect((await ledgerOf(runId)).map((r) => r.skill)).toEqual(["shot.beat.imageprompt", "shot.beat.imageprompt"]);
 

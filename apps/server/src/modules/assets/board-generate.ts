@@ -48,6 +48,8 @@ import {
   boardNodeOf,
   firstPortOf,
   nodeImagePromptOf,
+  beatVideoImagesOf,
+  beatVideoImagesText,
   planBeatVideo,
   planNodeImage,
   replayOps,
@@ -277,6 +279,17 @@ export class BoardGenerateService {
     const model = await this.imageModel(node?.kind === "imageAi" ? node.modelKey : undefined, []);
     if ("blocked" in model) return fallback;
     return imageCapabilitiesOf(model.protocol, model.upstream)?.maxPromptChars ?? fallback;
+  }
+
+  /**
+   * 写视频提示词时读的「这一拍生成时会带哪些图」(ADR-026 补充):按现在的连线和这一拍会用的视频模型;
+   * 模型选法和生成时一样。模型不能用、拍不在了返回 undefined(skill 按不知道处理)。
+   */
+  async videoImagesOf(doc: ShotDoc, beatId: string, work: ProjectGenDefaults, codex: ReadonlyArray<{ id: string; name: string; type: string }>): Promise<string | undefined> {
+    if (!doc.beats.some((b) => b.id === beatId)) return undefined;
+    const model = await this.videoModel(beatBoardOf(doc, beatId)?.gen?.modelKey, work, []);
+    if ("blocked" in model) return undefined;
+    return beatVideoImagesText(beatVideoImagesOf(doc, beatId, model.caps, codex));
   }
 
   /**

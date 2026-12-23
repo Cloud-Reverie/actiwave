@@ -43,6 +43,50 @@ export interface SnippetOptions {
   max?: number;
   /** 每段最多几个字 */
   each?: number;
+  /** 每段开头标出它在故事里的位置(〔前段〕〔中段〕〔后段〕〔结局〕):图鉴条目靠它分清哪些事不能提前说 */
+  stage?: boolean;
+}
+
+export type ShotStage = "前段" | "中段" | "后段" | "结局";
+const STAGE_RANK: Record<ShotStage, number> = { 前段: 0, 中段: 1, 后段: 2, 结局: 3 };
+
+/**
+ * 分镜在故事里的位置:结局分镜是「结局」,其余按从起点走到它最少要几步,前三分之一「前段」、中间「中段」、最后「后段」。
+ * 一个分镜在几条剧情流里都有时取最靠前的;没进图、从起点走不到的不标。
+ */
+export function shotStages(bundle: PlayBundle): Map<string, ShotStage> {
+  const out = new Map<string, ShotStage>();
+  const put = (shot: string, stage: ShotStage) => {
+    const had = out.get(shot);
+    if (!had || STAGE_RANK[stage] < STAGE_RANK[had]) out.set(shot, stage);
+  };
+  for (const line of bundle.storylines) {
+    const { nodes, edges } = line.graph;
+    const depth = new Map<string, number>();
+    let frontier = nodes.filter((n) => n.kind === "start").map((n) => n.id);
+    for (let d = 0; frontier.length > 0; d++) {
+      const next: string[] = [];
+      for (const id of frontier) {
+        if (depth.has(id)) continue;
+        depth.set(id, d);
+        for (const e of edges) if (e.from === id && !depth.has(e.to)) next.push(e.to);
+      }
+      frontier = next;
+    }
+    const deepest = Math.max(1, ...nodes.flatMap((n) => (n.kind === "shot" && depth.has(n.id) ? [depth.get(n.id)!] : [])));
+    for (const n of nodes) {
+      if (n.kind === "start") continue;
+      if (n.kind === "ending") {
+        put(n.shot, "结局");
+        continue;
+      }
+      const d = depth.get(n.id);
+      if (d === undefined) continue;
+      const ratio = deepest <= 1 ? 0 : (d - 1) / (deepest - 1);
+      put(n.shot, ratio < 0.34 ? "前段" : ratio < 0.67 ? "中段" : "后段");
+    }
+  }
+  return out;
 }
 
 /**
@@ -61,6 +105,7 @@ export function entitySnippets(
   const hits = (text: string) => extractMentions(text).some((t) => tokens.has(t)) || names.some((n) => text.includes(n));
   const isSpeaker = (speaker: string) => tokens.has(speaker.replace(/^@/, "").trim());
   const plain = plainText(bundle);
+  const stages = opts.stage ? shotStages(bundle) : undefined;
   const out: string[] = [];
   for (const shot of shotOrder(bundle)) {
     for (const beat of shot.beats) {
@@ -73,7 +118,8 @@ export function entitySnippets(
         ...beat.dialogue.map((l) => `${l.speaker ? plain(l.speaker) : "旁白"}:${plain(l.text)}`),
       ].filter(Boolean);
       const body = clip(lines.join(" "), each);
-      if (body) out.push(`「${shot.title || shot.id}」${body}`);
+      const stage = stages?.get(shot.id);
+      if (body) out.push(`${stage ? `〔${stage}〕` : ""}「${shot.title || shot.id}」${body}`);
     }
   }
   return out;
