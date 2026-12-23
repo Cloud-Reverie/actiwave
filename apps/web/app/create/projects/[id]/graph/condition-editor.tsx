@@ -78,7 +78,7 @@ export function ConditionEditor({
   }
 
   if (!leaf) {
-    if (variables.length === 0) return <p className="graph-panel-hint">作品还没有声明变量，先在作品详情里添加。</p>;
+    if (variables.length === 0) return <p className="graph-panel-hint">作品还没有变量，先到「概览」的「编辑设定」里点「添加」，加一个玩法变量。</p>;
     return (
       <div className="graph-guard-row">
         <Select

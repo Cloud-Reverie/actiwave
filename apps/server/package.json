@@ -28,6 +28,7 @@
     "@actiwave/runtime-react": "workspace:^",
     "@actiwave/storage": "workspace:*",
     "@actiwave/theme": "workspace:*",
+    "@actiwave/wiki": "workspace:*",
     "@fastify/multipart": "^10.1.1",
     "@nestjs/common": "^11.0.0",
     "@nestjs/core": "^11.0.0",

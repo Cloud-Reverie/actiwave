@@ -94,7 +94,7 @@ export function EffectListEditor({
         type="button"
         className="graph-btn ghost"
         disabled={variables.length === 0}
-        title={variables.length === 0 ? "先在作品设置里声明变量" : "加一条变量效果"}
+        title={variables.length === 0 ? "先到「概览」的「编辑设定」里加一个玩法变量" : "加一条变量效果"}
         onClick={() => {
           const first = variables[0]!;
           onChange([
