@@ -455,6 +455,7 @@ function AssistantPanel({
             panelOpen={open}
             onLocalFailed={onCodexStale}
             onPlatform={() => pickRoute("platform")}
+            onNew={() => setThreadId(null)}
             onThread={async () => {
               const created = await createThread.mutateAsync(projectId);
               // 新对话里先选了用哪边的模型:建好对话就记上,第一条消息就按它走
@@ -541,6 +542,7 @@ function ChatView({
   onThread,
   onPlatform,
   onLocalFailed,
+  onNew,
 }: {
   projectId: string;
   projectTitle: string;
@@ -557,6 +559,8 @@ function ChatView({
   onPlatform: () => Promise<void>;
   /** 一轮因为我的 Codex 没做成而停下:重新看一眼电脑连没连上 */
   onLocalFailed: () => void;
+  /** 新建对话(对话太长、无法继续时卡片上点的) */
+  onNew: () => void;
 }) {
   const qc = useQueryClient();
   const unarchive = useAssistantPatchThread();
@@ -706,6 +710,7 @@ function ChatView({
                 busy={sending}
                 personaName={persona.name}
                 onResume={() => void start({})}
+                onNew={onNew}
                 onPlatform={() => {
                   setError(null);
                   void onPlatform().then(
@@ -889,12 +894,14 @@ function RunEnd({
   busy,
   personaName,
   onResume,
+  onNew,
   onPlatform,
 }: {
   run: AssistantRun;
   busy: boolean;
   personaName: string;
   onResume: () => void;
+  onNew: () => void;
   onPlatform: () => void;
 }) {
   // 确认卡执行的那一轮(或点了取消记下的一条):结果和花费都在卡上,这里不再说,也不能「接着跑」
@@ -935,6 +942,21 @@ function RunEnd({
       return <StateCard icon="info" text={`本轮已执行 ${run.steps} 步，达到单轮步数上限。`} action={action("继续本轮")} cost={cost} />;
     case "repeat_error":
       return <StateCard icon="warn" text="同一读取操作连续出错，已暂停。请换一种说法再试。" action={null} cost={cost} />;
+    case "length":
+      return <StateCard icon="warn" text="本轮单次输出过长，写到一半被截断，截断的那一步没有执行。请把要求拆小，分几次发送。" action={null} cost={cost} />;
+    case "context_full":
+      return (
+        <StateCard
+          icon="info"
+          text="这个对话已经太长，无法继续。请新建对话；本对话中尚未应用的改动仍可在卡片上应用。"
+          action={
+            <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={onNew}>
+              新建对话
+            </button>
+          }
+          cost={cost}
+        />
+      );
     default:
       return cost ? <p className="asst-cost">{cost}</p> : null;
   }

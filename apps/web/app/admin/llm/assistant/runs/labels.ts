@@ -32,6 +32,7 @@ const STOP_LABEL: Record<string, string> = {
   cost_limit: "到了费用上限",
   repeat_error: "同一个错误连续出现",
   length: "输出太长被截断",
+  context_full: "对话太长装不下",
   action_done: "确认卡执行完",
   action_partial: "确认卡执行了一部分",
   declined: "取消了确认卡",
