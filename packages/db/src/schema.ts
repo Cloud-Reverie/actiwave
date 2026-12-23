@@ -701,6 +701,10 @@ export const cAiModels = pgTable(
     discountPermille: integer("discount_permille").notNull().default(1000),
     /** 模型折扣到期时间(空 = 一直有效);过了就按不打折算 */
     discountUntil: timestamp("discount_until", { withTimezone: true }),
+    /** 文本模型的上下文长度(输入加输出,token);空 = 用平台认得的值(ADR-093) */
+    contextWindow: integer("context_window"),
+    /** 文本模型的压缩阈值(token):小秘书的对话涨到这么长就压缩;空 = 按上下文长度自动算(ADR-093) */
+    compactThreshold: integer("compact_threshold"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -711,6 +715,8 @@ export const cAiModels = pgTable(
     check("c_ai_models_price_mode", sql`${t.priceMode} in ('coefficient', 'manual')`),
     check("c_ai_models_discount", sql`${t.discountPermille} between 0 and 1000`),
     check("c_ai_models_coefficient", sql`${t.priceCoefficientPermille} is null or ${t.priceCoefficientPermille} between 1 and 100000`),
+    check("c_ai_models_context_window", sql`${t.contextWindow} is null or (${t.modality} = 'chat' and ${t.contextWindow} between 4000 and 10000000)`),
+    check("c_ai_models_compact_threshold", sql`${t.compactThreshold} is null or (${t.modality} = 'chat' and ${t.compactThreshold} >= 40000)`),
   ],
 );
 /** 售价的定法(ADR-085) */
@@ -1287,7 +1293,7 @@ export const cPlayDaily = pgTable(
 export type CCloudSaveRow = typeof cCloudSaves.$inferSelect;
 export type CReportRow = typeof cReports.$inferSelect;
 
-// ---------- AI 小秘书(ADR-086):0054 建了七张 c_assistant_* 表;0055 加创作备忘、自定义人设两张表和做事侧重 ----------
+// ---------- AI 小秘书(ADR-086):0054 建了七张 c_assistant_* 表;0055 加创作备忘、自定义人设两张表和做事侧重;0057 加对话压缩 ----------
 
 export type AssistantRunStatus = (typeof ASSISTANT_RUN_STATUS_VALUES)[number];
 export type AssistantMessageRole = (typeof ASSISTANT_MESSAGE_ROLE_VALUES)[number];
@@ -1345,6 +1351,34 @@ export const cAssistantMessages = pgTable(
     uniqueIndex("c_assistant_messages_seq").on(t.threadId, t.seq),
     index("c_assistant_messages_run").on(t.runId),
     check("c_assistant_messages_role", sql`${t.role} in ('user', 'assistant', 'toolResult')`),
+  ],
+);
+
+/**
+ * 一次对话压缩(ADR-093),只追加,一个对话以最近的一条为准。消息表不动:发给模型的历史 = 消息 + 最近一次压缩
+ * (算法在 @actiwave/assistant 的 compact.ts)。seq 是压缩时最后一条消息的序号;序号不大于 trim_seq 的读取结果换成一行、思考去掉;
+ * 序号不大于 summary_seq 的消息由 head(摘要、那时的作品上下文和备忘)代替,没做摘要时两列都为空。
+ */
+export const cAssistantCompactions = pgTable(
+  "c_assistant_compactions",
+  {
+    id: id(),
+    threadId: uuid("thread_id").notNull().references(() => cAssistantThreads.id, { onDelete: "cascade" }),
+    runId: uuid("run_id").references((): AnyPgColumn => cAssistantRuns.id, { onDelete: "set null" }),
+    seq: integer("seq").notNull(),
+    trimSeq: integer("trim_seq").notNull(),
+    summarySeq: integer("summary_seq"),
+    head: text("head"),
+    /** 压缩前后整个请求大约多少 token */
+    tokensBefore: integer("tokens_before").notNull(),
+    tokensAfter: integer("tokens_after").notNull(),
+    /** 写摘要的模型(c_ai_models.key,不加外键);没做摘要为空 */
+    modelKey: text("model_key"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("c_assistant_compactions_thread").on(t.threadId, t.createdAt),
+    check("c_assistant_compactions_summary", sql`(${t.summarySeq} is null) = (${t.head} is null)`),
   ],
 );
 
@@ -1513,6 +1547,7 @@ export const cAssistantEvents = pgTable(
 export type CAssistantThreadRow = typeof cAssistantThreads.$inferSelect;
 export type CAssistantMessageRow = typeof cAssistantMessages.$inferSelect;
 export type CAssistantRunRow = typeof cAssistantRuns.$inferSelect;
+export type CAssistantCompactionRow = typeof cAssistantCompactions.$inferSelect;
 export type CAssistantChangesetRow = typeof cAssistantChangesets.$inferSelect;
 export type CAssistantPersonaRow = typeof cAssistantPersonas.$inferSelect;
 

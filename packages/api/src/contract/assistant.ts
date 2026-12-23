@@ -291,6 +291,10 @@ export type AssistantUndo = z.input<typeof AssistantUndoSchema>;
 export const AssistantUndoResultSchema = z.object({ done: z.boolean(), changeset: AssistantChangesetSchema });
 export type AssistantUndoResult = z.infer<typeof AssistantUndoResultSchema>;
 
+/** 一次把较早的对话压成摘要(ADR-093):发生在序号为 seq 的消息之后 */
+export const AssistantCompactionSchema = z.object({ id: z.uuid(), seq: z.number().int() });
+export type AssistantCompaction = z.infer<typeof AssistantCompactionSchema>;
+
 export const AssistantThreadDetailSchema = z.object({
   thread: AssistantThreadSchema,
   messages: z.array(AssistantMessageSchema),
@@ -300,6 +304,8 @@ export const AssistantThreadDetailSchema = z.object({
   changesets: z.array(AssistantChangesetSchema),
   /** 确认卡后来怎样了(按卡的 callId;还在等确认、已过期的没有) */
   actions: z.array(AssistantActionStateSchema),
+  /** 较早的对话压成过摘要的地方(按先后,ADR-093);聊天记录本身不变,界面只在这里标一下 */
+  compactions: z.array(AssistantCompactionSchema),
 });
 export type AssistantThreadDetail = z.infer<typeof AssistantThreadDetailSchema>;
 
@@ -490,6 +496,7 @@ export type AssistantRunCreate = z.input<typeof AssistantRunCreateSchema>;
 /**
  * 事件流里的事件(每条带递增的 seq;断线后 GET events?after=<最后的 seq> 补发)。
  * status 状态变化;step 第几次调用模型;text / thinking 正文和思考的增量;tool_start / tool_end 工具进度;
+ * compact 对话太长正在整理 / 整理完了(压成了摘要时带上位置,只清了旧的读取结果时为 null,ADR-093);
  * message 一条落库的完整消息;changeset 暂存的改动集变了(整张卡片);end 本轮结束(带最终的运行记录,之后服务端关闭流)。
  */
 export const AssistantEventSchema = z.discriminatedUnion("type", [
@@ -499,6 +506,7 @@ export const AssistantEventSchema = z.discriminatedUnion("type", [
   z.object({ seq: z.number().int(), type: z.literal("thinking"), delta: z.string() }),
   z.object({ seq: z.number().int(), type: z.literal("tool_start"), callId: z.string(), name: z.string(), label: z.string() }),
   z.object({ seq: z.number().int(), type: z.literal("tool_end"), callId: z.string(), name: z.string(), isError: z.boolean(), summary: z.string(), action: AssistantActionProposalSchema.optional() }),
+  z.object({ seq: z.number().int(), type: z.literal("compact"), running: z.boolean(), compaction: AssistantCompactionSchema.nullable() }),
   z.object({ seq: z.number().int(), type: z.literal("message"), message: AssistantMessageSchema }),
   z.object({ seq: z.number().int(), type: z.literal("changeset"), changeset: AssistantChangesetSchema }),
   z.object({ seq: z.number().int(), type: z.literal("action"), action: AssistantActionStateSchema }),

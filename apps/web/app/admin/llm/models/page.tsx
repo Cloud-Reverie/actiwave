@@ -54,6 +54,7 @@ import {
   stamp,
 } from "@/lib/usage-format";
 import { Tabs } from "@/components/tabs";
+import { autoThresholdFor, modelContext, tokensText } from "@/lib/model-context";
 
 type CostState = { table: PriceTable } | { error: string };
 
@@ -68,6 +69,55 @@ const slugPart = (s: string) =>
 const creatorAllowed = (modality: AiModality, known: boolean) =>
   modality === "chat" ||
   ((modality === "image" || modality === "video") && known);
+
+/** 文本模型的上下文长度和压缩阈值(ADR-093);都可留空,输入框里灰色显示自动值 */
+function ContextFields({
+  windowText,
+  thresholdText,
+  autoWindow,
+  onWindow,
+  onThreshold,
+}: {
+  windowText: string;
+  thresholdText: string;
+  /** 没填上下文长度时用的值;新增模型时还不知道 */
+  autoWindow: number | null;
+  onWindow: (v: string) => void;
+  onThreshold: (v: string) => void;
+}) {
+  const state = modelContext(windowText, thresholdText, autoWindow);
+  const autoThreshold = autoThresholdFor(windowText, autoWindow);
+  return (
+    <section className="ai-price-section">
+      <h3>对话长度</h3>
+      <div className="ai-field-row">
+        <label className="ai-field">
+          <span className="ai-field-label">上下文长度（tokens，可空）</span>
+          <input
+            inputMode="numeric"
+            value={windowText}
+            placeholder={autoWindow === null ? "自动" : `自动：${tokensText(autoWindow)}`}
+            onChange={(e) => onWindow(e.target.value)}
+          />
+        </label>
+        <label className="ai-field">
+          <span className="ai-field-label">压缩阈值（tokens，可空）</span>
+          <input
+            inputMode="numeric"
+            value={thresholdText}
+            placeholder={autoThreshold === null ? "自动" : `自动：${tokensText(autoThreshold)}`}
+            onChange={(e) => onThreshold(e.target.value)}
+          />
+        </label>
+      </div>
+      <span className="ai-field-hint">
+        {"error" in state
+          ? state.error
+          : "小秘书的对话达到压缩阈值时自动整理：先清理较早的读取结果，仍然过长时将较早的对话压成摘要。阈值越低，每一步的费用越少，但整理得越频繁。留空使用自动值。"}
+      </span>
+    </section>
+  );
+}
 
 function ScopeChip({ scope }: { scope: AiModelScope }) {
   return <span className={`ai-chip ${scope}`}>{SCOPE_LABEL[scope]}</span>;
@@ -384,6 +434,8 @@ function CreateModelSheet({
   const [keyTouched, setKeyTouched] = useState(false);
   const [name, setName] = useState("");
   const [nameTouched, setNameTouched] = useState(false);
+  const [windowText, setWindowText] = useState("");
+  const [thresholdText, setThresholdText] = useState("");
   const [note, setNote] = useState("");
   const [scope, setScope] = useState<AiModelScope>("internal");
   const [cost, setCost] = useState<CostState>({ error: "请填写成本价" });
@@ -399,6 +451,10 @@ function CreateModelSheet({
   };
   const effectiveKey = keyTouched ? key : suggestKey(upstream);
   const effectiveName = nameTouched ? name : upstream;
+  const context =
+    modality === "chat"
+      ? modelContext(windowText, thresholdText, null)
+      : { contextWindow: null, compactThreshold: null };
 
   return (
     <SideSheet open title="新增模型" onClose={onClose} width={580}>
@@ -508,6 +564,15 @@ function CreateModelSheet({
           视频和图片模型要平台认识它的能力（时长、分辨率、参考图）才能开放给创作者；认不出时保存会提示。
         </span>
       </div>
+      {modality === "chat" && (
+        <ContextFields
+          windowText={windowText}
+          thresholdText={thresholdText}
+          autoWindow={null}
+          onWindow={setWindowText}
+          onThreshold={setThresholdText}
+        />
+      )}
       <div className="ai-field">
         <span className="ai-field-label">成本价</span>
         {channel && (
@@ -536,11 +601,13 @@ function CreateModelSheet({
             !upstream.trim() ||
             !effectiveKey ||
             !effectiveName.trim() ||
-            !("table" in cost)
+            !("table" in cost) ||
+            "error" in context
           }
           onClick={() =>
             "table" in cost &&
             channel &&
+            !("error" in context) &&
             run(() =>
               create.mutateAsync({
                 key: effectiveKey,
@@ -551,6 +618,7 @@ function CreateModelSheet({
                 cost: cost.table,
                 scope,
                 note: note.trim() || null,
+                ...context,
               }),
             )
           }
@@ -599,6 +667,12 @@ function EditModelSheet({
   const [untilText, setUntilText] = useState(
     model?.discountUntil ? untilToInput(model.discountUntil) : "",
   );
+  const [windowText, setWindowText] = useState(
+    tokensText(model?.contextWindow ?? null),
+  );
+  const [thresholdText, setThresholdText] = useState(
+    tokensText(model?.compactThreshold ?? null),
+  );
   const [billOpen, setBillOpen] = useState(false);
   if (!model) return null;
   /** 「我的 Codex」的两个模型(ADR-092):平台内置,价格固定为 0,不能复制、不能删 */
@@ -618,8 +692,14 @@ function EditModelSheet({
       : sale && "table" in sale
         ? sale.table
         : (model.sale as PriceTable);
+  const context = modelContext(
+    windowText,
+    thresholdText,
+    model.autoContextWindow,
+  );
   const invalid =
     !name.trim() ||
+    (model.modality === "chat" && "error" in context) ||
     (cost !== null && "error" in cost) ||
     (mode === "coefficient" && Number.isNaN(coef)) ||
     (mode === "manual" && sale !== null && "error" in sale) ||
@@ -649,6 +729,12 @@ function EditModelSheet({
       if (disc !== null && disc !== model.discountPermille)
         patch.discountPermille = disc;
       if (until !== model.discountUntil) patch.discountUntil = until;
+      if (model.modality === "chat" && !("error" in context)) {
+        if (context.contextWindow !== model.contextWindow)
+          patch.contextWindow = context.contextWindow;
+        if (context.compactThreshold !== model.compactThreshold)
+          patch.compactThreshold = context.compactThreshold;
+      }
       if (Object.keys(patch).length)
         await update.mutateAsync({ key: model.key, input: patch });
     });
@@ -724,6 +810,16 @@ function EditModelSheet({
               : "仅限技能内部：创作者的选择器里看不到，技能和小秘书仍可使用。"}
         </span>
       </div>
+
+      {model.modality === "chat" && (
+        <ContextFields
+          windowText={windowText}
+          thresholdText={thresholdText}
+          autoWindow={model.autoContextWindow}
+          onWindow={setWindowText}
+          onThreshold={setThresholdText}
+        />
+      )}
 
       {isLocal ? (
         <section className="ai-price-section">

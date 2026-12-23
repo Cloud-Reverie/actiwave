@@ -34,8 +34,6 @@ export const ASSISTANT_SETTING_FIELDS = {
   userConcurrency: z.number().int().min(1).max(8).default(1),
   /** 相同工具、相同参数、相同错误连续出现几次就中止本轮 */
   repeatErrorLimit: z.number().int().min(2).max(10).default(3),
-  /** 线程累计到多少 tokens 时收尾(压成摘要开新段落) */
-  compactThresholdTokens: z.number().int().min(20_000).max(1_000_000).default(150_000),
   /** 作品上下文不超过多少 tokens 时放整份剧本文件,超过只放摘要 */
   fullWorkContextTokens: z.number().int().min(2_000).max(200_000).default(30_000),
   /** 撤销保留期(天) */

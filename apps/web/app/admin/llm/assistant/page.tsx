@@ -42,7 +42,6 @@ const CONCURRENCY: NumberField[] = [
 ];
 const CONTEXT: NumberField[] = [
   { key: "fullWorkContextTokens", label: "作品不超过多少时放整份剧本", hint: "超过只放概要,其余靠读取工具", unit: "tokens", min: 2_000, max: 200_000 },
-  { key: "compactThresholdTokens", label: "对话累计到多少时压成摘要", hint: "还没做,改了暂时不起作用", unit: "tokens", min: 20_000, max: 1_000_000 },
   { key: "undoRetentionDays", label: "改动可以撤销多少天", hint: "第一期改稿起生效", unit: "天", min: 1, max: 365 },
   { key: "undoKeepPerWork", label: "每部作品保留最近几次改动可撤销", hint: "第一期改稿起生效", unit: "次", min: 1, max: 500 },
 ];

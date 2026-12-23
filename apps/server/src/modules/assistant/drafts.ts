@@ -6,16 +6,14 @@
  * - 一次写几拍(几个节点)提示词时,后面的出错就留下已经写好的,告诉模型哪一个没写成。
  */
 import { Injectable } from "@nestjs/common";
-import { and, eq, ne, sql } from "drizzle-orm";
+import { and, eq, notInArray, sql } from "drizzle-orm";
 import { shotDocOf, type DraftRequest, type DraftResult, type EditState } from "@actiwave/assistant";
 import { cAiLedger } from "@actiwave/db";
 import type { GenPrompt } from "@actiwave/dsl";
 import { db } from "../../infra/db/client";
 import { DraftsService } from "../drafts/drafts.service";
 import { PromptWriteService } from "../projects/prompt-write";
-
-/** 对话本身的技能(runner.ts 的 ASSISTANT_SKILL;这里不引 runner,免得循环引用) */
-const CHAT_SKILL = "assistant.chat";
+import { ASSISTANT_SKILL, ASSISTANT_UTIL_SKILL } from "./metering";
 
 export interface DraftOwner {
   userId: string;
@@ -79,12 +77,12 @@ export class AssistantDrafts {
     }
   }
 
-  /** 这一轮记在名下的起草费用(对话本身之外的技能):点数(实扣,没结算的按标价)和成本 */
+  /** 这一轮记在名下的起草费用(对话和整理对话之外的技能):点数(实扣,没结算的按标价)和成本 */
   async spent(runId: string): Promise<{ mpt: number; milli: number }> {
     const [row] = await db.select({
       mpt: sql<string>`coalesce(sum(coalesce(${cAiLedger.chargedMpt}, ${cAiLedger.listMpt}, 0)), 0)`,
       milli: sql<string>`coalesce(sum(coalesce(${cAiLedger.costMilli}, 0)), 0)`,
-    }).from(cAiLedger).where(and(eq(cAiLedger.origin, "assistant"), eq(cAiLedger.originRef, runId), ne(cAiLedger.skill, CHAT_SKILL)));
+    }).from(cAiLedger).where(and(eq(cAiLedger.origin, "assistant"), eq(cAiLedger.originRef, runId), notInArray(cAiLedger.skill, [ASSISTANT_SKILL, ASSISTANT_UTIL_SKILL])));
     return { mpt: Number(row?.mpt ?? 0), milli: Number(row?.milli ?? 0) };
   }
 }

@@ -40,6 +40,7 @@ import {
   askOf,
   cardsByTurn,
   elapsed,
+  compactedTurns,
   groupTurns,
   isActive,
   latestActionCalls,
@@ -467,6 +468,7 @@ function AssistantPanel({
                 lastRun: null,
                 changesets: [],
                 actions: [],
+                compactions: [],
               });
               setThreadId(t.id);
               return t.id;
@@ -596,6 +598,7 @@ function ChatView({
   const turns = useMemo(() => groupTurns(messages), [messages]);
   const changesets = useMemo(() => mergeChangesets(detail?.changesets ?? [], live?.changeset), [detail?.changesets, live?.changeset]);
   const cards = useMemo(() => cardsByTurn(turns, changesets), [turns, changesets]);
+  const compacted = useMemo(() => compactedTurns(turns, [...(detail?.compactions ?? []), ...(live?.compactions ?? [])]), [turns, detail?.compactions, live?.compactions]);
   const [refine, setRefine] = useState(false);
 
   // 新内容到了自动滚到底;用户往上翻了就不打扰。空白页从顶上看起
@@ -684,6 +687,7 @@ function ChatView({
                 live={i === turns.length - 1 && chatRunning ? live : null}
                 running={i === turns.length - 1 && chatRunning}
                 cards={cards.get(turn.key) ?? []}
+                compacted={compacted.has(turn.key)}
                 projectId={projectId}
                 threadId={threadId}
                 actions={detail?.actions ?? []}
@@ -788,6 +792,7 @@ function TurnView({
   live,
   running,
   cards,
+  compacted,
   projectId,
   threadId,
   actions,
@@ -803,6 +808,8 @@ function TurnView({
   live: LiveRun | null;
   running: boolean;
   cards: AssistantChangeset[];
+  /** 这一问里把较早的对话压成过摘要 */
+  compacted: boolean;
   projectId: string;
   threadId: string | null;
   /** 对话里各张确认卡后来怎样了,和正在跑的动作轮的进度 */
@@ -860,6 +867,7 @@ function TurnView({
           {failed && <p className="asst-muted">（本次回答未完成）</p>}
         </div>
       )}
+      {compacted && <p className="asst-compacted">对话较长，较早的内容已整理成摘要，聊天记录不受影响</p>}
     </div>
   );
 }
@@ -883,7 +891,7 @@ function RunProgress({ run, live, now }: { run: AssistantRun; live: LiveRun | nu
   }
   return (
     <p className="asst-progress">
-      <Spinner /> {live?.text ? "正在回答" : live?.thinking ? "正在思考" : "正在查阅"} · 已进行 {elapsed(run.startedAt ?? run.createdAt, now)}。可随时停止。
+      <Spinner /> {live?.compacting ? "对话较长，正在整理" : live?.text ? "正在回答" : live?.thinking ? "正在思考" : "正在查阅"} · 已进行 {elapsed(run.startedAt ?? run.createdAt, now)}。可随时停止。
     </p>
   );
 }

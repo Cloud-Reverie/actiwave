@@ -76,6 +76,8 @@ export interface WorkContextInput {
   overview: () => string;
   /** 不超过多少 tokens 时放整份 */
   maxTokens: number;
+  /** 什么时候的作品;默认「对话开始时」,压缩对话时换成那时的 */
+  when?: string;
 }
 
 /** 线程第一条用户消息开头的作品上下文:小作品放整份剧本文件,大作品只放概况(细节靠工具按需读) */
@@ -83,7 +85,7 @@ export function buildWorkContext(input: WorkContextInput): { text: string; mode:
   const script = JSON.stringify(input.script);
   const scriptTokens = estimateTokens(script);
   if (scriptTokens <= input.maxTokens) {
-    return { text: `<work_context mode="full">\n以下是对话开始时这部作品的整份剧本文件(JSON,实体按名称引用):\n${script}\n</work_context>`, mode: "full", tokens: scriptTokens };
+    return { text: `<work_context mode="full">\n以下是${input.when ?? "对话开始时"}这部作品的整份剧本文件(JSON,实体按名称引用):\n${script}\n</work_context>`, mode: "full", tokens: scriptTokens };
   }
   const overview = input.overview();
   return {

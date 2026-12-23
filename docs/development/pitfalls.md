@@ -884,4 +884,4 @@ PoC 项目在 `tmp/awplayer-poc`(仓库外,不进 git);结论:macOS+iOS 双端�
 #### P-142 · 小秘书的对话一长，修改全部不执行、最后只回一个词（2026-12-23）
 - 现象：让小秘书通读 38 镜再改，一排修改都报 “was not executed: the response hit the output token limit”，再往下一步只回了一个 token，这一轮却记成答完；生成视频的确认卡一直没出来。后台把输出上限调到 64,000 也没用。
 - 根因：`kernelModelOf` 没把模型的上下文长度告诉内核，内核按默认的 128,000 算。Pi 发请求前会按剩下的位置压低 `max_tokens`（`clampMaxTokensToContext`），对话到 10 万 token 时只剩约 17,000，思考就用掉大半；Pi 又会把被截断那一步的工具调用整批判为没执行。再下一步剩余为负，压到下限 1。实际用的 DeepSeek V4.1 Flash 是 1,000,000。
-- 对策：`packages/llm` 的 `aicloudContextWindow` 按模型系列给上下文长度（值取自网关 `GET /v1/models` 的 `context_window`），接新模型时要补一行。内核在预占之前自己算剩余位置，不到 4,096 就不发请求，以 `context_full` 结束，界面提示新建对话；被截断的工具调用换成中文说明，让模型分步重发，连续两步被截断就以 `length` 收尾。
+- 对策：`packages/llm` 的 `aicloudContextWindow` 按模型系列给上下文长度（值取自网关 `GET /v1/models` 的 `context_window`），接新模型时要补一行。认不出的模型可以在后台「模型」页直接填上下文长度。对话到了模型的压缩阈值会自动压缩（ADR-093）。内核在预占之前自己算剩余位置，不到 4,096 就不发请求，先压缩一次再试，还不行就以 `context_full` 结束，界面提示新建对话；被截断的工具调用换成中文说明，让模型分步重发，连续两步被截断就以 `length` 收尾。
