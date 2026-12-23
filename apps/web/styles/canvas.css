@@ -30,7 +30,7 @@
   position: absolute;
   z-index: 5;
   left: 50%;
-  bottom: 22%;
+  bottom: 12%;
   transform: translateX(-50%);
   width: min(360px, calc(100% - 32px));
   box-sizing: border-box;

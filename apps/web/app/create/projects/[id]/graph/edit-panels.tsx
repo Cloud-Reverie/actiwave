@@ -40,7 +40,7 @@ export function ShotControls({
   const available = shots.filter((s) => !usedShotIds.has(s.id));
   return (
     <>
-      {available.length === 0 && <p className="graph-panel-hint">所有分镜都已在图中，可在下方新建。</p>}
+      {available.length === 0 && <p className="graph-panel-hint">{shots.length === 0 ? "写上标题，建第一个分镜。" : "所有分镜都已在图中，可在下方新建。"}</p>}
       <ul className="graph-panel-list">
         {available.map((s) => (
           <li key={s.id}>
@@ -58,7 +58,7 @@ export function ShotControls({
         onChange={(e) => setTitle(e.target.value)}
       />
       <input
-        placeholder="导演意图（可选，一句话）"
+        placeholder="这一镜讲什么（可选，一句话）"
         value={intent}
         maxLength={200}
         onChange={(e) => setIntent(e.target.value)}

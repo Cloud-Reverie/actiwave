@@ -157,6 +157,10 @@
 .join-page .field-error {
   margin: -8px 0 0;
 }
+.join-page label {
+  font-weight: 600;
+  color: var(--ink);
+}
 .join-page input[aria-invalid="true"] {
   border-color: var(--danger);
 }
@@ -165,6 +169,11 @@
   margin-top: 16px;
   text-align: center;
   font-size: 14px;
+  color: var(--wave);
+  text-decoration: none;
+}
+.join-page .join-later:hover {
+  text-decoration: underline;
 }
 @media (max-width: 1000px) {
   .site-content > .auth-page.join-page {

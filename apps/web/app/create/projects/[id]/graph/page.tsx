@@ -1046,6 +1046,9 @@ function ProjectGraphEditor({ initialLine, initialFocus, initialPanel }: { initi
         },
       ]);
       setDirty(true);
+      // 自动接上的卡落在右边一列,可能在视口外:把接它的那张和它一起放进视野
+      const from = split || !graphRef.current ? undefined : openEndOf(graphRef.current, choicesRef.current);
+      if (from) setTimeout(() => fitViewRef.current?.({ nodes: [{ id: from }, { id: node.id }], padding: 0.6, maxZoom: 1, duration: 320 }), 80);
     },
     [openShotCanvas],
   );

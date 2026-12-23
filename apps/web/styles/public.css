@@ -338,7 +338,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(var(--night-raised), var(--scrim-deep));
+  background: linear-gradient(var(--night-bg), var(--scrim-deep));
   color: var(--night-ink);
 }
 .play-problems > div {
