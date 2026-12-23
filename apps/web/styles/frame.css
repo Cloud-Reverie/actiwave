@@ -85,6 +85,7 @@ p {
   font-size: 13px;
 }
 .header-search button {
+  display: inline-flex;
   background: transparent;
   color: var(--ink-dim);
   padding: 4px;

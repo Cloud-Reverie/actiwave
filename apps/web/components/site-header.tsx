@@ -2,15 +2,18 @@
 
 import { useAssistantStatus, useCan, useMe } from "@actiwave/api/react";
 import Link from "next/link";
+import Form from "next/form";
 import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { BrandLogo } from "@/components/brand-logo";
 import { isImmersivePath, projectIdFromPath } from "@/lib/immersive";
+import { IconSearch } from "@/components/icons";
 import { WorkSearch } from "@/components/work-search";
 import { tokenStore, useToken } from "@/lib/token";
 import { currentPath, loginHref } from "@/lib/login-redirect";
 import { useLogout } from "@/lib/logout";
 import { AssistantEntry } from "@/components/assistant/assistant-entry";
+import { useAssistantDock } from "@/lib/assistant-dock";
 import { PersonaAvatar } from "@/components/assistant/assistant-parts";
 
 /** 头像底色:按用户名稳定取色,同一用户恒定(深水剧场色板,ADR-037) */
@@ -49,7 +52,7 @@ function Avatar({
 
 /**
  * 全站头部:未登录显示 登录/注册;登录后头像 + hover 下拉
- * (创作端 / 小秘书[对这个账号开放时] / 管理端[按策略 /admin 判定,ADR-012] / 账号设置)。
+ * (创作端 / 小秘书[对这个账号开放时] / 管理端[按策略 /admin 判定,ADR-012] / 账号设置 / 帮助)。
  * token 三态:undefined=水合中(占位防闪动) / null=未登录 / string=已登录。
  */
 export function SiteHeader() {
@@ -81,9 +84,11 @@ export function SiteHeader() {
   const canAdmin = useCan("/admin", typeof token === "string");
   // 小秘书区的入口:小秘书对这个账号开放时才显示(总开关、模型、创作者身份)
   const assistant = useAssistantStatus(typeof token === "string");
+  const assistantHere = useAssistantDock().hosted;
   // 在作品页里时,顶栏搜索改搜本作品(人物、场景、分镜)
   const projectId = projectIdFromPath(pathname ?? "");
   const workId = projectId && projectId !== "new" && typeof token === "string" ? projectId : null;
+  const wiki = pathname === "/wiki" || pathname.startsWith("/wiki/");
   // 沉浸式路由(画布等)隐藏顶部栏,让内容铺满视口
   if (isImmersivePath(pathname)) return null;
 
@@ -103,11 +108,21 @@ export function SiteHeader() {
           <BrandLogo size={36} />
         </span>
       </Link>
-      <Link href="/" className="site-nav-link">
+      <Link href="/" className="site-nav-link" aria-current={pathname === "/" ? "page" : undefined}>
         作品
+      </Link>
+      <Link href="/wiki" className="site-nav-link" aria-current={wiki ? "page" : undefined}>
+        帮助
       </Link>
       {workId ? (
         <WorkSearch key={workId} projectId={workId} />
+      ) : wiki ? (
+        <Form className="header-search" action="/wiki" role="search">
+          <input name="q" aria-label="搜索 Wiki" placeholder="搜索 Wiki…" maxLength={60} />
+          <button type="submit" aria-label="搜索">
+            <IconSearch size={15} />
+          </button>
+        </Form>
       ) : (
         <form className="header-search" action="/" method="get" role="search">
           <input
@@ -117,13 +132,13 @@ export function SiteHeader() {
             maxLength={100}
           />
           <button type="submit" aria-label="搜索">
-            ⌕
+            <IconSearch size={15} />
           </button>
         </form>
       )}
       <span className="spacer" />
-      {/* 小秘书入口:只在作品里(ADR-086) */}
-      {workId && <AssistantEntry />}
+      {/* 小秘书入口:这一页挂着小秘书时才有(ADR-086;ADR-093 起不在作品里也能问) */}
+      {assistantHere && <AssistantEntry />}
       <Link className="btn btn-primary nav-create" href="/create/new">
         ＋ 开始创作
       </Link>
@@ -185,6 +200,9 @@ export function SiteHeader() {
               )}
               <Link role="menuitem" href="/account">
                 账号设置
+              </Link>
+              <Link role="menuitem" href="/wiki">
+                帮助
               </Link>
               <button
                 type="button"

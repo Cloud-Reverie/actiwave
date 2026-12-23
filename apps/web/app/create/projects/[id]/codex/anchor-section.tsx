@@ -10,6 +10,7 @@ import { useEffect, useState } from "react";
 import { api } from "@actiwave/api/client";
 import { useCreatorCodexSetAnchor, useCreatorImageset } from "@actiwave/api/react";
 import type { AssetInfo, CodexEntityInfo } from "@actiwave/api";
+import { TermHint } from "@/components/term-hint";
 import { AssetPickerOverlay } from "./asset-picker";
 
 type Candidates = { assetId: string; status: string; items: AssetInfo["items"]; error: string | null };
@@ -117,7 +118,10 @@ export function AnchorSection({
   return (
     <section className="entity-anchor" aria-label="定妆照">
       <header className="entity-slot-header">
-        <span className="entity-slot-title">定妆照（全片引用这个人物时的唯一参考）</span>
+        <span className="entity-slot-title">
+          <TermHint word="定妆照" />
+          （全片引用这个人物时的唯一参考）
+        </span>
       </header>
       <div className="entity-anchor-body">
         {anchor?.url ? (

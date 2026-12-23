@@ -23,7 +23,8 @@ function sourceText(i: FrameWallItem): string {
   if (i.first.kind === "file") return "上传的图";
   if (i.first.kind === "entity") return `${i.first.name}的设定图`;
   const at = i.candidates.findIndex((c) => c.id === pickedId(i));
-  return at >= 0 ? `第 ${at + 1} 张` : pickedId(i) ? "上一轮的图" : "";
+  if (at >= 0) return `第 ${at + 1} 张`;
+  return pickedId(i) && i.candidates.length > 0 ? "上一轮的图" : "";
 }
 
 export function BeatCard({

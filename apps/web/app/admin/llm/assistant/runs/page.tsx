@@ -125,7 +125,7 @@ function Runs() {
             render: (r) => (
               <span className="ai-cell-two">
                 <span>{r.user.name}</span>
-                <span className="row-sub">{r.project?.title ?? "—"}</span>
+                <span className="row-sub">{r.project?.title ?? "不在作品里"}</span>
               </span>
             ),
           },

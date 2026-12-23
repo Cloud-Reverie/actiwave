@@ -1,0 +1,161 @@
+/* 新手第一次进「我的作品」(ADR-093):一句话开始写 + 示例作品 */
+.first-work {
+  display: grid;
+  grid-template-columns: minmax(0, 1.94fr) minmax(260px, 1fr);
+  gap: 20px;
+  align-items: stretch;
+  max-width: 1180px;
+  padding-bottom: 24px;
+}
+.first-work.alone {
+  grid-template-columns: minmax(0, 720px);
+}
+.first-start {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 28px;
+  border: 1px solid color-mix(in srgb, var(--action) 38%, var(--line));
+  border-radius: 16px;
+  background: var(--bg-island);
+}
+.first-start h2 {
+  margin: 0;
+  font-size: 22px;
+  line-height: 1.35;
+}
+.first-start > p {
+  margin: 8px 0 0;
+  font-size: 15px;
+  color: var(--ink-dim);
+}
+.first-start textarea {
+  width: 100%;
+  min-height: 92px;
+  margin: 18px 0 0;
+  padding: 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--bg-island);
+  color: var(--ink);
+  font: inherit;
+  font-size: 15px;
+  line-height: 1.6;
+  resize: vertical;
+}
+.first-start-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+  margin-top: 14px;
+}
+.first-start-actions .btn-primary {
+  min-height: 40px;
+  padding: 0 24px;
+}
+.first-start-actions .link-btn {
+  font-size: 13.5px;
+}
+.first-start .form-error {
+  margin: 10px 0 0;
+}
+.first-sample {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--bg-island);
+}
+.first-sample-cover {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  background: linear-gradient(135deg, var(--wave-tint), var(--bg-abyss));
+}
+.first-sample-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.first-sample-cover > span {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 28px;
+  font-weight: 700;
+  color: var(--ink-dim);
+}
+.first-sample-cover > b {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--wave-tint);
+  color: var(--action);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+}
+.first-sample-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  padding: 16px;
+}
+.first-sample-body h2 {
+  margin: 0;
+  font-size: 16px;
+}
+.first-sample-body > p {
+  margin: 8px 0 14px;
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--ink-dim);
+}
+.first-sample-body > div {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: auto;
+}
+.first-sample-body .form-error {
+  margin: 10px 0 0;
+  color: var(--danger);
+}
+/* 管理端选示例作品 */
+.ops-sample {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin: 0;
+  font-size: 14px;
+}
+.ops-sample .btn {
+  margin-left: 14px;
+}
+/* 列表里只有示例的那一份时,开始写的卡片放在列表上面 */
+.list-scroll > .first-start {
+  max-width: 720px;
+  margin-bottom: 20px;
+  padding: 22px 24px;
+}
+@container (max-width: 720px) {
+  .first-work {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 760px) {
+  .first-work {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+  .first-start {
+    padding: 20px 18px;
+  }
+  .first-start h2 {
+    font-size: 19px;
+  }
+}

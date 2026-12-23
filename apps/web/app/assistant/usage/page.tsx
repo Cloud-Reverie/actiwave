@@ -10,7 +10,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { ListPager } from "@/components/list-view";
 import { points, stamp } from "@/lib/usage-format";
-import { Cover, Head, LoadError, when, WorkFilter } from "../shared";
+import { Cover, Head, LoadError, NO_WORK, when, WorkFilter } from "../shared";
 
 const PAGE_SIZE = 30;
 
@@ -185,7 +185,7 @@ export default function AssistantUsage() {
                             {r.action && <span className="ah-faint"> · {ACTION[r.action] ?? r.action}</span>}
                           </span>
                         </span>
-                        <span className="ah-thread-last">{r.project?.title ?? "—"}</span>
+                        <span className="ah-thread-last">{r.project?.title ?? NO_WORK}</span>
                       </span>
                     </span>
                   </td>

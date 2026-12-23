@@ -130,7 +130,7 @@ export default function AssistantSettings() {
           onChange={(v) => assistantDock.place(v)}
         />
         <p className="ah-place-note">{place.text}</p>
-        <p className="ah-note">在作品中按 ⌘J / Ctrl+J 可随时打开或收起小秘书；也可将顶栏入口向下拖出，转为浮动图标，拖回顶栏即恢复。</p>
+        <p className="ah-note">在创作端和 Wiki 按 ⌘J / Ctrl+J 可随时打开或收起小秘书；也可将顶栏入口向下拖出，转为浮动图标，拖回顶栏即恢复。</p>
       </section>
     </div>
   );

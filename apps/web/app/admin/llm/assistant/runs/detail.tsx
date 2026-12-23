@@ -76,7 +76,7 @@ function Detail({ d, onFilter }: { d: AssistantAuditRunDetail; onFilter: (k: "us
                   {r.project.title}
                 </button>
               ) : (
-                "—"
+                "不在作品里"
               ),
             ],
             ["对话", r.threadTitle || "(未命名对话)"],

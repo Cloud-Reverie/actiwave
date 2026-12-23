@@ -3,7 +3,7 @@ import type { AssistantActionState, AssistantChange, AssistantChangeset, Assista
 import {
   ACTION_PILL, actionCardsOf, actionPhase, actionResultText, actionStateOf, applyEvent, askOf, blocks, cardStatus, cardsByTurn, changeLabel, elapsed,
   groupChanges, groupSummary, groupTurns, inlines, isActive, isRemovalItem, latestActionCalls, memoLines, memoProblem, mergeChangesets, mergeMessages, pageCue,
-  mediaResultText, replyTexts, startLive, toolRows, toolsLine,
+  mediaResultText, replyTexts, splitSources, startLive, toolRows, toolsLine,
 } from "./assistant-view";
 import { mediaAsks, mediaTotals } from "@actiwave/api";
 
@@ -49,11 +49,34 @@ describe("pageCue", () => {
     expect(pageCue("/create/projects/p1/codex")).toBe("人物与场景");
     expect(pageCue("/create/projects/p1/translate")).toBe("翻译");
   });
-  it("作品外、新建页、不认识的页面没有线索", () => {
-    expect(pageCue("/create/projects/new")).toBeNull();
-    expect(pageCue("/create/assets")).toBeNull();
+  it("认得作品外的页面和 Wiki", () => {
+    expect(pageCue("/create/projects")).toBe("我的作品");
+    expect(pageCue("/create/new")).toBe("新建作品");
+    expect(pageCue("/create/projects/new")).toBe("新建作品");
+    expect(pageCue("/create/assets")).toBe("资产库");
+    expect(pageCue("/wiki")).toBe("凌波 Wiki");
+    expect(pageCue("/wiki/first-frame")).toBe("Wiki「首帧」");
+  });
+  it("不认识的页面没有线索", () => {
     expect(pageCue("/create/projects/p1/unknown")).toBeNull();
+    expect(pageCue("/wiki/no-such-article")).toBeNull();
+    expect(pageCue("/account")).toBeNull();
     expect(pageCue(null)).toBeNull();
+  });
+});
+
+describe("splitSources", () => {
+  it("把「出自 Wiki」那一行换成文章", () => {
+    const { text, sources } = splitSources("先出首帧。\n\n出自 Wiki:《首帧》《批量出首帧、挑图》《首帧》");
+    expect(text).toBe("先出首帧。");
+    expect(sources.map((s) => s.slug)).toEqual(["first-frame", "first-frames"]);
+  });
+  it("认不出的标题不显示,那一行照样拿掉", () => {
+    expect(splitSources("好的。\n出自 Wiki：《没有这一篇》")).toEqual({ text: "好的。", sources: [] });
+  });
+  it("流式显示时写到一半也先拿掉;正文里提到 Wiki 的不动", () => {
+    expect(splitSources("好的。\n出自 Wiki:《首").text).toBe("好的。");
+    expect(splitSources("这句话出自 Wiki 吗?不是。")).toEqual({ text: "这句话出自 Wiki 吗?不是。", sources: [] });
   });
 });
 
@@ -141,6 +164,12 @@ describe("toolRows / toolsLine", () => {
   it("超过三种只列前三种", () => {
     const rows = ["甲", "乙", "丙", "丁", "甲"].map((label, i) => ({ callId: `c${i}`, name: "x", label, done: true, isError: false, summary: null, note: null }));
     expect(toolsLine(rows)).toBe("读了 5 次:甲、乙、丙 等");
+  });
+  it("翻过 Wiki 的单独说:有没有看作品、有没有找到", () => {
+    const row = (name: string, summary: string | null = null) => ({ callId: name, name, label: name, done: true, isError: false, summary, note: null });
+    expect(toolsLine([row("wiki_search", "《首帧》")])).toBe("查了 Wiki");
+    expect(toolsLine([row("read_overview"), row("wiki_search", "《首帧》")])).toBe("查了 Wiki 和这部作品");
+    expect(toolsLine([row("wiki_search", "没有找到和「退款」有关的内容"), row("wiki_miss", "怎么退款")])).toBe("查了 Wiki，Wiki 里没有找到相关内容");
   });
 });
 

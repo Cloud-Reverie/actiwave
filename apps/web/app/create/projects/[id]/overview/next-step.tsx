@@ -10,9 +10,13 @@ import type { ReactNode } from "react";
 import { workSteps, type WorkProgress, type WorkStepKey } from "@actiwave/api";
 import { useBatchEstimate, useCreatorCredits, useMarkProgress } from "@actiwave/api/react";
 import { IconArrowRight, IconCheck } from "@/components/icons";
+import { TermText } from "@/components/term-hint";
 import { points } from "@/lib/usage-format";
 
 const LABEL: Record<WorkStepKey, string> = { looks: "定人物长相", frames: "出首帧", videos: "出视频", playtest: "试玩", publish: "发布" };
+
+/** 标题和说明里带小解释的词 */
+const TERMS = ["分镜", "首帧", "点数"];
 
 interface Next {
   title: string;
@@ -135,9 +139,11 @@ export function NextStepCard({ projectId, progress }: { projectId: string; progr
           )}
           <h2>
             {current ? "下一步：" : ""}
-            {next.title}
+            <TermText text={next.title} words={TERMS} />
           </h2>
-          <p>{next.text}</p>
+          <p>
+            <TermText text={next.text} words={TERMS.filter((w) => !next.title.includes(w))} />
+          </p>
           {mark.error ? <p className="form-error">{mark.error.message}</p> : null}
         </div>
         <div className="next-step-do">

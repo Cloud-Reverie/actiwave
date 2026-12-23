@@ -1,12 +1,12 @@
 "use client";
 
-/** 小秘书区 · 对话:各作品里的对话,分进行中和已归档;可搜索标题和自己说过的话 */
+/** 小秘书区 · 对话:各作品里的对话和不在作品里的对话,分进行中和已归档;可搜索标题和自己说过的话 */
 import { useAssistantPatchThread, useAssistantThreadList } from "@actiwave/api/react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Tabs } from "@/components/tabs";
 import { points } from "@/lib/usage-format";
-import { Cover, Head, LoadError, threadHref, when, WorkFilter } from "../shared";
+import { Cover, Head, LoadError, NO_WORK, threadHref, when, WorkFilter } from "../shared";
 
 export default function AssistantThreads() {
   const [status, setStatus] = useState<"active" | "archived">("active");
@@ -25,7 +25,7 @@ export default function AssistantThreads() {
 
   return (
     <div className="ah-page">
-      <Head title="对话" sub="各作品中与小秘书的对话。点击「继续对话」将返回对应作品，在面板中接续。" />
+      <Head title="对话" sub="与小秘书的全部对话。点击「继续对话」将返回对应作品，在面板中接续；不在作品里的对话在「我的作品」中接续。" />
       <div className="ah-toolbar">
         <Tabs
           label="状态"
@@ -36,7 +36,7 @@ export default function AssistantThreads() {
           value={status}
           onChange={setStatus}
         />
-        <WorkFilter value={projectId} onChange={setProjectId} />
+        <WorkFilter outside value={projectId} onChange={setProjectId} />
         <span className="ah-search">
           <input type="search" value={text} placeholder="搜索对话标题或内容" aria-label="搜索对话" onChange={(e) => setText(e.target.value)} />
         </span>
@@ -72,18 +72,16 @@ export default function AssistantThreads() {
                         {t.project.title}
                       </span>
                     ) : (
-                      "—"
+                      <span className="ah-faint">{NO_WORK}</span>
                     )}
                   </td>
                   <td className="ah-num-col">{t.turns}</td>
                   <td className="ah-num-col ah-nowrap">{points(t.chatMpt + t.creationMpt)}</td>
                   <td className="ah-nowrap ah-faint">{when(t.lastRunAt ?? t.updatedAt)}</td>
                   <td className="ah-nowrap ah-right">
-                    {t.project && (
-                      <Link className="btn btn-secondary btn-sm" href={threadHref(t.project.id, t.id)}>
-                        {status === "active" ? "继续对话" : "查看"}
-                      </Link>
-                    )}
+                    <Link className="btn btn-secondary btn-sm" href={threadHref(t.project, t.id)}>
+                      {status === "active" ? "继续对话" : "查看"}
+                    </Link>
                     <button
                       type="button"
                       className="btn btn-ghost btn-sm"

@@ -17,6 +17,7 @@ import type { WizardPolishResult } from "@actiwave/api";
 import { useToken } from "@/lib/token";
 import { loginHref } from "@/lib/login-redirect";
 import { readableText } from "@/lib/media-wall";
+import { IDEA_MAX, IDEA_MIN, wizardIdea } from "@/lib/wizard-idea";
 
 /**
  * 新建项目 AI 引导向导(ADR-038):四步 + 预览确认 + 完成去向。
@@ -167,8 +168,10 @@ export default function WizardPage() {
   const me = useMe(typeof token === "string");
   const isCreator = Boolean(me.data?.roles.includes("creator"));
 
-  const [step, setStep] = useState(1);
-  const [narrativeRoot, setNarrativeRoot] = useState("");
+  // 在「我的作品」里已经写好灵感的,直接从选风格开始;「上一步」能回去改
+  const [step, setStep] = useState(() => (wizardIdea.get().length >= IDEA_MIN ? 2 : 1));
+  const [narrativeRoot, setNarrativeRoot] = useState(wizardIdea.get);
+  useEffect(() => wizardIdea.clear(), []);
   const [stylePrompt, setStylePrompt] = useState("");
   const [styleKey, setStyleKey] = useState<string | null>(null);
   const [title, setTitle] = useState("");
@@ -294,7 +297,7 @@ export default function WizardPage() {
     }
   };
 
-  const canStep1 = narrativeRoot.trim().length >= 10;
+  const canStep1 = narrativeRoot.trim().length >= IDEA_MIN;
   const canStep3 = title.trim().length >= 1;
 
   return (
@@ -335,13 +338,13 @@ export default function WizardPage() {
               <section className="wz-card">
                 <label className="wz-field">
                   <span>
-                    你的故事灵感 <small>{narrativeRoot.length} / 2000</small>
+                    你的故事灵感 <small>{narrativeRoot.length} / {IDEA_MAX}</small>
                   </span>
                   <textarea
                     value={narrativeRoot}
                     onChange={(e) => setNarrativeRoot(e.target.value)}
                     rows={5}
-                    maxLength={2000}
+                    maxLength={IDEA_MAX}
                     placeholder="用一段话写下你心中的故事：主角是谁、处境如何、核心冲突与悬念……（至少 10 字）"
                   />
                 </label>
@@ -371,7 +374,7 @@ export default function WizardPage() {
                   {!canStep1 && (
                     <span className="wz-need" aria-live="polite">
                       {narrativeRoot.trim()
-                        ? `还差 ${10 - narrativeRoot.trim().length} 个字`
+                        ? `还差 ${IDEA_MIN - narrativeRoot.trim().length} 个字`
                         : "先写下故事灵感（至少 10 个字）"}
                     </span>
                   )}

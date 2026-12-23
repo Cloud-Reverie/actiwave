@@ -13,6 +13,7 @@ import { Select } from "@/components/select";
 import { localStamp, pickOrder, poolScope, poolUse, poolWhen } from "@/lib/credits-format";
 import { CREATOR_STATE_LABEL, CREATOR_STATE_TONE, discount, points, stamp } from "@/lib/usage-format";
 import { Tabs } from "@/components/tabs";
+import { TermHint } from "@/components/term-hint";
 import { localRunText } from "@/lib/codex-link";
 
 type Row = MyUsage["items"][number];
@@ -180,7 +181,7 @@ export default function MyQuotaPage() {
       )}
       {c && c.pools.length > 0 && (
         <p className="usage-note">
-          自动选择额度池：手动生成时，按 {manual.join(" → ") || "—"} 的顺序，选用第一个余额足够的；小秘书发起的任务按 {assistant.join(" → ") || "—"}。
+          自动选择<TermHint word="额度池" />：手动生成时，按 {manual.join(" → ") || "—"} 的顺序，选用第一个余额足够的；小秘书发起的任务按 {assistant.join(" → ") || "—"}。
           生成前也可手动更换额度池。每笔只从一个额度池扣除，不拆分。
         </p>
       )}

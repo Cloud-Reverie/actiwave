@@ -15,6 +15,7 @@ import { IconArrowRight, IconChevronDown } from "@/components/icons";
 import { Loading } from "@/components/loading";
 import { Modal } from "@/components/modal";
 import { Select } from "@/components/select";
+import { TermHint } from "@/components/term-hint";
 import { affordableLead, beatKey, resetDay } from "@/lib/media-wall";
 import { points } from "@/lib/usage-format";
 
@@ -210,7 +211,9 @@ function Confirm({
       {cast.length > 0 && !short && (
         <>
           <p>
-            {targets.length === 1 ? "这一拍里会出现" : `这 ${targets.length} 拍里会出现`} {cast.length} 个人物。出图时会照着定妆照画。
+            {targets.length === 1 ? "这一拍里会出现" : `这 ${targets.length} 拍里会出现`} {cast.length} 个人物。出图时会照着
+            <TermHint word="定妆照" />
+            画。
           </p>
           <ul className="batch-cast">
             {cast.map((p) => (
@@ -489,7 +492,12 @@ function MoreSettings({
             </li>
           ))}
           {list > charge && <li>标价 {points(list)}，已经算上折扣。</li>}
-          <li>开始时先按估算占住点数，做完按实际用量结算。</li>
+          <li>
+            开始时先按估算占住点数，做完按实际用量结算。
+            <Link href="/wiki/model-costs" target="_blank">
+              点数怎么算
+            </Link>
+          </li>
         </ul>
       )}
     </div>

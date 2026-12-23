@@ -4,6 +4,7 @@
  * 小秘书面板(ADR-086,设计稿「AI 小秘书界面设计稿」):在作品里从右侧展开,桌面挤开内容,折叠屏盖在内容上,手机是底部抽屉。
  * 读作品、回答,流式显示正文和读取进度;随时可停;被打断、出错、到了上限可以接着跑。
  * 第一期(ADR-087)起能改稿:改动出卡片(待应用 / 冲突 / 已应用 / 撤销),拿不准时出提问卡片。
+ * 不在作品里时(我的作品、任务队列、Wiki 等,ADR-093)只回答平台怎么用:没有备忘、改动卡片,对话单独一份。
  * 面板收起时组件仍挂着(只是不显示):正在跑的一轮照样接收事件,顶栏入口显示转圈或小圆点。
  */
 import { ApiError, api } from "@actiwave/api/client";
@@ -24,6 +25,7 @@ import {
   useAssistantPatchThread,
   useAssistantPutMemo,
   useAssistantStatus,
+  useSampleWork,
   useAssistantThread,
   useAssistantThreads,
   useCreatorProject,
@@ -48,6 +50,7 @@ import {
   mergeMessages,
   pageCue,
   replyTexts,
+  splitSources,
   startLive,
   toolRows,
   type LiveRun,
@@ -57,18 +60,18 @@ import { LOCAL_TEXT_MODEL_KEY } from "@/lib/codex-link";
 import { points } from "@/lib/usage-format";
 import { ActionCard, ChangesetCard, QuestionCard } from "./assistant-cards";
 import { AssistantBubble, useFloatViewport, useIsPhone } from "./assistant-float";
-import { HistoryView, MemoView, PersonaAvatar, PersonaMenu, RichText, SettingsMenu, Spinner, ToolList, useDismiss } from "./assistant-parts";
+import { HistoryView, MemoView, PersonaAvatar, PersonaMenu, RichText, SettingsMenu, SourceCards, Spinner, ToolList, useDismiss } from "./assistant-parts";
 import { effectiveRoute, LocalFailCard, localFailure, RouteChip, RouteMenu, type AssistantCodex, type ModelRoute } from "./assistant-route";
 
-const threadStoreKey = (projectId: string) => `actiwave.assistant.thread:${projectId}`;
-const readThread = (projectId: string) => {
+const threadStoreKey = (projectId: string | null) => `actiwave.assistant.thread:${projectId ?? "outside"}`;
+const readThread = (projectId: string | null) => {
   try {
     return localStorage.getItem(threadStoreKey(projectId));
   } catch {
     return null;
   }
 };
-const writeThread = (projectId: string, id: string | null) => {
+const writeThread = (projectId: string | null, id: string | null) => {
   try {
     if (id) localStorage.setItem(threadStoreKey(projectId), id);
     else localStorage.removeItem(threadStoreKey(projectId));
@@ -91,15 +94,23 @@ function takeLinkedThread(): string | null {
   }
 }
 
+/** 不在作品里时的开场问题;平台放了示例作品才问示例 */
+const outsideSuggestions = (sample: boolean) => [
+  "第一部作品从哪里开始？",
+  "做完一部作品大概要花多少点？",
+  ...(sample ? ["示例作品可以随便改吗？"] : []),
+  "写好的故事能导入进来吗？",
+  ...(sample ? [] : ["怎么让玩家玩到我的作品？"]),
+];
 const SUGGESTIONS = ["这部作品有几个结局，分别怎么到达？", "帮我看看有没有走不到的分镜", "把主角的台词改得更口语一点", "用三句话概括这部作品"];
 
 const errorText = (err: unknown) => (err instanceof ApiError || err instanceof Error ? err.message : "操作失败，请重试。");
 
 /**
- * 作品页里的小秘书:没开放(总开关关、没配模型)时什么都不显示。
+ * 页面上的小秘书;projectId 为 null = 不在作品里。没开放(总开关关、没配模型)时什么都不显示。
  * 图标在顶栏时面板占右侧一列;图标浮在页面上时面板在图标旁边展开,盖在页面上(手机两种都是底部抽屉)。
  */
-export function AssistantHost({ projectId }: { projectId: string }) {
+export function AssistantHost({ projectId }: { projectId: string | null }) {
   const status = useAssistantStatus();
   const enabled = !!status.data?.enabled;
   const dock = useAssistantDock();
@@ -110,6 +121,10 @@ export function AssistantHost({ projectId }: { projectId: string }) {
   useEffect(() => {
     assistantDock.setShown(shown);
   }, [shown]);
+  useEffect(() => {
+    assistantDock.setHosted(enabled);
+    return () => assistantDock.setHosted(false);
+  }, [enabled]);
   // 打开面板时重新看一眼状态:「我的 Codex」标记要知道电脑现在连没连上
   const refetchStatus = status.refetch;
   useEffect(() => {
@@ -131,7 +146,7 @@ export function AssistantHost({ projectId }: { projectId: string }) {
   return (
     <>
       <AssistantPanel
-        key={projectId}
+        key={projectId ?? "outside"}
         projectId={projectId}
         open={dock.open}
         persona={status.data.persona}
@@ -155,7 +170,7 @@ function AssistantPanel({
   onCodexStale,
   floating,
 }: {
-  projectId: string;
+  projectId: string | null;
   open: boolean;
   persona: PersonaView;
   mode: AssistantMode;
@@ -166,7 +181,7 @@ function AssistantPanel({
 }) {
   const qc = useQueryClient();
   const pathname = usePathname();
-  const project = useCreatorProject(projectId);
+  const project = useCreatorProject(projectId ?? "");
   const [view, setView] = useState<"chat" | "history" | "memo">("chat");
   const [threadId, setThreadIdState] = useState<string | null>(null);
   const [personaOpen, setPersonaOpen] = useState(false);
@@ -232,6 +247,7 @@ function AssistantPanel({
   const memo = memoQuery.data?.memo ?? "";
   const memoSaving = putMemo.isPending;
   const saveMemo = async (next: string) => {
+    if (!projectId) return;
     setMemoError(null);
     try {
       await putMemo.mutateAsync({ projectId, memo: next });
@@ -315,8 +331,8 @@ function AssistantPanel({
               <button
                 type="button"
                 className="asst-icon-btn"
-                title="设置和创作备忘"
-                aria-label="设置和创作备忘"
+                title={projectId ? "设置和创作备忘" : "设置"}
+                aria-label={projectId ? "设置和创作备忘" : "设置"}
                 aria-haspopup="menu"
                 aria-expanded={settingsOpen}
                 onClick={() => setSettingsOpen((v) => !v)}
@@ -341,7 +357,7 @@ function AssistantPanel({
                 <SettingsMenu
                   mode={mode}
                   busy={patchPrefs.isPending}
-                  memoCount={memoLines(memo).length}
+                  memoCount={projectId ? memoLines(memo).length : null}
                   placement={dockState.placement}
                   onPlacement={(place) => {
                     setSettingsOpen(false);
@@ -360,8 +376,8 @@ function AssistantPanel({
               type="button"
               className="asst-icon-btn"
               aria-pressed={view === "history"}
-              title="这部作品里的对话"
-              aria-label="这部作品里的对话"
+              title={projectId ? "这部作品里的对话" : "之前的对话"}
+              aria-label={projectId ? "这部作品里的对话" : "之前的对话"}
               onClick={() => setView((v) => (v === "history" ? "chat" : "history"))}
             >
               <svg
@@ -425,6 +441,7 @@ function AssistantPanel({
         </header>
         {view === "history" ? (
           <HistoryView
+            inWork={projectId !== null}
             threads={threads.data?.items ?? []}
             loading={threads.isLoading}
             current={threadId}
@@ -478,7 +495,7 @@ function AssistantPanel({
 }
 
 /** 订阅一轮的事件:断线按最后的序号重连,end 之后刷新对话 */
-function useLiveRun(projectId: string, threadId: string | null, lastRun: AssistantRun | null, panelOpen: boolean) {
+function useLiveRun(threadId: string | null, lastRun: AssistantRun | null, panelOpen: boolean) {
   const qc = useQueryClient();
   const [live, setLive] = useState<LiveRun | null>(null);
   const runId = lastRun && isActive(lastRun) ? lastRun.id : null;
@@ -542,7 +559,7 @@ function ChatView({
   onPlatform,
   onLocalFailed,
 }: {
-  projectId: string;
+  projectId: string | null;
   projectTitle: string;
   threadId: string | null;
   detail: AssistantThreadDetail | null;
@@ -560,8 +577,9 @@ function ChatView({
 }) {
   const qc = useQueryClient();
   const unarchive = useAssistantPatchThread();
+  const sample = useSampleWork(!projectId && panelOpen);
   const lastRun = detail?.lastRun ?? null;
-  const live = useLiveRun(projectId, threadId, lastRun, panelOpen);
+  const live = useLiveRun(threadId, lastRun, panelOpen);
   const run: AssistantRun | null = live?.final ?? lastRun;
   const running = isActive(lastRun) && !live?.final;
   /** 在跑的是确认卡执行的那一轮:不调模型,上一问的读取进度不用展开,进度显示在卡上 */
@@ -658,11 +676,21 @@ function ChatView({
         ) : empty ? (
           <div className="asst-empty">
             <PersonaAvatar persona={persona} size={44} />
-            <h3>我是{persona.name}，在这部作品中协助你审阅与修改。</h3>
-            <p>可以询问这部作品的任何内容，也可以让我修改台词、情节、设定和作品信息。改动先在卡片中展示，点击「应用」后才写入作品，应用后仍可撤销。</p>
-            <p className="asst-muted">可以这样开始</p>
+            {projectId ? (
+              <>
+                <h3>我是{persona.name}，在这部作品中协助你审阅与修改。</h3>
+                <p>可以询问这部作品的任何内容，也可以让我修改台词、情节、设定和作品信息。改动先在卡片中展示，点击「应用」后才写入作品，应用后仍可撤销。平台怎么用，也可以问我。</p>
+                <p className="asst-muted">可以这样开始</p>
+              </>
+            ) : (
+              <>
+                <h3>我是{persona.name}，第一次来可以问我</h3>
+                <p>平台怎么用，我会翻 Wiki 告诉你。打开一部作品以后，我还能帮你看剧情、改台词。</p>
+                <p className="asst-muted">刚来的人常问</p>
+              </>
+            )}
             <div className="asst-suggestions">
-              {SUGGESTIONS.map((s) => (
+              {(projectId ? SUGGESTIONS : outsideSuggestions(Boolean(sample.data?.work))).map((s) => (
                 <button key={s} type="button" onClick={() => void start({ text: s })} disabled={sending}>
                   <span>{s}</span>
                   <span aria-hidden>→</span>
@@ -722,7 +750,7 @@ function ChatView({
         {empty && (
           <p className="asst-hint">
             <span className="asst-hint-key">⌘J / Ctrl+J 随时打开或收起 · </span>
-            仅查看和修改《{projectTitle || "这部作品"}》
+            {projectId ? `仅查看和修改《${projectTitle || "这部作品"}》` : "看不到你的作品，只回答平台怎么用"}
           </p>
         )}
         {error && (
@@ -752,7 +780,7 @@ function ChatView({
               value={text}
               rows={2}
               maxLength={4000}
-              placeholder={refine ? "请说明需要继续修改的地方，例如「第二句再柔和一些」" : "描述想要的修改，或询问这部作品的内容"}
+              placeholder={refine ? "请说明需要继续修改的地方，例如「第二句再柔和一些」" : projectId ? "想改什么，或者想问什么" : "想问什么都可以"}
               aria-label="对小秘书说"
               onBlur={() => setRefine(false)}
               onChange={(e) => setText(e.target.value)}
@@ -798,7 +826,7 @@ function TurnView({
   live: LiveRun | null;
   running: boolean;
   cards: AssistantChangeset[];
-  projectId: string;
+  projectId: string | null;
   threadId: string | null;
   /** 对话里各张确认卡后来怎样了,和正在跑的动作轮的进度 */
   actions: AssistantActionState[];
@@ -811,11 +839,16 @@ function TurnView({
   onRefine: () => void;
 }) {
   const rows = toolRows(turn.replies, live?.tools);
-  const texts = replyTexts(turn.replies);
+  // 「出自 Wiki」那一行从正文里拿掉,换成来源卡片
+  const inWiki = (usePathname() ?? "").startsWith("/wiki");
+  const phone = useIsPhone(); // 手机上面板盖住整页,在 Wiki 里点开文章时收起来
+  const replies = replyTexts(turn.replies).map(splitSources);
+  const texts = replies.map((r) => r.text).filter(Boolean);
+  const sources = [...new Set(replies.flatMap((r) => r.sources))];
   const ask = askOf(turn.replies);
   const actionCards = actionCardsOf(rows);
   const latestCalls = latestActionCalls(actionCards);
-  const streaming = running && live?.text ? live.text : "";
+  const streaming = running && live?.text ? splitSources(live.text).text : "";
   const failed = !running && turn.replies.length > 0 && turn.replies.at(-1)!.failed;
   const hasReply = rows.length > 0 || texts.length > 0 || !!streaming || running || cards.length > 0 || !!ask;
   return (
@@ -836,8 +869,10 @@ function TurnView({
             <RichText key={i} text={t} />
           ))}
           {streaming && <RichText text={streaming} streaming />}
+          <SourceCards sources={sources} inWiki={inWiki} onOpen={() => inWiki && phone && assistantDock.setOpen(false)} />
           {ask && <QuestionCard ask={ask} active={askActive} busy={threadRunning} onAnswer={onSend} />}
           {threadId &&
+            projectId &&
             actionCards.map((c) => (
               <ActionCard
                 key={c.callId}
@@ -849,7 +884,7 @@ function TurnView({
                 running={threadRunning}
               />
             ))}
-          {cards.map((cs) => (
+          {projectId && cards.map((cs) => (
             <ChangesetCard key={cs.id} cs={cs} projectId={projectId} running={threadRunning} onSend={onSend} onRefine={onRefine} />
           ))}
           {failed && <p className="asst-muted">（本次回答未完成）</p>}

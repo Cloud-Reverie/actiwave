@@ -3,6 +3,7 @@
  * 确认卡(补翻;第三期的出首帧、生成视频、配音,ADR-089)的状态、助手正文的轻量排版。不依赖 React,单元测试覆盖。
  */
 import { proposalScope } from "@actiwave/api";
+import { wikiByTitle, wikiMeta, type WikiMeta } from "@actiwave/wiki/meta";
 import type {
   AssistantActionProposal,
   AssistantActionState,
@@ -33,10 +34,26 @@ const PAGES: Array<[RegExp, string]> = [
   [/^\/play$/, "试玩"],
 ];
 
-/** 当前页面在作品里的名字(发给模型的界面线索,也显示在输入框上);不在作品页里为 null */
+/** 作品之外的页面(ADR-093):创作端其他页和 Wiki */
+const OUTSIDE_PAGES: Array<[RegExp, string]> = [
+  [/^\/create\/(new|projects\/new)$/, "新建作品"],
+  [/^\/create(\/projects)?$/, "我的作品"],
+  [/^\/create\/tasks$/, "任务队列"],
+  [/^\/create\/quota$/, "我的额度"],
+  [/^\/create\/assets(\/.*)?$/, "资产库"],
+  [/^\/create\/own-models$/, "自带模型"],
+  [/^\/wiki$/, "凌波 Wiki"],
+];
+
+/** 当前页面的名字(发给模型的界面线索,也显示在输入框上);认不出的页面为 null */
 export function pageCue(pathname: string | null | undefined): string | null {
-  const m = (pathname ?? "").replace(/\/$/, "").match(/^\/create\/projects\/([^/]+)(\/.*)?$/);
-  if (!m || m[1] === "new") return null;
+  const path = (pathname ?? "").replace(/\/$/, "");
+  const wiki = /^\/wiki\/([^/]+)$/.exec(path)?.[1];
+  if (wiki) return wikiMeta(wiki) ? `Wiki「${wikiMeta(wiki)!.title}」` : null;
+  const outside = OUTSIDE_PAGES.find(([re]) => re.test(path))?.[1];
+  if (outside) return outside;
+  const m = path.match(/^\/create\/projects\/([^/]+)(\/.*)?$/);
+  if (!m) return null;
   const rest = m[2] ?? "";
   return PAGES.find(([re]) => re.test(rest))?.[1] ?? null;
 }
@@ -182,8 +199,20 @@ export function replyTexts(replies: AssistantMessage[]): string[] {
   return replies.filter((m) => m.tools.length === 0 && m.text.trim()).map((m) => m.text);
 }
 
-/** 读完之后收成一行:「读了 3 次:看作品概况、查找 等」;改过的加上「改了 2 次」 */
+/** 查 Wiki 的工具(ADR-093):搜文章;记下没有答案的问题 */
+export const WIKI_TOOL_NAMES: readonly string[] = ["wiki_search", "wiki_miss"];
+const WIKI_NOTHING = /^没有找到/;
+
+/** 读完之后收成一行:「读了 3 次:看作品概况、查找 等」;改过的加上「改了 2 次」;查过 Wiki 的写「查了 Wiki 和这部作品」 */
 export function toolsLine(rows: ToolRow[]): string {
+  const wiki = rows.filter((r) => WIKI_TOOL_NAMES.includes(r.name));
+  if (wiki.length) {
+    const rest = rows.filter((r) => !WIKI_TOOL_NAMES.includes(r.name));
+    const edits = rest.filter((r) => EDIT_TOOL_NAMES.includes(r.name)).length;
+    const found = wiki.some((r) => r.name === "wiki_search" && !r.isError && !WIKI_NOTHING.test(r.summary ?? ""));
+    const looked = rest.length > edits ? "查了 Wiki 和这部作品" : "查了 Wiki";
+    return [found ? looked : `${looked}，Wiki 里没有找到相关内容`, edits ? `改了 ${edits} 次` : ""].filter(Boolean).join("，");
+  }
   const labels = [...new Set(rows.map((r) => r.label))];
   const shown = labels.slice(0, 3).join("、");
   const edits = rows.filter((r) => EDIT_TOOL_NAMES.includes(r.name)).length;
@@ -192,6 +221,17 @@ export function toolsLine(rows: ToolRow[]): string {
   const reads = rows.length - edits - confirms;
   const counts = [reads ? `读了 ${reads} 次` : "", edits ? `改了 ${edits} 次` : "", confirms ? `出了 ${confirms} 张确认卡` : ""].filter(Boolean).join("、");
   return `${counts}:${shown}${labels.length > 3 ? " 等" : ""}`;
+}
+
+/** 回答最后单独一行「出自 Wiki：《标题》《标题》」(系统提示里约定的写法) */
+const SOURCE_LINE = /\n*^[ \t>*_-]*出自\s*Wiki\s*[:：]?[ \t]*(.*)$/im;
+
+/** 把来源那一行从正文里拿掉,换成来源卡片用的文章;认不出的标题不显示。流式显示时那一行没写完也先拿掉 */
+export function splitSources(text: string): { text: string; sources: WikiMeta[] } {
+  const m = SOURCE_LINE.exec(text);
+  if (!m) return { text, sources: [] };
+  const found = [...m[1]!.matchAll(/《([^《》]+)》/g)].map((t) => wikiByTitle(t[1]!)).filter((x): x is WikiMeta => !!x);
+  return { text: `${text.slice(0, m.index)}${text.slice(m.index + m[0].length)}`.trim(), sources: [...new Set(found)] };
 }
 
 /** 一问里小秘书提的问题(最后一个);没有为 null */

@@ -6,7 +6,7 @@ import { useAssistantChanges, useAssistantStatus, useAssistantThreadList, useAss
 import Link from "next/link";
 import { PersonaAvatar } from "@/components/assistant/assistant-parts";
 import { points } from "@/lib/usage-format";
-import { Chip, Cover, Head, threadHref, when } from "./shared";
+import { Chip, Cover, Head, NO_WORK, threadHref, when } from "./shared";
 
 export default function AssistantOverview() {
   const status = useAssistantStatus();
@@ -25,7 +25,7 @@ export default function AssistantOverview() {
 
   return (
     <div className="ah-page">
-      <Head title="概览" sub="小秘书在作品中协助审阅与修改。此处汇总近期的对话、改动与待确认事项。">
+      <Head title="概览" sub="小秘书在作品中协助审阅与修改，也解答平台怎么用。此处汇总近期的对话、改动与待确认事项。">
         <Link className="btn btn-primary" href="/create">
           打开作品
         </Link>
@@ -94,7 +94,7 @@ export default function AssistantOverview() {
                       {c.project.title} · 「{c.threadTitle}」 · {when(c.createdAt)}
                     </div>
                   </div>
-                  <Link className="btn btn-primary btn-sm" href={threadHref(c.project.id, c.threadId)}>
+                  <Link className="btn btn-primary btn-sm" href={threadHref(c.project, c.threadId)}>
                     处理
                   </Link>
                 </div>
@@ -119,20 +119,18 @@ export default function AssistantOverview() {
                       {t.pendingChanges > 0 && <span className="ah-dot" title="有待确认的改动" />}
                     </div>
                     <div className="ah-thread-last">
-                      {t.project?.title ?? "—"}
+                      {t.project?.title ?? NO_WORK}
                       {t.lastReply && ` · ${t.lastReply}`}
                     </div>
                   </div>
                   <span className="ah-when">{when(t.lastRunAt ?? t.updatedAt)}</span>
-                  {t.project && (
-                    <Link className="btn btn-secondary btn-sm" href={threadHref(t.project.id, t.id)}>
-                      继续对话
-                    </Link>
-                  )}
+                  <Link className="btn btn-secondary btn-sm" href={threadHref(t.project, t.id)}>
+                    继续对话
+                  </Link>
                 </div>
               ))
             ) : (
-              <p className="ah-empty">{threads.isLoading ? "读取中…" : "暂无对话。在任意作品中点击顶栏的「小秘书」即可开始。"}</p>
+              <p className="ah-empty">{threads.isLoading ? "读取中…" : "暂无对话。点击顶栏的「小秘书」即可开始。"}</p>
             )}
           </section>
 
@@ -170,6 +168,12 @@ export default function AssistantOverview() {
                 <b>查阅</b>作品全部内容，包括剧情、分支、人物、分镜与翻译
               </li>
               <li className="yes">
+                <b>解答</b>
+                <span>
+                  平台怎么用，依据是<Link href="/wiki">凌波 Wiki</Link>
+                </span>
+              </li>
+              <li className="yes">
                 <b>修改</b>台词、简介、设定、结构与翻译，修改前先提交预览
               </li>
               <li className="ask">
@@ -179,13 +183,13 @@ export default function AssistantOverview() {
                 <b>不执行</b>发布、下架或删除作品，不访问他人作品
               </li>
             </ul>
-            <p className="ah-note">目前每次对话仅限一部作品：在哪部作品中打开小秘书，即只查阅和修改该作品。</p>
+            <p className="ah-note">每次对话仅限一部作品：在哪部作品中打开小秘书，即只查阅和修改该作品。不在作品里打开时，只解答平台怎么用。</p>
           </section>
 
           <section className="ah-card">
             <h2>打开方式</h2>
             <ul className="ah-tips">
-              <li>在任意作品中点击顶栏的「小秘书」</li>
+              <li>在创作端或 Wiki 的任意页面点击顶栏的「小秘书」</li>
               <li>使用快捷键 ⌘J / Ctrl+J</li>
               <li>将顶栏的小秘书向下拖出，可转为页面上的浮动图标</li>
             </ul>
