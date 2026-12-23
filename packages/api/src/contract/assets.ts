@@ -160,7 +160,7 @@ export const assetBeatListEndpoint = defineEndpoint({
   extraErrors: { 404: "作品不存在(或不属于你)" },
 });
 
-/** 「画面与视频」(整改计划 1.2,ADR-093 改名):一拍一行,带首帧口上的图和视频的状态 */
+/** 「画面与视频」(整改计划 1.2,ADR-094 改名):一拍一行,带首帧口上的图和视频的状态 */
 export const FrameWallAssetSchema = z.object({
   id: z.string(),
   status: AssetStatusSchema,

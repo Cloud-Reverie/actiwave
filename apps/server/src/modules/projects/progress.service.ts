@@ -11,7 +11,7 @@ import { ProjectsService } from "./projects.service";
 const busyStatus = (s: string | undefined) => s === "pending" || s === "generating";
 
 /**
- * 作品做到哪儿了(ADR-093):侧栏右边的进度、概览的「下一步」、「画面与视频」和发布页的提醒共用一份。
+ * 作品做到哪儿了(ADR-094):侧栏右边的进度、概览的「下一步」、「画面与视频」和发布页的提醒共用一份。
  * 进度都从作品里真实有的东西算,不用创作者打勾;只有跳过的步骤和试玩时间记在 c_projects.guide 上。
  */
 @Injectable()

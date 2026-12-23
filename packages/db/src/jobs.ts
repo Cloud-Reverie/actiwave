@@ -111,7 +111,7 @@ export async function syncGenerationAsset(tx: JobTransaction, assetId: string): 
   const ready = runs.every(r => r.status === 'succeeded');
   const errors = runs.filter(r => r.error).map(r => `${r.slot || '任务'}: ${r.error}`).join('; ');
   const items = Array.isArray(p.items) ? p.items as Array<Record<string, unknown>> : null;
-  // 拍的视频生成好就能用(ADR-093):没有显式指定成片的拍直接播最新的一段,不等作者采纳
+  // 拍的视频生成好就能用(ADR-094):没有显式指定成片的拍直接播最新的一段,不等作者采纳
   const beatVideo = ready && asset.kind === 'video' && typeof p.shotId === 'string' && typeof p.beatId === 'string';
   const provenance = { ...p,
     ...(context ? { model: context.upstream, modelKey: context.modelKey } : {}),
@@ -141,7 +141,7 @@ async function nodeOfImage(tx: JobTransaction, assetId: string): Promise<{ proje
 }
 
 /**
- * AI 图片节点还没挑过图时,先出好的那张直接用上(ADR-093):首帧、出视频、播放不等作者点一下;挑过的不动,重新出图也不替换。
+ * AI 图片节点还没挑过图时,先出好的那张直接用上(ADR-094):首帧、出视频、播放不等作者点一下;挑过的不动,重新出图也不替换。
  * 调用方已经锁住作品行(和分镜保存同一个顺序:作品 → 分镜 → 资产)。只补一个空着的字段,不留恢复点,也不动 updated_at:
  * 恢复点按「人隔了多久没改」来留,平台自己写的这一下不算。
  */

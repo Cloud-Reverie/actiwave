@@ -192,7 +192,7 @@ function ProjectGraphEditor({
     },
     [appearances, codex, id],
   );
-  // ---------- 剧情流(ADR-028):一视角一张图;tab 切换。新作品自带主线(ADR-093),线管理在作品设定页 ----------
+  // ---------- 剧情流(ADR-028):一视角一张图;tab 切换。新作品自带主线(ADR-094),线管理在作品设定页 ----------
   const { data: storylinesView } = useCreatorStorylines(id);
   const lines = useMemo(
     () => storylinesView?.storylines ?? [],

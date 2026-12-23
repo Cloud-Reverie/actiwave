@@ -122,7 +122,7 @@
   color: var(--action);
 }
 
-/* 下一步（ADR-093）：五步一行，下面是标题、说明和按钮；手机上五步收成五段进度条 */
+/* 下一步（ADR-094）：五步一行，下面是标题、说明和按钮；手机上五步收成五段进度条 */
 .next-step {
   border-color: var(--wave-line);
   padding: 24px;

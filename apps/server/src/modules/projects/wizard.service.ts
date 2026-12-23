@@ -324,7 +324,7 @@ export class WizardService {
         doc: line.graph,
         layout: computeLayout(),
       });
-      // 润色和生成时作品还不存在,花费没有归属:这一天里还没归到作品上的向导调用记到这部作品,「AI 花费」才对得上(ADR-093)
+      // 润色和生成时作品还不存在,花费没有归属:这一天里还没归到作品上的向导调用记到这部作品,「AI 花费」才对得上(ADR-094)
       await tx.update(cAiLedger).set({ projectId, updatedAt: new Date() })
         .where(and(eq(cAiLedger.payerId, user.id), isNull(cAiLedger.projectId), like(cAiLedger.skill, "wizard.%"), gte(cAiLedger.acceptedAt, sql`now() - interval '24 hours'`)));
       return { id: projectId };

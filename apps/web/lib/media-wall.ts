@@ -1,5 +1,5 @@
 /**
- * 「画面与视频」页的判断(ADR-093):每一拍做到哪儿、卡片上写什么、点数不够时先做哪几拍。
+ * 「画面与视频」页的判断(ADR-094):每一拍做到哪儿、卡片上写什么、点数不够时先做哪几拍。
  * 有没有画面、视频,口径和试玩、发布一致:视频看玩家看到的那段(playing),首帧看首帧口上的图(frameUrl)。
  */
 import type { BoardBatchSummaryItem, FrameWallItem, FrameWallShot } from "@actiwave/api";

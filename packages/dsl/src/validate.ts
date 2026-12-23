@@ -10,7 +10,7 @@ export interface ValidationIssue {
   at: string;
   message: string;
   /**
-   * 只是还没写完(没有开头、没有结局),不是写错了:保存一律放行,草稿试玩只拦没有开头的,发布全拦(ADR-093)。
+   * 只是还没写完(没有开头、没有结局),不是写错了:保存一律放行,草稿试玩只拦没有开头的,发布全拦(ADR-094)。
    */
   incomplete?: "start" | "ending";
 }
@@ -545,7 +545,7 @@ export function validateGraph(
   return issues;
 }
 
-/** 新剧情线的起步图:只有「开始」。新建的作品和新加的剧情线都从它起(ADR-093) */
+/** 新剧情线的起步图:只有「开始」。新建的作品和新加的剧情线都从它起(ADR-094) */
 export function blankGraph(): Graph {
   return { nodes: [{ id: "start", kind: "start" }], edges: [] };
 }

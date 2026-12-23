@@ -111,7 +111,7 @@ export class ProjectsRepository {
     return row;
   }
 
-  /** 新建空白作品,同时建好带「开始」的主线(ADR-093)。主线的版本记 0:还没保存过,第一次保存带 baseVersion=0 */
+  /** 新建空白作品,同时建好带「开始」的主线(ADR-094)。主线的版本记 0:还没保存过,第一次保存带 baseVersion=0 */
   async create(input: {
     ownerId: string;
     title: string;

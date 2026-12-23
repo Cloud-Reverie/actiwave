@@ -209,7 +209,7 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
     return row;
   }
 
-  /** projectId 为 null:不在作品里的对话,只回答平台怎么用(ADR-093) */
+  /** projectId 为 null:不在作品里的对话,只回答平台怎么用(ADR-094) */
   async createThread(user: AuthUser, projectId: string | null): Promise<AssistantThread> {
     await this.requireEnabled();
     if (projectId) {

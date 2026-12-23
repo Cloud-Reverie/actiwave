@@ -113,7 +113,7 @@ it('画布板已连线的部分随源快照进入改编:首帧口上的图当缩
  const [v1]=await db.select().from(cProjectVersions).where(eq(cProjectVersions.projectId,id));
  const thumb=(v1!.bundle as any).shots[shot].thumbUrl as string;expect(thumb).toMatch(/^\/api\/files\//);
  expect(JSON.stringify(v1!.bundle)).not.toContain('node_file');
- // 没有视频的拍带上首帧,播放时整幅显示(ADR-093);说了不放视频的也一样
+ // 没有视频的拍带上首帧,播放时整幅显示(ADR-094);说了不放视频的也一样
  expect((v1!.bundle as any).shots[shot].beats[0].frameUrl).toBe(thumb);
  const snapShot=v1!.sourceSnapshot!.shots.find(s=>s.slug===shot)!;
  expect((snapShot.board as any).nodes.map((n:any)=>n.id)).toEqual(['node_file','node_ai']);

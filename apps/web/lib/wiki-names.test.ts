@@ -4,7 +4,7 @@ import { articleText, wikiArticles, type WikiFacts } from "@actiwave/wiki";
 import { describe, expect, it } from "vitest";
 
 /**
- * 凌波 Wiki 里写到的按钮和页面名字(「」里的),网页代码里都要找得到(ADR-093):
+ * 凌波 Wiki 里写到的按钮和页面名字(「」里的),网页代码里都要找得到(ADR-094):
  * 改了界面上的字而没改 Wiki,这里会报出来,免得小秘书照着旧名字教人。
  */
 const root = join(__dirname, "..");

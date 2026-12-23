@@ -255,7 +255,7 @@ describe("newGame / 拍推进 / 呈现推导", () => {
     expect(second.videoUrl).toBe("/vid/bt2.mp4");
   });
 
-  it("首帧(ADR-093):没有视频的拍整幅显示首帧、不叠立绘;首帧只属于这一拍,后面的拍沿用原来的场景图", () => {
+  it("首帧(ADR-094):没有视频的拍整幅显示首帧、不叠立绘;首帧只属于这一拍,后面的拍沿用原来的场景图", () => {
     const b = singleLineBundle();
     b.shots.s1!.beats = [
       beat("bt1", "@雾巷 深夜。@沈砚 走进巷口"),
@@ -275,7 +275,7 @@ describe("newGame / 拍推进 / 呈现推导", () => {
     expect(third.sprites.map((s) => s.entityId)).toEqual(["shen"]);
   });
 
-  it("首帧(ADR-093):第一拍就是首帧时预取拿得到它;有视频的拍带了首帧也按视频走", () => {
+  it("首帧(ADR-094):第一拍就是首帧时预取拿得到它;有视频的拍带了首帧也按视频走", () => {
     const b = singleLineBundle();
     b.shots.s1!.beats[1] = { ...b.shots.s1!.beats[1]!, frameUrl: "/f/bt2.png" };
     const second = drive(b, [{ type: "ADVANCE" }]).commands[0]!;

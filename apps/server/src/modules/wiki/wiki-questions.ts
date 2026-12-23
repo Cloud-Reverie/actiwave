@@ -8,7 +8,7 @@ import { db } from "../../infra/db/client";
 /** 同一个人的同一个问题,这么多天里只记一条 */
 const REPEAT_DAYS = 30;
 
-/** 在 Wiki 里没找到答案的问题(ADR-093):小秘书记下来,管理员看着补内容 */
+/** 在 Wiki 里没找到答案的问题(ADR-094):小秘书记下来,管理员看着补内容 */
 @Injectable()
 export class WikiQuestions {
   async add(userId: string, question: string): Promise<void> {

@@ -46,7 +46,7 @@ export default function MyProjectsPage() {
   const query = useCreatorProjects(page, view.pageSize, filters);
   const { data, isLoading, isError } = query;
   const filtered = Boolean(filters.q || filters.status || filters.visibility);
-  // 新手(ADR-093):一部作品都没有时换成「用一句话写第一部作品」;只有示例的那一份时,这张卡放在列表上面
+  // 新手(ADR-094):一部作品都没有时换成「用一句话写第一部作品」;只有示例的那一份时,这张卡放在列表上面
   const few = Boolean(data) && !filtered && data!.total <= 1;
   const sample = useSampleWork(few);
   const sampleWork = sample.data?.work ?? null;

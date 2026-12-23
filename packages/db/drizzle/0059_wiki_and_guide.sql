@@ -1,8 +1,8 @@
--- 新手上手(ADR-093)要记的三样东西:
+-- 新手上手(ADR-094)要记的三样东西:
 -- c_projects.guide:概览「下一步」里创作者跳过的步骤、上次从头试玩草稿的时间(其余进度都从作品内容算,不存);
 -- c_projects.sample:管理员选的新手示例作品,最多一部;
 -- c_wiki_questions:在凌波 Wiki 里没找到答案的问题,留着补内容。
--- 回退:packages/db/rollback/0058_wiki_and_guide.down.sql。
+-- 回退:packages/db/rollback/0059_wiki_and_guide.down.sql。
 CREATE TABLE "c_wiki_questions" (
 	"id" uuid PRIMARY KEY NOT NULL,
 	"user_id" uuid,

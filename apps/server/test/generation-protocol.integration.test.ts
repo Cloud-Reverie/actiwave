@@ -60,7 +60,7 @@ it('重复投递二十次只有一次真实图片调用和一次计费流水', a
   expect(usage[0]!.costMilli).toBe(100);
 });
 
-it('AI 图片节点还没挑过图:先出好的一张自动用上,之后出的不替换;节点删了也不影响出图(ADR-093)', async () => {
+it('AI 图片节点还没挑过图:先出好的一张自动用上,之后出的不替换;节点删了也不影响出图(ADR-094)', async () => {
   const node = { shotId: 's1', nodeId: 'node_ai', beatId: 'b1', candidates: 2 };
   const f = await fixture('image', { ...node, candidate: 1 });
   const doc = { id: 's1', intent: '', beats: [], effects: [] };

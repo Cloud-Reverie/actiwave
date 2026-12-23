@@ -6,7 +6,7 @@ import { ZodValidationPipe } from "../../common/pipes/zod-validation.pipe";
 import { WikiQuestions } from "./wiki-questions";
 import { WikiService } from "./wiki.service";
 
-/** 凌波 Wiki(ADR-093):文章在网页包里,这里只给会变的数字 */
+/** 凌波 Wiki(ADR-094):文章在网页包里,这里只给会变的数字 */
 @Controller("wiki")
 export class WikiController {
   constructor(private readonly wiki: WikiService) {}

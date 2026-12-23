@@ -38,7 +38,7 @@ export function entityHasImage(e: CodexEntityInfo): boolean {
 /** 设定的小头像:先用定妆照,没有再用设定图 */
 export const entityThumbUrl = (e: CodexEntityInfo): string | null => e.media.anchor?.url ?? mainImageOf(e);
 
-/** AI 图片节点现在的样子:还没出过图、在出图、有图了(先出好的那张自动用上,ADR-093)、没出来 */
+/** AI 图片节点现在的样子:还没出过图、在出图、有图了(先出好的那张自动用上,ADR-094)、没出来 */
 export type AiNodeStatus = "empty" | "busy" | "picked" | "failed";
 
 export interface AiNodeState {

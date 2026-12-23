@@ -34,7 +34,7 @@ const PAGES: Array<[RegExp, string]> = [
   [/^\/play$/, "试玩"],
 ];
 
-/** 作品之外的页面(ADR-093):创作端其他页和 Wiki */
+/** 作品之外的页面(ADR-094):创作端其他页和 Wiki */
 const OUTSIDE_PAGES: Array<[RegExp, string]> = [
   [/^\/create\/(new|projects\/new)$/, "新建作品"],
   [/^\/create(\/projects)?$/, "我的作品"],
@@ -199,7 +199,7 @@ export function replyTexts(replies: AssistantMessage[]): string[] {
   return replies.filter((m) => m.tools.length === 0 && m.text.trim()).map((m) => m.text);
 }
 
-/** 查 Wiki 的工具(ADR-093):搜文章;记下没有答案的问题 */
+/** 查 Wiki 的工具(ADR-094):搜文章;记下没有答案的问题 */
 export const WIKI_TOOL_NAMES: readonly string[] = ["wiki_search", "wiki_miss"];
 const WIKI_NOTHING = /^没有找到/;
 

@@ -39,7 +39,7 @@
 | `packages/llm` | 文本模型 Provider（MiniMax、Mock）、结构化输出、密钥加解密 |
 | `packages/generation` | 图片/视频生成器（MiniMax、Mock）与能力降级 |
 | `packages/storage` | 存储适配器（本地磁盘，流式读写） |
-| `packages/wiki` | 凌波 Wiki 的文章、搜索与会变的数字块；网页 `/wiki`、名词小弹窗和小秘书共用（纯 TS，ADR-093） |
+| `packages/wiki` | 凌波 Wiki 的文章、搜索与会变的数字块；网页 `/wiki`、名词小弹窗和小秘书共用（纯 TS，ADR-094） |
 | `packages/config` | 共享 tsconfig |
 | `marketing/` | 投资人页、宣传概念页与宣传片制作脚本（产物在工作区，不进 git） |
 

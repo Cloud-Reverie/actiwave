@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * 看 Wiki 的人正在做哪部作品(ADR-093):取最近改过的那一部,文章里的按钮直接打开它的对应页面,
+ * 看 Wiki 的人正在做哪部作品(ADR-094):取最近改过的那一部,文章里的按钮直接打开它的对应页面,
  * 首页按它做到哪一步推荐几篇。没登录、还不是创作者、一部作品都没有时为 null,页面照常显示。
  */
 import { workSteps, type ProjectSummary, type WorkProgress } from "@actiwave/api";

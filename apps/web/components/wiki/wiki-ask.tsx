@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Wiki 里的「问小秘书」(ADR-093):这个账号能用小秘书时才显示。
+ * Wiki 里的「问小秘书」(ADR-094):这个账号能用小秘书时才显示。
  * 有正在做的作品时,小秘书跟着那部作品,能查是哪一拍的问题;没有作品时只回答平台怎么用。
  */
 import { useAssistantStatus } from "@actiwave/api/react";

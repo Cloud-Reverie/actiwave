@@ -254,7 +254,7 @@ p {
 .admin-menu-item:hover {
   background: var(--bg-island-2);
 }
-/* 作品入口右边的进度（ADR-093） */
+/* 作品入口右边的进度（ADR-094） */
 .menu-progress {
   margin-left: auto;
   font-size: 12px;

@@ -7,7 +7,7 @@ import { usePrefetchProjectTab } from "@/lib/project-prefetch";
 import { NavIcon } from "./nav-icons";
 
 /**
- * 作品内底部标签栏(手机竖屏,ADR-052;ADR-093 起和侧栏同样五项):各编辑区单手可达。
+ * 作品内底部标签栏(手机竖屏,ADR-052;ADR-094 起和侧栏同样五项):各编辑区单手可达。
  * 只在作品的一级页面出现;进入分镜等下一层时由页面自己的返回与保存条接管。
  * 显隐由 CSS 控制(只在宽 ≤ 760 显示),服务端与桌面无差异。
  */

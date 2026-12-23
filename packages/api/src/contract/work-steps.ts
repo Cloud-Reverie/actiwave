@@ -1,7 +1,7 @@
 import { WORK_STEP_VALUES, type WorkProgress, type WorkStepKey } from "./creator";
 
 /**
- * 作品进度变成五步和「下一步」(ADR-093):只看作品里真实有的东西。
+ * 作品进度变成五步和「下一步」(ADR-094):只看作品里真实有的东西。
  * 一步算做完,要它自己的条件够了、前面几步也都过了(不会出现第 2 步没做完、第 3 步已经打勾)。
  */
 export interface WorkCounts {

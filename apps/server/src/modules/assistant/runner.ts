@@ -11,7 +11,7 @@
  * - 动作轮(ADR-088):用户确认了一张卡,这一轮不调模型,按卡执行(补翻),每批推一条 action 事件,花费记在生成那一项。
  * - skill_draft(ADR-088)调起草技能,稿子和写类工具一样暂存;起草的费用记在这一轮名下的生成那一项,和对话的费用一起算软上限。
  * - memo_save(ADR-088)当场改这个对话的创作备忘;用户开着直接应用时,这一轮正常结束后待应用的那一批全是文字修改就自动应用。
- * - wiki_search 查凌波 Wiki、wiki_miss 记下没有答案的问题(ADR-093);不在作品里的对话只有这两样和 ask_user,没有工作副本。
+ * - wiki_search 查凌波 Wiki、wiki_miss 记下没有答案的问题(ADR-094);不在作品里的对话只有这两样和 ask_user,没有工作副本。
  * 用户消息在发起时已经落库,内核总是从历史续跑。
  */
 import { Injectable } from "@nestjs/common";
@@ -187,7 +187,7 @@ export class AssistantRunner {
       const candidates = localRoute
         ? [await this.llm.localKernelCandidate(localRoute)]
         : await this.llm.kernelCandidates(ASSISTANT_SKILL, KERNEL_PROTOCOLS);
-      // 不在作品里的对话没有工作副本,只有查 Wiki 和提问(ADR-093)
+      // 不在作品里的对话没有工作副本,只有查 Wiki 和提问(ADR-094)
       const edit = run.projectId ? await this.editBox(run) : null;
       const voice = voiceOfRun(run);
       const systemPrompt = edit ? buildSystemPrompt(voice.source, voice.traits) : buildOutsidePrompt(voice.source);

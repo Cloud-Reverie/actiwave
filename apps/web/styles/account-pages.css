@@ -106,7 +106,7 @@
     font-size: 24px;
   }
 }
-/* 「开始创作」的开通页(ADR-093):左边一幅画面,右边填邀请码 */
+/* 「开始创作」的开通页(ADR-094):左边一幅画面,右边填邀请码 */
 .site-content > .auth-page.join-page {
   grid-template-columns: minmax(0, 560px) minmax(0, 460px);
   gap: 56px;

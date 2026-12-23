@@ -1,6 +1,6 @@
 "use client";
 
-/** 「小秘书」后台各页共用的页签:设置、对话记录(审计,ADR-090)、没答上来的问题(ADR-093) */
+/** 「小秘书」后台各页共用的页签:设置、对话记录(审计,ADR-090)、没答上来的问题(ADR-094) */
 import { Tabs } from "@/components/tabs";
 
 export type AssistantTab = "settings" | "runs" | "questions";

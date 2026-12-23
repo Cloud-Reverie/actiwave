@@ -1,4 +1,4 @@
-/* 新手第一次进「我的作品」(ADR-093):一句话开始写 + 示例作品 */
+/* 新手第一次进「我的作品」(ADR-094):一句话开始写 + 示例作品 */
 .first-work {
   display: grid;
   grid-template-columns: minmax(0, 1.94fr) minmax(260px, 1fr);

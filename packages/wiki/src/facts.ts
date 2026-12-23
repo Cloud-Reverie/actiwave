@@ -1,5 +1,5 @@
 /**
- * Wiki 里随后台设置变化的数字(ADR-093):正文里写 ::live 的地方,页面和小秘书都用同一份 WikiFacts 填。
+ * Wiki 里随后台设置变化的数字(ADR-094):正文里写 ::live 的地方,页面和小秘书都用同一份 WikiFacts 填。
  * 没登录、没有套餐、没有可用的模型时,对应的部分是 null 或空,照样有一句说得通的话。
  */
 import { formatPoints } from "@actiwave/db/price";

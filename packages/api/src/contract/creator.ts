@@ -131,7 +131,7 @@ export const ProjectOverviewSchema: z.ZodType<ProjectOverview> = z.object({
   stats: z.object({ characters:z.number().int().nonnegative(), scenes:z.number().int().nonnegative(), items:z.number().int().nonnegative(), custom:z.number().int().nonnegative(), shots:z.number().int().nonnegative(), beats:z.number().int().nonnegative(), endings:z.number().int().nonnegative(), storylines:z.number().int().nonnegative(), variables:z.number().int().nonnegative() }),
 });
 
-// ---------- 作品进度(ADR-093) ----------
+// ---------- 作品进度(ADR-094) ----------
 
 /** 新手从写完故事到发布的五步 */
 export const WORK_STEP_VALUES = ["looks", "frames", "videos", "playtest", "publish"] as const;

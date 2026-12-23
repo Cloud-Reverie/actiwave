@@ -5,7 +5,7 @@ import { CurrentUser, type AuthUser } from "../../common/decorators/current-user
 import { ZodValidationPipe } from "../../common/pipes/zod-validation.pipe";
 import { SampleWorkService } from "./sample-work.service";
 
-/** 新手示例作品(ADR-093) */
+/** 新手示例作品(ADR-094) */
 @Controller("creator/sample")
 export class SampleWorkController {
   constructor(private readonly sample: SampleWorkService) {}

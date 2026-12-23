@@ -307,7 +307,7 @@
   margin-left: auto;
   text-align: right;
 }
-/* 做完了:左边是作品里那张选择卡的样子,右边先请他玩一遍文字版(ADR-093) */
+/* 做完了:左边是作品里那张选择卡的样子,右边先请他玩一遍文字版(ADR-094) */
 .wz-done {
   display: grid;
   grid-template-columns: minmax(0, 8fr) minmax(0, 7fr);

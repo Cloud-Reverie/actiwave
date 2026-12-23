@@ -1,4 +1,4 @@
-/** 试玩、发布前要改的地方(ADR-093):点过去的网址,和「两处」这样的数法 */
+/** 试玩、发布前要改的地方(ADR-094):点过去的网址,和「两处」这样的数法 */
 import type { PlayProblem } from "@actiwave/dsl";
 
 export function problemHref(projectId: string, target: PlayProblem["target"]): string {

@@ -298,7 +298,7 @@ describe("发布与消费域(e2e,ADR-028)", () => {
     expect(list.items.find((w: { id: string }) => w.id === projectId).remixable).toBe(true);
   });
 
-  it("新手示例:管理员选一部,新人打开就得到自己的一份,再打开还是那一份;不能复制了就看不到(ADR-093)", async () => {
+  it("新手示例:管理员选一部,新人打开就得到自己的一份,再打开还是那一份;不能复制了就看不到(ADR-094)", async () => {
     const boss = await app.inject({ method: "POST", url: "/api/auth/register", payload: { username: uniqueUsername("boss"), password: "password123" } });
     await app.get(UsersRepository).grantRole(boss.json().user.id, "admin");
     await app.get(CasbinService).reload();
@@ -372,7 +372,7 @@ describe("发布与消费域(e2e,ADR-028)", () => {
     expect(latest.json().bundle.meta.title).toBe("双视角测试");
   });
 
-  it("封面直接用刚出好的首帧(ADR-093):没采纳过也能选,发布出去玩家看得到;没出好的不行", async () => {
+  it("封面直接用刚出好的首帧(ADR-094):没采纳过也能选,发布出去玩家看得到;没出好的不行", async () => {
     const image = async (status: string) => {
       const [id, blob] = [randomUUID(), randomUUID()];
       await pg`insert into c_assets (id, project_id, kind, status, adopted, provenance, storage_key) values (${id}, ${projectId}, 'image', ${status}, false, ${pg.json({ beatId: "b_open" })}, ${`blobs/${id}.png`})`;

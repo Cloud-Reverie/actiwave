@@ -1,7 +1,7 @@
 /**
- * 0057 新手上手(ADR-093):已有作品里没挑过的图、没采纳的拍视频一次补齐,空白作品补上主线和「开始」,
+ * 0058 新手上手(ADR-094):已有作品里没挑过的图、没采纳的拍视频一次补齐,空白作品补上主线和「开始」,
  * 创作者自己挑过、采纳过的不改;回退只删迁移记录,再迁移不重复改。
- * 0058:作品的上手记录和 Wiki 没答上的问题,加一列一张表,回退还原结构。
+ * 0059:作品的上手记录和 Wiki 没答上的问题,加一列一张表,回退还原结构。
  */
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -10,10 +10,10 @@ import { describe, expect, it } from 'vitest';
 import { structureOf, withDatabase } from './migration-db';
 import { beat, j, JOURNAL, MIGRATIONS, migrateUpTo } from './pre-launch-db';
 
-const IDX = 57;
-const TAG = '0057_new_creator';
+const IDX = 58;
+const TAG = '0058_new_creator';
 
-describe('0057 新手上手', () => {
+describe('0058 新手上手', () => {
   it('没挑过的节点用最新一轮第一张;没采纳过的拍采纳生成好的视频;已有的选择不变', async () => {
     const journal = JSON.parse(await readFile(JOURNAL, 'utf8')) as { entries: Array<{ idx: number; tag: string; when: number }> };
     const entry = journal.entries.find((e) => e.tag === TAG)!;
@@ -122,9 +122,9 @@ describe('0057 新手上手', () => {
   });
 });
 
-describe('0058 上手记录和 Wiki 没答上的问题', () => {
+describe('0059 上手记录和 Wiki 没答上的问题', () => {
   it('已有作品补上空的上手记录;删了用户,问的问题留着;回退后结构和迁移前一样,再迁移也行', async () => {
-    const [idx, tag] = [58, '0058_wiki_and_guide'];
+    const [idx, tag] = [59, '0059_wiki_and_guide'];
     const journal = JSON.parse(await readFile(JOURNAL, 'utf8')) as { entries: Array<{ idx: number; tag: string; when: number }> };
     const entry = journal.entries.find((e) => e.tag === tag)!;
     expect(entry.idx).toBe(idx);

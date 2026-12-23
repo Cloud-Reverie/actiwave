@@ -224,7 +224,7 @@ describe("注册 / 登录 / me 全流程(e2e)", () => {
     expect(again.json().roles.sort()).toEqual(["creator", "user"]);
   });
 
-  it("开通页:说得出要不要邀请码;没填和填错各有各的话,已开通的不再校验(ADR-093)", async () => {
+  it("开通页:说得出要不要邀请码;没填和填错各有各的话,已开通的不再校验(ADR-094)", async () => {
     const join = await app.inject({ method: "GET", url: "/api/users/me/become-creator", headers: { authorization: `Bearer ${token}` } });
     expect(join.json()).toEqual({ mode: "open" }); // 测试环境没有配置邀请码
     const users = app.get(UsersService);

@@ -8,7 +8,7 @@ import { WikiService } from "../wiki/wiki.service";
 const FULL = 3;
 const FULL_SCORE = 0.45;
 
-/** 小秘书用的 Wiki(ADR-093):搜文章,数字按这位用户的套餐和现在的价格填好;没有答案的问题记下来 */
+/** 小秘书用的 Wiki(ADR-094):搜文章,数字按这位用户的套餐和现在的价格填好;没有答案的问题记下来 */
 @Injectable()
 export class AssistantWiki {
   constructor(

@@ -330,7 +330,7 @@
   letter-spacing: 2px;
 }
 
-/* 还不能试玩(ADR-093):要改的地方一条条列出来,点过去改 */
+/* 还不能试玩(ADR-094):要改的地方一条条列出来,点过去改 */
 .play-problems {
   min-height: 100dvh;
   box-sizing: border-box;

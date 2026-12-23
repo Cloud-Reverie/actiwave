@@ -1,6 +1,6 @@
 "use client";
 
-/** 发布页的「更多设置」(ADR-093):不设也能发布的几项,默认收起;一项一行,先写现在是什么样,右边是能做的事 */
+/** 发布页的「更多设置」(ADR-094):不设也能发布的几项,默认收起;一项一行,先写现在是什么样,右边是能做的事 */
 import { useId, useState, type ReactNode } from "react";
 import Link from "next/link";
 import type { ProjectDetail } from "@actiwave/api";

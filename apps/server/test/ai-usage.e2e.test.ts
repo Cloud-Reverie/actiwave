@@ -203,7 +203,7 @@ describe('创作端', () => {
   });
 });
 
-it('向导建作品:这一天里润色和生成的花费归到新作品上,别人的、更早的、已经归过的不动(ADR-093)', async () => {
+it('向导建作品:这一天里润色和生成的花费归到新作品上,别人的、更早的、已经归过的不动(ADR-094)', async () => {
   const wizard = { projectId: null, skill: 'wizard.design', kind: 'chat' as const, modelKey: chatModel, upstream: 'u-chat', costMilli: 30, costMicro: 30_000 };
   await ledger([
     { ...wizard, skill: 'wizard.polish' },

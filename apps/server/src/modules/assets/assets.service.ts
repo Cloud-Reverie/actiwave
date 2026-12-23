@@ -328,7 +328,7 @@ export class AssetsService implements OnModuleInit {
   }
 
   /**
-   * 「画面与视频」(整改计划 1.2;第 2A 期改成画布板口径):全部分镜的拍(按剧情顺序,ADR-093),
+   * 「画面与视频」(整改计划 1.2;第 2A 期改成画布板口径):全部分镜的拍(按剧情顺序,ADR-094),
    * 每拍带首帧口上的节点和图、那个 AI 图片节点最新一轮的候选、最新视频任务。墙上挑图、重出都是对那个节点操作。
    */
   async frameWall(user: AuthUser, projectId: string): Promise<FrameWall> {
@@ -377,7 +377,7 @@ export class AssetsService implements OnModuleInit {
     const rounds = latestRoundByNode(rows);
     const videoRows = rows.filter((r) => r.kind === "video");
     const videos = latestByBeat(videoRows);
-    // 没选定视频的拍播最新生成好的那段(和播放数据同一条规则,ADR-093)
+    // 没选定视频的拍播最新生成好的那段(和播放数据同一条规则,ADR-094)
     const newest = latestByBeat(videoRows.filter((r) => r.adopted && r.status === "ready" && r.storageKey));
     const playingOf = (slug: string, beat: ShotDoc["beats"][number]): FrameWallItem["playing"] => {
       if (beat.video === null) return null;
@@ -1271,7 +1271,7 @@ export class AssetsService implements OnModuleInit {
   }
 
   /**
-   * 拍的视频受理时就定好在素材库里的位置和名字(ADR-093):生成好即采纳,采纳那一步在 agent 里完成,
+   * 拍的视频受理时就定好在素材库里的位置和名字(ADR-094):生成好即采纳,采纳那一步在 agent 里完成,
    * 不再经过 adopt。建目录要在受理事务之外先做,免得攥着资产锁去等作品锁。
    */
   async beatVideoFiling(projectId: string, shotTitle: string, beatNo: number): Promise<{ folderId: string; displayName: string }> {

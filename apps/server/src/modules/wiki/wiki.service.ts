@@ -10,7 +10,7 @@ import { creatorJoinMode } from "../users/creator-join";
 export const FACT_VIDEO_SECONDS = 4;
 
 /**
- * 凌波 Wiki 的实时数字(ADR-093):文章页和小秘书读同一份,都来自后台现在的配置。
+ * 凌波 Wiki 的实时数字(ADR-094):文章页和小秘书读同一份,都来自后台现在的配置。
  * 哪一项读不到就空着,文章照样能看;读不到的原因记日志。
  */
 @Injectable()

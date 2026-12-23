@@ -1111,7 +1111,7 @@ export class ProjectsService {
       const whole = !ref!.variant && !Array.isArray((row!.provenance as { items?: unknown } | null)?.items);
       return { url: storage.publicUrl(storageKey), ...(whole ? { asset: ref!.assetId } : {}) };
     };
-    // 每拍实际放的视频:拍上显式引用优先,null=明确不放,缺省沿用该拍最新生成好的 AI 视频(生成好即采纳,ADR-093)
+    // 每拍实际放的视频:拍上显式引用优先,null=明确不放,缺省沿用该拍最新生成好的 AI 视频(生成好即采纳,ADR-094)
     const videoOf = (shotId: string, b: Pick<Shot, "beats">["beats"][number]): string | null =>
       b.video === null ? null : (b.video?.assetId ?? aiVideoOf.get(`${shotId}/${b.id}`) ?? null);
     const videoIds = shots.flatMap((sh) => sh.beats.flatMap((b) => videoOf(sh.id, b) ?? []));
@@ -1308,7 +1308,7 @@ export class ProjectsService {
         title: s.title,
         beats: s.beats.map((b, i) => {
           const videoUrl = beatVideoOf(s.id, b);
-          // 没有视频就显示首帧(ADR-093);有视频的不带,免得发布包和导出多装一份图
+          // 没有视频就显示首帧(ADR-094);有视频的不带,免得发布包和导出多装一份图
           const frameUrl = videoUrl ? null : media.get(s.id)?.frameUrls[i];
           const voices = voicesOf(b);
           return { ...bundleBeat(b), ...(videoUrl ? { videoUrl } : {}), ...(frameUrl ? { frameUrl } : {}), ...(voices ? { voices } : {}) };
@@ -1606,7 +1606,7 @@ export class ProjectsService {
     const codex = await this.repo.listCodex(id), shotRows = await this.repo.listShotRows(id), lines = await this.repo.listStorylineRows(id);
     // 画布板(第 2A 期):已连线的部分进源快照,它引用的图收进这个版本的文件清单和快照素材,只供改编复制,不进发布包。
     // 发布时不能用的图(没就绪、删了、还在生成)不拦发布,这条线不进快照;能不能用和生成时取图同一条规则,文件要已登记
-    // 封面和标题图也可以直接用出好的画面(ADR-093):不用先采纳
+    // 封面和标题图也可以直接用出好的画面(ADR-094):不用先采纳
     const pictureIds = [owned.coverAssetId, owned.titleImageAssetId].filter((x): x is string => Boolean(x));
     const boardRefIds = [...new Set([...pictureIds, ...shotRows.flatMap(s => boardImageRefs(readShotDoc(s.id, { doc: s.doc, board: s.board }).board).map(r => r.assetId))])].filter(x => ASSET_ID_RE.test(x));
     const boardRows = boardRefIds.length ? await this.repo.conn.select().from(cAssets).where(and(eq(cAssets.projectId, id), inArray(cAssets.id, boardRefIds))) : [];

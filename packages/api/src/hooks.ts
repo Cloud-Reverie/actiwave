@@ -323,7 +323,7 @@ export const creatorProjectQueries = {
     queryOptions({ queryKey: [...creatorProjectsQueryRoot, id, "frame-wall"], queryFn: () => api.creatorFrameWall(id) }),
 };
 
-/** 作品做到哪儿了(ADR-093):侧栏、概览、发布页共用一份缓存;有拍在出图、做视频时隔几秒刷新 */
+/** 作品做到哪儿了(ADR-094):侧栏、概览、发布页共用一份缓存;有拍在出图、做视频时隔几秒刷新 */
 export function useWorkProgress(id: string) {
   return useQuery({
     ...creatorProjectQueries.progress(id),
@@ -342,7 +342,7 @@ export function useMarkProgress(id: string) {
 }
 
 /**
- * 这几拍要花多少点、分成哪几类(「约 57 点」和开始前的确认,ADR-093):拿批量生成的汇总来算,只看不受理;
+ * 这几拍要花多少点、分成哪几类(「约 57 点」和开始前的确认,ADR-094):拿批量生成的汇总来算,只看不受理;
  * 各拍的内容或设置变了会重新算。opts 是这一批临时换的额度池、出图模型。
  */
 export function useBatchEstimate(
@@ -664,7 +664,7 @@ export function useCreatorFrameWall(projectId: string) {
       const items = q.state.data?.items ?? [];
       const busy = items.some((i) =>
         [i.video?.status, ...i.candidates.map((c) => c.status)].some((st) => st === "pending" || st === "generating") ||
-        // 图刚出好、首帧口还没跟上(先出好的那张由平台自动用上,ADR-093):再拉一次就有
+        // 图刚出好、首帧口还没跟上(先出好的那张由平台自动用上,ADR-094):再拉一次就有
         (i.first.kind === "ai" && !i.first.picked && i.candidates.some((c) => c.status === "ready")),
       );
       return busy ? 5000 : false;

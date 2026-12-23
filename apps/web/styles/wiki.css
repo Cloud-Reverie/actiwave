@@ -1,4 +1,4 @@
-/* 凌波 Wiki(ADR-093):首页、文章页、手机版,以及全站通用的名词小窗 */
+/* 凌波 Wiki(ADR-094):首页、文章页、手机版,以及全站通用的名词小窗 */
 .site-nav-link[aria-current="page"] {
   color: var(--action);
   font-weight: 700;

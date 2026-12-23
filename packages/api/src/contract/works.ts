@@ -236,7 +236,7 @@ export const worksPlayEventsEndpoint = defineEndpoint({
 });
 
 /**
- * 新手示例作品(ADR-093):管理员从公开、开放改编的作品里选一部,第一次进「我的作品」的人看得到。
+ * 新手示例作品(ADR-094):管理员从公开、开放改编的作品里选一部,第一次进「我的作品」的人看得到。
  * 点「打开看看」就复制成自己的一份,已经有一份时直接打开那一份。
  */
 export const SampleWorkSchema = z.object({

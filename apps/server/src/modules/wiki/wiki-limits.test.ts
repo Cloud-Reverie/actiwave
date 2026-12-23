@@ -1,4 +1,4 @@
-/** Wiki 里写死的数字要和代码里真正生效的一样(ADR-093):改了规则忘了改文章,这里会红 */
+/** Wiki 里写死的数字要和代码里真正生效的一样(ADR-094):改了规则忘了改文章,这里会红 */
 import { describe, expect, it } from "vitest";
 import { BOARD_BATCH_MAX } from "@actiwave/api";
 import { ChoiceCard } from "@actiwave/dsl";

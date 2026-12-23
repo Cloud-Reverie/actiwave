@@ -147,7 +147,7 @@ export class ProjectsController {
     return this.projects.overview(user,id);
   }
 
-  /** 作品做到哪儿了(ADR-093) */
+  /** 作品做到哪儿了(ADR-094) */
   @Get(":id/progress")
   workProgress(@CurrentUser() user: AuthUser, @Param("id", new ZodValidationPipe(z.uuid())) id: string): Promise<WorkProgress> {
     return this.progress.get(user, id);

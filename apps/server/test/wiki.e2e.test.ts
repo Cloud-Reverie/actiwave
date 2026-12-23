@@ -15,7 +15,7 @@ import { cost, createChannel, createModel, setSkillModels, snapshotSkill } from 
 import { joinPlan, resetControl } from "./credit-fixtures";
 
 /**
- * 凌波 Wiki(ADR-093):会变的数字;小秘书翻 Wiki 回答、不在作品里的对话、没答上来的问题和后台处理。
+ * 凌波 Wiki(ADR-094):会变的数字;小秘书翻 Wiki 回答、不在作品里的对话、没答上来的问题和后台处理。
  */
 const db = createDb(process.env.DATABASE_URL!, 2);
 let app: NestFastifyApplication;

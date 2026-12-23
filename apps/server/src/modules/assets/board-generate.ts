@@ -706,7 +706,7 @@ export class BoardGenerateService {
   }
 
   /**
-   * 点数不够一次做完时换哪个视频模型(ADR-093):技能顺序里创作者能选的模型,每档分辨率各算一遍这一批,
+   * 点数不够一次做完时换哪个视频模型(ADR-094):技能顺序里创作者能选的模型,每档分辨率各算一遍这一批,
    * 够全部做完的里面取总价最高的那档(同样做得完,画质好的优先)。这一批有拍因此做不了的不算。
    */
   private async cheaperVideo(ctx: BatchContext, userId: string, input: BoardBatchCall, planned: BatchPlanned[], shots: Map<string, { doc: ShotDoc }>) {

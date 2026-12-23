@@ -61,7 +61,7 @@ export function CreateShell({ children }: { children: ReactNode }) {
       {/* 作品一级页面带底部标签栏(手机竖屏显示,ADR-052);分镜工作台是下一层,不带 */}
       {tabProject && <ProjectTabBar projectId={tabProject} />}
       {dockProject && <AssetDock key={dockProject} projectId={dockProject} surface={surface} />}
-      {/* 小秘书面板(ADR-086),桌面占右侧一列;不在作品里时只回答平台怎么用(ADR-093) */}
+      {/* 小秘书面板(ADR-086),桌面占右侧一列;不在作品里时只回答平台怎么用(ADR-094) */}
       <AssistantHost projectId={projectId && projectId !== "new" ? projectId : null} />
     </div>
   );

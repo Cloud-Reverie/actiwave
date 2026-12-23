@@ -436,7 +436,7 @@ export class ApiError extends Error {
   readonly detail: string;
   /** 「我的 Codex」失败时才有 */
   readonly localModel?: LocalModelProblem;
-  /** 试玩、发布被拦时要改的地方(ADR-093) */
+  /** 试玩、发布被拦时要改的地方(ADR-094) */
   readonly problems: PlayProblem[];
 
   constructor(status: number, message: string, issues: ApiIssue[] = [], localModel?: LocalModelProblem, problems: PlayProblem[] = []) {

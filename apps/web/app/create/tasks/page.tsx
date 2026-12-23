@@ -600,7 +600,7 @@ function TaskDetail({ task }: { task: AssetTask }) {
                     : `采纳并挂到「${task.entityName}」${task.slot ? ` · ${slotLabel(task.slot)}` : ""}`}
               </button>
             ) : task.kind === "video" && adopted ? null : (
-              // 没有实体可挂:图存进素材库的 AI 目录,别处也能选;视频出好就自动用上(ADR-093),只有早先没用上的那几段还有按钮
+              // 没有实体可挂:图存进素材库的 AI 目录,别处也能选;视频出好就自动用上(ADR-094),只有早先没用上的那几段还有按钮
               <button
                 type="button"
                 className="task-adopt-btn"

@@ -30,7 +30,7 @@ function CreditsBadge() {
   );
 }
 
-/** 作品入口右边的真实进度(ADR-093):人物有几个定了长相,几拍有画面;做完了打勾 */
+/** 作品入口右边的真实进度(ADR-094):人物有几个定了长相,几拍有画面;做完了打勾 */
 function ProgressBadge({ page, progress }: { page: ProjectPage["key"]; progress: WorkProgress }) {
   const { counts: c, steps } = workSteps(progress);
   const done = (title: string) => (

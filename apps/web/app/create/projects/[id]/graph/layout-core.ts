@@ -257,7 +257,7 @@ export function genId(prefix: string): string {
 }
 
 /**
- * 新加的分镜、结局自动接在哪里(ADR-093):「开始」还没有去向就接在开始后面;
+ * 新加的分镜、结局自动接在哪里(ADR-094):「开始」还没有去向就接在开始后面;
  * 否则全图恰好只有一个走到头的分镜(没有连线,也没有选项跳走)时接在它后面。拿不准就不接,留给创作者连。
  */
 export function openEndOf(graph: Graph, choices: ReadonlyArray<{ from: string }>): string | undefined {

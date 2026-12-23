@@ -106,7 +106,7 @@ export type BundleBeat = Omit<Beat, "dialogue" | "videoprompt"> & { dialogue: Pl
 
 export type PlayBeat = BundleBeat & {
   videoUrl?: string;
-  /** 没有视频的拍显示的首帧图(ADR-093);有视频的拍不带,旧包没有 */
+  /** 没有视频的拍显示的首帧图(ADR-094);有视频的拍不带,旧包没有 */
   frameUrl?: string;
   voices?: (PlayVoice | null)[];
   /**

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { defineEndpoint, type EndpointDef } from "./common";
 
 /**
- * 凌波 Wiki(ADR-093):文章在 packages/wiki 里跟着代码走,接口只给会变的数字。
+ * 凌波 Wiki(ADR-094):文章在 packages/wiki 里跟着代码走,接口只给会变的数字。
  * 没登录也能看文章,这时 plan / left / 价格都是空的。形状和 @actiwave/wiki 的 WikiFacts 一致。
  */
 export const WikiFactsSchema = z.object({

@@ -302,7 +302,7 @@ describe("视频生成 e2e(ADR-027)", () => {
   });
 
   let originalVideoUrl: string;
-  it("拍的视频生成好就能用(ADR-093):不用采纳,素材库 AI 根目录里就有,名字带分镜和拍号", async () => {
+  it("拍的视频生成好就能用(ADR-094):不用采纳,素材库 AI 根目录里就有,名字带分镜和拍号", async () => {
     originalVideoUrl = (await app.inject({ method: "GET", url: `/api/creator/projects/${projectId}/assets/${videoAssetId}`, headers: { authorization: `Bearer ${token}` } })).json().url;
     const lib = await app.inject({
       method: "GET",

@@ -10,7 +10,7 @@ import type { ReactNode } from "react";
 /** 去作品里、在面板中打开这段对话(页面读到 ?assistant= 就打开面板并切到这段对话);不在作品里的对话在「我的作品」打开 */
 export const threadHref = (project: { id: string } | null, threadId: string) => `/create/projects${project ? `/${project.id}` : ""}?assistant=${threadId}`;
 
-/** 不属于任何作品的对话(ADR-093),作品名的位置写这个 */
+/** 不属于任何作品的对话(ADR-094),作品名的位置写这个 */
 export const NO_WORK = "不在作品里";
 
 const TONES = ["mystery", "xianxia", "family", "history", "scifi"] as const;

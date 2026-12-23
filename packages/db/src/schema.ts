@@ -250,9 +250,9 @@ export const cProjects = pgTable("c_projects", {
    * 一部作品定一次;拍上单独选的(画布板 beats[].gen)优先,都没定时用后台路由。读写经 readGenDefaults。
    */
   genDefaults: jsonb("gen_defaults").notNull().default({}),
-  /** 概览「下一步」记着的两件事(ADR-093):创作者跳过的步骤、上次把草稿从头试玩的时间;其余进度都从作品内容算。@actiwave/api ProjectGuide,读经 readProjectGuide */
+  /** 概览「下一步」记着的两件事(ADR-094):创作者跳过的步骤、上次把草稿从头试玩的时间;其余进度都从作品内容算。@actiwave/api ProjectGuide,读经 readProjectGuide */
   guide: jsonb("guide").notNull().default({}),
-  /** 新手示例(ADR-093):管理员选的一部公开作品,第一次进「我的作品」的人点开就得到自己的一份。最多一部 */
+  /** 新手示例(ADR-094):管理员选的一部公开作品,第一次进「我的作品」的人点开就得到自己的一份。最多一部 */
   sample: boolean("sample").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -293,7 +293,7 @@ export const cLocalizations = pgTable(
 export type LocalizationRow = typeof cLocalizations.$inferSelect;
 
 /**
- * 在凌波 Wiki 里没找到答案的问题(ADR-093):小秘书翻了 Wiki 没找到的记下来,后台看着补内容。
+ * 在凌波 Wiki 里没找到答案的问题(ADR-094):小秘书翻了 Wiki 没找到的记下来,后台看着补内容。
  * 只记问题本身,不记对话;人删号后问题留着,不再对得上人。handledAt = 管理员处理过了
  */
 export const cWikiQuestions = pgTable(

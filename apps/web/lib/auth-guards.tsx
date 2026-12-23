@@ -65,7 +65,7 @@ export function RequireAccess({
     return <p className="form-error">权限校验失败，请刷新重试</p>;
   }
   if (!can.data.allowed) {
-    // 不是创作者点了「开始创作」:当场开通,开通后就是要去的那一页(ADR-093)
+    // 不是创作者点了「开始创作」:当场开通,开通后就是要去的那一页(ADR-094)
     if (area === "/create") return <JoinCreator />;
     return (
       <div className="auth-card">

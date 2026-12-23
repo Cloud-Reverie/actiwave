@@ -1,4 +1,4 @@
-/* 发布页(ADR-093):左边填三样,右边发布前看一眼 */
+/* 发布页(ADR-094):左边填三样,右边发布前看一眼 */
 .publish-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 340px;

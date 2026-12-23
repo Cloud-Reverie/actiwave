@@ -328,7 +328,7 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
   const media = useBeatMedia(projectId, shown);
   const images = useBoardImages(projectId, shotId, shown, s.entities);
   const videos = useBoardVideos(projectId);
-  // AI 图片出好时,平台把先出好的那张写进画布(ADR-093):手上的内容还没有它,就重新拉一次
+  // AI 图片出好时,平台把先出好的那张写进画布(ADR-094):手上的内容还没有它,就重新拉一次
   const { catchUp } = s;
   const arrived = (shown?.board.nodes ?? []).flatMap((n) => (n.kind === "imageAi" && !n.picked ? images.aiNode(n.id).arrived ?? [] : [])).join();
   useEffect(() => {

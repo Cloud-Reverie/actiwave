@@ -223,7 +223,7 @@ export const BecomeCreatorSchema = z
 export type BecomeCreatorInput = z.infer<typeof BecomeCreatorSchema>;
 
 /**
- * 自助开通创作者现在怎么走(ADR-093,「开始创作」的开通页按它显示):
+ * 自助开通创作者现在怎么走(ADR-094,「开始创作」的开通页按它显示):
  * code = 要填邀请码;open = 不用邀请码;closed = 没有开放,只能由管理员开通
  */
 export const CreatorJoinSchema = z.object({ mode: z.enum(["code", "open", "closed"]) });

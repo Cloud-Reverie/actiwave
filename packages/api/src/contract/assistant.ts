@@ -303,7 +303,7 @@ export const AssistantThreadDetailSchema = z.object({
 });
 export type AssistantThreadDetail = z.infer<typeof AssistantThreadDetailSchema>;
 
-/** 不在作品里的对话(ADR-093):只回答平台怎么用 */
+/** 不在作品里的对话(ADR-094):只回答平台怎么用 */
 export const ASSISTANT_OUTSIDE = "outside";
 /**
  * 对话列表:给了作品只看这部作品的(面板的历史),outside = 不在作品里的,不给就是全部(小秘书区);默认看进行中的。

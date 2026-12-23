@@ -137,7 +137,7 @@ export function SiteHeader() {
         </form>
       )}
       <span className="spacer" />
-      {/* 小秘书入口:这一页挂着小秘书时才有(ADR-086;ADR-093 起不在作品里也能问) */}
+      {/* 小秘书入口:这一页挂着小秘书时才有(ADR-086;ADR-094 起不在作品里也能问) */}
       {assistantHere && <AssistantEntry />}
       <Link className="btn btn-primary nav-create" href="/create/new">
         ＋ 开始创作

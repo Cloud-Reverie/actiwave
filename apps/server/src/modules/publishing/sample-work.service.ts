@@ -9,7 +9,7 @@ import { WorksService } from "./works.service";
 /** 能复制给别人的作品:公开、开放改编、当前版本留着可编辑的内容(和 WorksService.remix 的条件一致) */
 const usable = sql<boolean>`(${cProjects.status} = 'published' and ${cProjects.visibility} = 'public' and ${cProjects.allowRemix} and ${cProjectVersions.sourceSnapshot} is not null)`;
 
-/** 新手示例作品(ADR-093):管理员选一部公开作品,新手打开时复制成自己的一份 */
+/** 新手示例作品(ADR-094):管理员选一部公开作品,新手打开时复制成自己的一份 */
 @Injectable()
 export class SampleWorkService {
   constructor(private readonly works: WorksService) {}

@@ -292,7 +292,7 @@ describe("画面与视频与批量生成 e2e(第 2A 期)", () => {
     expect(ledger).toEqual([{ origin: "assistant", origin_ref: runId }]);
   });
 
-  it("整批换一个视频模型(ADR-093):点数不够时汇总给出够做完的最好一档,照它受理只影响这一批;够用时不提", async () => {
+  it("整批换一个视频模型(ADR-094):点数不够时汇总给出够做完的最好一档,照它受理只影响这一批;够用时不提", async () => {
     const [good, small] = [cost.clip({ "6s": 1000, "10s": 2000 }), cost.clip({ "6s": 100, "10s": 200 })];
     const goodKey = await createModel(app, admin, { channelId: await createChannel(app, admin, { protocol: "mock" }), upstream: "wall-good", modality: "video", cost: good, scope: "creator" });
     const smallKey = await createModel(app, admin, { channelId: await createChannel(app, admin, { protocol: "mock" }), upstream: "wall-small", modality: "video", cost: small, scope: "creator" });
@@ -331,7 +331,7 @@ describe("画面与视频与批量生成 e2e(第 2A 期)", () => {
     expect(res.items.map((i: { characters: string[] }) => i.characters)).toEqual([[], ["nemo"], []]);
   });
 
-  it("作品做到哪儿了(ADR-093):进度从内容里算,跳过的步骤和试玩时间记在作品上、不动版本号", async () => {
+  it("作品做到哪儿了(ADR-094):进度从内容里算,跳过的步骤和试玩时间记在作品上、不动版本号", async () => {
     const url = `/api/creator/projects/${projectId}/progress`;
     const read = async () => (await app.inject({ method: "GET", url, headers: creator })).json();
     const revision = async () => (await app.inject({ method: "GET", url: `/api/creator/projects/${projectId}`, headers: creator })).json().revision;
@@ -355,7 +355,7 @@ describe("画面与视频与批量生成 e2e(第 2A 期)", () => {
     expect((await read()).playtest).toBe("stale");
   });
 
-  it("按剧情顺序排(ADR-093):后建的分镜接在前面就排在前面,结局在分镜后面,没接上的放最后", async () => {
+  it("按剧情顺序排(ADR-094):后建的分镜接在前面就排在前面,结局在分镜后面,没接上的放最后", async () => {
     const shot = async (title: string) => {
       const id = (await app.inject({ method: "POST", url: `/api/creator/projects/${projectId}/shots`, headers: creator, payload: { title } })).json().id as string;
       const beats = [{ id: `beat_${id.slice(-6)}`, description: title, durationMs: 6000, dialogue: [] }];

@@ -15,7 +15,7 @@ export function loginHref(next?: string | null): string {
   return target && target !== "/" ? `/login?next=${encodeURIComponent(target)}` : "/login";
 }
 
-/** 注册页地址:和登录页一样带着要去的页面,注册完接着去(ADR-093) */
+/** 注册页地址:和登录页一样带着要去的页面,注册完接着去(ADR-094) */
 export function registerHref(next?: string | null): string {
   return loginHref(next).replace("/login", "/register");
 }
