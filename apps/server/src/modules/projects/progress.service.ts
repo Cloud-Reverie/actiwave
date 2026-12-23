@@ -62,7 +62,7 @@ export class ProgressService {
     return this.get(user, id);
   }
 
-  /** 玩家看得到的东西最近一次变动:分镜(改剧本、换图)、剧情图、出好的视频 */
+  /** 玩家看得到的东西最近一次变动:分镜(改剧本、换图)、剧情图、出好的视频、平台自动用上的图(那一下不动分镜的 updatedAt) */
   private async changedAt(id: string): Promise<Date> {
     const latest = async (rows: Promise<Array<{ at: string | null }>>) => new Date((await rows)[0]?.at ?? 0);
     const times = await Promise.all([
@@ -70,6 +70,9 @@ export class ProgressService {
       latest(this.repo.conn.select({ at: sql<string | null>`max(${cStoryboardMaps.updatedAt})` }).from(cStoryboardMaps).where(eq(cStoryboardMaps.projectId, id))),
       latest(this.repo.conn.select({ at: sql<string | null>`max(${cAssets.updatedAt})` }).from(cAssets)
         .where(and(eq(cAssets.projectId, id), eq(cAssets.kind, "video"), eq(cAssets.adopted, true), eq(cAssets.status, "ready"), sql`${cAssets.provenance} ? 'beatId'`))),
+      latest(this.repo.conn.select({ at: sql<string | null>`max(${cAssets.updatedAt})` }).from(cAssets)
+        .where(and(eq(cAssets.projectId, id), eq(cAssets.kind, "image"), eq(cAssets.status, "ready"), sql`${cAssets.id}::text in (
+          select n->'picked'->>'assetId' from ${cShots} s, jsonb_array_elements(case when jsonb_typeof(s.board->'nodes') = 'array' then s.board->'nodes' else '[]'::jsonb end) n where s.project_id = ${id})`))),
     ]);
     return times.reduce((a, b) => (b > a ? b : a));
   }

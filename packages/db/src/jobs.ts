@@ -152,7 +152,7 @@ async function pickFirstImage(tx: JobTransaction, node: { projectId: string; sho
   const target = board?.nodes?.find((n) => n.id === node.nodeId);
   if (!board || !target || target.kind !== 'imageAi' || target.picked) return;
   const nodes = board.nodes!.map((n) => (n === target ? { ...n, picked: { assetId } } : n));
-  await tx.update(cShots).set({ board: { ...board, nodes }, revision: sql`${cShots.revision} + 1`, updatedAt: new Date() }).where(where);
+  await tx.update(cShots).set({ board: { ...board, nodes }, revision: sql`${cShots.revision} + 1` }).where(where);
 }
 
 /** 结果与资产投影共用事务,所有路径遵循 asset→execution 的锁顺序(要写分镜的先锁作品)。 */

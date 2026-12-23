@@ -180,18 +180,20 @@ it("概览统计真实实体、拍、结局与变量，重复读取不写数据"
     await pg`select revision,updated_at from c_projects where id=${id}`,
   ).toEqual(before);
 });
-it("空概览不会懒创建剧情线；他人和匿名不可读取", async () => {
+it("空概览只有建作品时的那条主线，看概览不会再建；他人和匿名不可读取", async () => {
   const r = await app.inject({
     method: "GET",
     url: `/api/creator/projects/${empty}/overview`,
     headers: auth,
   });
-  expect(Object.values(r.json().stats)).toEqual(Array(9).fill(0));
+  const { storylines, ...rest } = r.json().stats;
+  expect(storylines).toBe(1);
+  expect(Object.values(rest)).toEqual(Array(8).fill(0));
   expect(
     (
       await pg`select count(*)::int as n from c_storyboard_maps where project_id=${empty}`
     )[0]!.n,
-  ).toBe(0);
+  ).toBe(1);
   expect(
     (
       await app.inject({
