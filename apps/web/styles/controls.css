@@ -1198,6 +1198,10 @@ button.ghost {
 .asset-dock-tab:hover {
   color: var(--wave-bright);
 }
+/* 弹层、确认框、收起式导航打开时,资产栏和标签退到它们的遮罩下面(遮罩 z-index 55–79) */
+body:has(.shc-modal-mask, .shc-confirm-mask, .style-panel-backdrop, .sidebar-backdrop) .asset-dock-host > :is(.asset-dock, .asset-dock-tab) {
+  z-index: 50;
+}
 /* 拖放目标高亮(槽位行、分镜画面、拍列表) */
 .asset-drop-over {
   outline: 2px dashed var(--wave);

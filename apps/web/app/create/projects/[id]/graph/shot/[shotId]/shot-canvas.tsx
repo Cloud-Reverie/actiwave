@@ -14,7 +14,7 @@
  * - 第 6 期:手机上不是画布,换成 phone/ 里的列表和全屏详情;保存、撤销、上传、生成仍都在这个文件里。
  * 第 2B 期切换:旧分镜页(分镜表、侧滑面板、关系视图、提示词弹窗)删除,这一页换到原地址。
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useTransitionRouter } from "next-view-transitions";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
@@ -104,6 +104,7 @@ import { EditLangSwitch, useEditLang } from "@/components/edit-language";
 import { Loading } from "@/components/loading";
 import { islandFrameProps } from "@/lib/island-theme";
 import { useFormFactor } from "@/lib/form-factor";
+import { useAssistantDockWidth } from "@/lib/assistant-dock";
 import { langName } from "@/lib/localization";
 import { useTranslationDesk } from "@/lib/translation-desk";
 import { codexTypeLabel } from "../../../codex/codex-parts";
@@ -205,6 +206,9 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
   const router = useTransitionRouter();
   const qc = useQueryClient();
   const formFactor = useFormFactor();
+  // 弹层与确认框的遮罩只盖内容区:小秘书停靠时让出它那一列(shot-canvas.css)
+  const assistantWidth = useAssistantDockWidth();
+  const pageStyle = { "--assistant-dock-width": `${assistantWidth}px` } as CSSProperties;
   const phone = formFactor === "phone";
   /** 手机上不是画布:竖屏是列表和全屏详情,横屏只看(方案第 6 期,phone/) */
   const land = formFactor === "phone-l";
@@ -1387,7 +1391,7 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
 
   if (s.query.isError) {
     return (
-      <div className="graph-page shc-page">
+      <div className="graph-page shc-page" style={pageStyle}>
         <div className="graph-empty">
           <h3>读不到这个分镜</h3>
           <p>{s.query.error instanceof Error ? s.query.error.message : "请刷新再试"}</p>
@@ -1741,7 +1745,7 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
   }
 
   return (
-    <div className="graph-page shc-page" ref={rootRef}>
+    <div className="graph-page shc-page" ref={rootRef} style={pageStyle}>
       <div className="canvas-workspace-bar shc-bar">
         <div>
           <button type="button" className="shc-title" title="本镜属性" onClick={() => openEditor({ kind: "shot", id: shown.id })}>
