@@ -5,12 +5,17 @@
 import { Agent, type AgentEvent, type AgentMessage, type AgentTool, type StreamFn } from '@earendil-works/pi-agent-core';
 import { createAssistantMessageEventStream, createModels, createProvider, type AssistantMessage, type Message, type Model, type Usage } from '@earendil-works/pi-ai';
 import { openAICompletionsApi } from '@earendil-works/pi-ai/api/openai-completions.lazy';
+import { clampMaxTokensToContext } from '@earendil-works/pi-ai/api/simple-options';
 import { replyStream, scriptedStream } from './scripted';
 import type { CallMeter, KernelEvent, ResponderReply, KernelMessage, KernelModel, KernelOutcome, KernelRunOptions, KernelStop, KernelTool, KernelUsage } from './types';
 
 const PROVIDER_ID = 'actiwave';
 const DEFAULT_MAX_TOKENS = 8192;
 const DEFAULT_CONTEXT = 128_000;
+/** 上下文里留给这次输出的位置少于这么多就不再发起调用:思考加一次工具调用都写不完 */
+const MIN_OUTPUT_ROOM = 4096;
+/** 连续几步都在写工具参数时被截断就收尾:每一步都按输出上限计费,再试多半还是一样 */
+const MAX_TRUNCATED_STEPS = 2;
 
 export const ZERO_USAGE: KernelUsage = Object.freeze({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
 
@@ -108,6 +113,10 @@ function resultText(result: unknown): string {
   return content.filter((c) => c.type === 'text').map((c) => c.text ?? '').join('');
 }
 
+/** 输出被截断的那一步,Pi 把整步的工具调用都判为没执行;换成我们的话,告诉模型分批重发 */
+const truncatedCallText = (name: string) =>
+  `${name} 没有执行:这一步的输出到了长度上限,参数可能不完整,所以这一步的工具调用全都没有执行,也没有改动任何内容。请分几步重发,每一步少调用几个工具、少写一些思考。`;
+
 function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
@@ -135,12 +144,17 @@ export async function runKernel(opts: KernelRunOptions): Promise<KernelOutcome> 
   let endedBy: KernelStop | null = null;
   let terminated = false;
   let hookError: string | null = null;
+  let contextFull = false;
+  let truncatedSteps = 0;
   const settling: Array<Promise<void>> = [];
   const messages: KernelMessage[] = [];
   const toolNames = opts.tools.map((t) => t.name);
   const toolDefs = opts.tools.map((t) => ({ name: t.name, description: t.description, parameters: t.parameters }));
   // 要求停下的工具调用(ask_user 这类):一批工具全都要求停下时,本轮在这批之后结束
   const stopCalls = new Set<string>();
+  // 输出被截断、没有执行的工具调用
+  const truncatedCalls = new Set<string>();
+  const checksContext = opts.model.api === 'openai-completions' || opts.model.contextWindow !== undefined;
   // 最近一次模型调用的结算:afterStep 之前等它完成,钩子据此看到的累计费用包含这一步
   let stepSettled: Promise<void> = Promise.resolve();
 
@@ -148,11 +162,17 @@ export async function runKernel(opts: KernelRunOptions): Promise<KernelOutcome> 
   const streamFn: StreamFn = async (m, context, options) => {
     // 已经取消就不再发起调用(也不预占)
     if (options?.signal?.aborted || opts.signal?.aborted) return failedStream(m, '已取消', 'aborted');
+    // Pi 会按上下文剩下的位置压低输出上限,最低压到 1;在这里先算出来,不够用就不发起调用,预占也按压低后的算
+    const room = checksContext ? clampMaxTokensToContext(m, context, maxTokens) : maxTokens;
+    if (room < Math.min(maxTokens, MIN_OUTPUT_ROOM)) {
+      contextFull = true;
+      return failedStream(m, '对话太长,模型装不下了');
+    }
     const step = ++steps;
     const inputBytes = Buffer.byteLength(JSON.stringify(context.messages ?? []), 'utf8');
     let meter: CallMeter | void;
     try {
-      meter = await hooks.beforeCall?.({ step, inputBytes, maxTokens });
+      meter = await hooks.beforeCall?.({ step, inputBytes, maxTokens: room });
     } catch (err) {
       hookError = errorText(err);
       return failedStream(m, hookError);
@@ -169,7 +189,7 @@ export async function runKernel(opts: KernelRunOptions): Promise<KernelOutcome> 
           answered = await respond({ step, systemPrompt, messages, tools: toolDefs, ...(signal ? { signal } : {}) });
           return answered;
         }, signal)
-      : models.streamSimple(m, context, { ...options, maxTokens, ...(opts.model.supportsEffort && opts.effort ? { reasoning: opts.effort } : {}) });
+      : models.streamSimple(m, context, { ...options, maxTokens: room, ...(opts.model.supportsEffort && opts.effort ? { reasoning: opts.effort } : {}) });
     if (meter) {
       const done = (stream as { result(): Promise<AssistantMessage> }).result().then(async (msg) => {
         const u = usageOf(msg.usage);
@@ -207,6 +227,8 @@ export async function runKernel(opts: KernelRunOptions): Promise<KernelOutcome> 
       await stepSettled;
       const decision = await hooks.afterStep?.({ step: steps, usage: stepUsage, stopReason: msg.stopReason });
       if (decision === 'end') { endedBy = 'ended'; return { action: 'end' }; }
+      truncatedSteps = msg.stopReason === 'length' && turn.toolResults.length ? truncatedSteps + 1 : 0;
+      if (truncatedSteps >= MAX_TRUNCATED_STEPS) { endedBy = 'length'; return { action: 'end' }; }
       const wantsMore = turn.toolResults.length > 0 && !terminated;
       if (wantsMore && opts.maxSteps && steps >= opts.maxSteps) { endedBy = 'max_steps'; return { action: 'end' }; }
       return undefined;
@@ -226,8 +248,17 @@ export async function runKernel(opts: KernelRunOptions): Promise<KernelOutcome> 
         break;
       }
       case 'message_end':
+        // 没有发起调用的那条空回答不落库
+        if (contextFull && e.message.role === 'assistant') break;
         if (isPersisted(e.message)) {
           const message = e.message as unknown as KernelMessage;
+          if (message.role === 'assistant' && message.stopReason === 'length') {
+            for (const c of (e.message as AssistantMessage).content) if (c.type === 'toolCall') truncatedCalls.add(c.id);
+          }
+          // 改的就是 Pi 放进上下文的那条消息:落库的和模型下一步看到的一致
+          if (message.role === 'toolResult' && truncatedCalls.has(message.toolCallId as string)) {
+            message.content = [{ type: 'text', text: truncatedCallText(message.toolName as string) }];
+          }
           messages.push(message);
           await emit({ type: 'message', message });
           if (message.role === 'assistant') usage = addUsage(usage, usageOf((e.message as AssistantMessage).usage));
@@ -237,7 +268,8 @@ export async function runKernel(opts: KernelRunOptions): Promise<KernelOutcome> 
         await emit({ type: 'tool_start', callId: e.toolCallId, name: e.toolName, args: e.args });
         break;
       case 'tool_execution_end':
-        await emit({ type: 'tool_end', callId: e.toolCallId, name: e.toolName, isError: e.isError, text: resultText(e.result),
+        await emit({ type: 'tool_end', callId: e.toolCallId, name: e.toolName, isError: e.isError,
+          text: truncatedCalls.has(e.toolCallId) ? truncatedCallText(e.toolName) : resultText(e.result),
           details: (e.result as { details?: unknown } | undefined)?.details ?? null });
         break;
       case 'turn_end': {
@@ -272,6 +304,7 @@ export async function runKernel(opts: KernelRunOptions): Promise<KernelOutcome> 
   const tail = messages.at(-1) as unknown as AssistantMessage | undefined;
   const answered = tail?.role === 'assistant' && tail.stopReason === 'stop' && !tail.content.some((c) => c.type === 'toolCall');
   if (last?.stopReason === 'aborted' || (opts.signal?.aborted && !answered)) stop = 'aborted';
+  else if (contextFull) stop = 'context_full';
   else if (thrown || hookError || last?.stopReason === 'error') { stop = 'failed'; error = hookError ?? thrown ?? last?.errorMessage ?? '模型调用失败'; }
   else if (endedBy) stop = endedBy;
   else if (terminated) stop = 'terminated';

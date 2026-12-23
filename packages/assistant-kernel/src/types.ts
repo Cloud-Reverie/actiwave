@@ -24,6 +24,10 @@ export interface KernelModel {
   name?: string;
   /** 模型会不会先思考(决定要不要解析推理内容) */
   reasoning?: boolean;
+  /**
+   * 上下文长度(输入加输出,token)。openai-completions 不填按 128K 算;
+   * 装不下时本轮以 context_full 结束。scripted、responder 不填就不检查
+   */
   contextWindow?: number;
   /** 每次调用的输出上限(token),预占按它估;默认 8192 */
   maxTokens?: number;
@@ -74,6 +78,8 @@ export interface ScriptedReply {
   toolCalls?: Array<{ name: string; args: Record<string, unknown> }>;
   /** 用量;不填按字数估 */
   usage?: Partial<KernelUsage>;
+  /** 模拟输出到了上限被截断(stopReason 是 length) */
+  truncated?: boolean;
   /** 模拟出错:这次调用以错误结束 */
   error?: string;
 }
@@ -175,11 +181,12 @@ export interface KernelRunOptions {
  * - max_steps:到了步数上限
  * - ended:afterStep 要求结束(费用上限等)
  * - terminated:工具要求停下(等用户回答)
- * - length:输出被截断
+ * - length:输出被截断(连续两步写工具参数时被截断也算)
+ * - context_full:对话太长,模型的上下文里剩下的位置不够再回答一次;没有发起调用
  * - aborted:被取消
  * - failed:模型或系统出错
  */
-export type KernelStop = 'completed' | 'max_steps' | 'ended' | 'terminated' | 'length' | 'aborted' | 'failed';
+export type KernelStop = 'completed' | 'max_steps' | 'ended' | 'terminated' | 'length' | 'context_full' | 'aborted' | 'failed';
 
 export interface KernelOutcome {
   stop: KernelStop;

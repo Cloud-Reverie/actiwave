@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AICloudChatProvider, aicloudChatBase } from "./aicloud";
+import { AICloudChatProvider, aicloudChatBase, aicloudContextWindow } from "./aicloud";
 import { createChatProvider, supportsChat } from "./index";
 
 /** 假 fetch:记录请求,按 stream 返回 SSE 或 JSON(形状取自 2026-12-18 对 deepseek-v4.1-flash-1214 的真实响应) */
@@ -29,6 +29,13 @@ const chunk = (delta: Record<string, unknown>, completion: number, finish: strin
   });
 
 describe("AICloud 文本模型(OpenAI 兼容)", () => {
+  it("上下文长度按模型系列认,换日期版本、带厂商前缀都认;不认识的不猜", () => {
+    expect(aicloudContextWindow("deepseek-v4.1-flash-1214")).toBe(1_000_000);
+    expect(aicloudContextWindow("deepseek/deepseek-v4-pro")).toBe(1_000_000);
+    expect(aicloudContextWindow("qwen4-max")).toBe(1_000_000);
+    expect(aicloudContextWindow("glm-4.6v")).toBeUndefined();
+  });
+
   it("渠道填网关根、误填 /v1 或 /v3 都发到 {根}/v1/chat/completions", async () => {
     expect(aicloudChatBase("https://aicloud-api.jdocloud.com")).toBe("https://aicloud-api.jdocloud.com/v1");
     expect(aicloudChatBase("https://aicloud-api.jdocloud.com/v1/")).toBe("https://aicloud-api.jdocloud.com/v1");

@@ -97,7 +97,7 @@ export const AssistantRunSchema = z.object({
   threadId: z.string().uuid(),
   status: AssistantRunStatusSchema,
   /**
-   * 结束原因:completed / max_steps / cost_limit / terminated / length / repeat_error / cancelled / failed / interrupted;
+   * 结束原因:completed / max_steps / cost_limit / terminated / length / context_full / repeat_error / cancelled / failed / interrupted;
    * 我的 Codex 没做成时是 local_ 加原因(local_offline、local_lost、local_timeout、local_quota、local_codex、local_disabled…,ADR-092)
    */
   stopReason: z.string().nullable(),
