@@ -5,6 +5,7 @@ import { useEffect } from "react";
 import { workSteps, type WorkProgress } from "@actiwave/api";
 import { useCan, useCodexLinkStatus, useCreatorCredits, useWorkProgress } from "@actiwave/api/react";
 import { points } from "@/lib/usage-format";
+import { shortPoints } from "@/lib/credits-format";
 import { projectIdFromPath } from "@/lib/immersive";
 import { usePrefetchProjectTab } from "@/lib/project-prefetch";
 import { PROJECT_PAGES, projectPageOf, type ProjectPage } from "@/lib/project-nav";
@@ -24,8 +25,8 @@ function CreditsBadge() {
   const granted = data.pools.filter((p) => p.kind !== "compensation" && p.manualRank !== null).reduce((n, p) => n + p.grantedMpt, 0);
   const low = granted > 0 && data.generateMpt < granted / 10;
   return (
-    <span className={`menu-credits${low ? " low" : ""}`} title={low ? "可用于生成的点数不多了" : "可用于生成的点数"}>
-      {points(data.generateMpt)}
+    <span className={`menu-credits${low ? " low" : ""}`} title={`${low ? "可用于生成的点数不多了" : "可用于生成的点数"}：${points(data.generateMpt)}`}>
+      {shortPoints(data.generateMpt)}
     </span>
   );
 }

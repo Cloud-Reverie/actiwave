@@ -3,6 +3,7 @@
  * 顶栏点数胶囊、「我的额度」页和生成前选额度池共用。
  */
 import { SKILL_CATALOG, SKILL_CATEGORY_LABEL, skillLabel, type CreditPool } from "@actiwave/api";
+import { points } from "./usage-format";
 
 /** 额度池在两个发起方里的用法(卡片上的小标签) */
 export function poolUse(p: CreditPool): { text: string; tone: "wave" | "dream" | "grey" } {
@@ -53,4 +54,17 @@ export function pickOrder(pools: CreditPool[], who: "manual" | "assistant"): str
     .sort((a, b) => rank(a)! - rank(b)!)
     .map((p) => p.name)
     .filter((n) => (seen.has(n) ? false : (seen.add(n), true)));
+}
+
+/**
+ * 侧栏「我的额度」后面的短写法:侧栏只有 210px,完整的大数会把名称挤掉。
+ * 满一千点不带小数,满一万点写「万」,满一千万点写「亿」;一律向下取,不多报。
+ */
+export function shortPoints(mpt: number): string {
+  if (mpt < 1_000_000) return points(mpt);
+  if (mpt < 10_000_000) return `${Math.floor(mpt / 1000).toLocaleString("en-US")} 点`;
+  if (mpt < 1_000_000_000) return `${Math.floor(mpt / 1_000_000) / 10}万 点`;
+  if (mpt < 10_000_000_000) return `${Math.floor(mpt / 10_000_000)}万 点`;
+  if (mpt < 1_000_000_000_000) return `${Math.floor(mpt / 10_000_000_000) / 10}亿 点`;
+  return `${Math.floor(mpt / 100_000_000_000)}亿 点`;
 }
