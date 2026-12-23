@@ -437,8 +437,7 @@ export const RefNode = memo(function RefNode({ data, selected }: NodeProps) {
 const AI_STATUS_LABEL: Record<AiNodeStatus, string> = {
   empty: "还没出图",
   busy: "出图中",
-  pick: "待挑",
-  picked: "已挑",
+  picked: "有图了",
   failed: "出图失败",
 };
 

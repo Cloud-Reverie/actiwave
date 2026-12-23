@@ -105,7 +105,7 @@ export function AssetPickerOverlay({
                 ))}
               </div>
             ) : video ? (
-              <p className="hint">还没有可选视频：点右上角「上传视频」或把 MP4 拖进来，也可以在任务队列采纳 AI 生成的视频。</p>
+              <p className="hint">还没有可选视频：点右上角「上传视频」或把 MP4 拖进来；AI 生成的视频出好后也会出现在这里。</p>
             ) : (
               <p className="hint">
                 还没有可选图片：点右上角「上传图片」或把图片拖进来，也可以在任务队列采纳

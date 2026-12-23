@@ -50,6 +50,7 @@ it('图保存失败不留幽灵历史,过期请求不增加历史行',async()=>{
 });
 it('两条剧情流并发删除至少保留一条;读不过严格校验的分镜GET报错且不改数据,显式迁移不碰分镜',async()=>{
   const a=(await call('POST','/storylines',{title:'a'})).json(),b=(await call('POST','/storylines',{title:'b'})).json();
+  expect((await call('DELETE','/storylines/main')).statusCode).toBe(200); // 新作品自带的主线
   const deletes=await Promise.all([call('DELETE',`/storylines/${a.slug}`),call('DELETE',`/storylines/${b.slug}`)]);
   expect(deletes.map(r=>r.statusCode).sort()).toEqual([200,400]);expect(await db.select().from(cStoryboardMaps)).toHaveLength(1);
   const shot=(await call('POST','/shots',{title:'legacy'})).json();
@@ -66,7 +67,11 @@ it('两条剧情流并发删除至少保留一条;读不过严格校验的分镜
 it('主角编排新线与绑定一起提交;后续候选校验失败整笔回滚',async()=>{
   const entity=(await call('POST','/codex',{type:'character',name:'人物'})).json();
   const failed=await call('POST','/cast',{baseRevision:1,candidates:[{character:entity.slug},{character:'missing_character'}]});
-  expect(failed.statusCode).toBe(400);expect(await db.select().from(cStoryboardMaps)).toHaveLength(0);
-  const saved=await call('POST','/cast',{baseRevision:1,candidates:[{character:entity.slug}]});
-  expect(saved.statusCode).toBe(200);expect(saved.json().revision).toBe(2);expect(saved.json().selection.candidates[0].storyline).toBe(saved.json().storylines[0].slug);
+  expect(failed.statusCode).toBe(400);expect((await db.select().from(cStoryboardMaps)).map((r)=>r.storylineSlug)).toEqual(['main']);
+  const second=(await call('POST','/codex',{type:'character',name:'另一位'})).json();
+  const saved=await call('POST','/cast',{baseRevision:1,candidates:[{character:entity.slug},{character:second.slug}]});
+  expect(saved.statusCode).toBe(200);expect(saved.json().revision).toBe(2);
+  // 第一位用还空着的主线,第二位才新建一条
+  const lines=saved.json().selection.candidates.map((c:any)=>c.storyline);
+  expect(lines[0]).toBe('main');expect(saved.json().storylines).toHaveLength(2);expect(saved.json().storylines.find((l:any)=>l.slug===lines[1]).title).toBe('另一位');
 });

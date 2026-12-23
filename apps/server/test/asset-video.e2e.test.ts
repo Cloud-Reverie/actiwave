@@ -302,15 +302,8 @@ describe("视频生成 e2e(ADR-027)", () => {
   });
 
   let originalVideoUrl: string;
-  it("adopt:视频任务转正进 AI 根目录,显示名带拍号", async () => {
+  it("拍的视频生成好就能用(ADR-093):不用采纳,素材库 AI 根目录里就有,名字带分镜和拍号", async () => {
     originalVideoUrl = (await app.inject({ method: "GET", url: `/api/creator/projects/${projectId}/assets/${videoAssetId}`, headers: { authorization: `Bearer ${token}` } })).json().url;
-    const res = await app.inject({
-      method: "POST",
-      url: `/api/creator/projects/${projectId}/assets/${videoAssetId}/adopt`,
-      headers: { authorization: `Bearer ${token}` },
-    });
-    expect(res.statusCode).toBe(200);
-    expect(res.json().url).toBe(originalVideoUrl);
     const lib = await app.inject({
       method: "GET",
       url: `/api/creator/projects/${projectId}/assets/files?kind=video`,
@@ -320,10 +313,11 @@ describe("视频生成 e2e(ADR-027)", () => {
     expect(file).toBeTruthy();
     expect(file.kind).toBe("video");
     expect(file.path).toMatch(/^AI\//);
+    expect(file.name).toBe("视频·夜巷 第 1 拍");
     expect((await app.inject({ method: "GET", url: originalVideoUrl })).statusCode).toBe(200);
   });
 
-  it("adopt 幂等:已转正资产再 adopt 直接返回现址(不重复 move)", async () => {
+  it("adopt 幂等:已经能用的视频再 adopt 直接返回现址", async () => {
     const res = await app.inject({
       method: "POST",
       url: `/api/creator/projects/${projectId}/assets/${videoAssetId}/adopt`,
@@ -354,7 +348,7 @@ describe("视频生成 e2e(ADR-027)", () => {
     const rowBefore = before.json().items.find((t: { id: string }) => t.id === id);
     expect(rowBefore).toBeTruthy();
     expect(rowBefore.assetTask.adopted).toBe(false);
-    // 已转正的 videoAssetId → true
+    // 拍的视频生成好就是 true
     const rowVideo = before.json().items.find((t: { id: string }) => t.id === videoAssetId);
     expect(rowVideo.assetTask.adopted).toBe(true);
 

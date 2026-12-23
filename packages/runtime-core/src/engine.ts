@@ -106,6 +106,8 @@ export type BundleBeat = Omit<Beat, "dialogue" | "videoprompt"> & { dialogue: Pl
 
 export type PlayBeat = BundleBeat & {
   videoUrl?: string;
+  /** 没有视频的拍显示的首帧图(ADR-093);有视频的拍不带,旧包没有 */
+  frameUrl?: string;
   voices?: (PlayVoice | null)[];
   /**
    * 玩家旁白的显示文字(ADR-074,只在语言叠加层里出现):情节描述留作画面推导(@ 引用按原文解析),
@@ -522,11 +524,15 @@ function beatMentions(beat: BundleBeat): string[] {
  * 一拍的画面:背景=本拍首个 @ 场景的主图,覆盖上一拍(本拍未 @ 场景则沿用);
  * 立绘=在场人物(全身正面优先)。
  */
+/**
+ * 一拍的底图与立绘。有首帧图的拍整幅显示首帧(人物已经画在里面,不再叠立绘);
+ * sceneBgUrl 是没有首帧时该用、也留给后面的拍沿用的场景图:首帧只属于这一拍,不往后带。
+ */
 function presentBeat(
   bundle: PlayBundle,
-  beat: BundleBeat,
+  beat: PlayBeat,
   prevBgUrl: string | undefined,
-): { bgUrl?: string; sprites: SpriteView[] } {
+): { bgUrl?: string; sceneBgUrl?: string; sprites: SpriteView[] } {
   const idx = entityIndex(bundle);
   let sceneBg: string | undefined;
   const sprites: SpriteView[] = [];
@@ -539,7 +545,9 @@ function presentBeat(
       sprites.push({ entityId: ent.id, name: ent.name, url: ent.fullFrontUrl ?? ent.portraitUrl });
     }
   }
-  return { bgUrl: sceneBg ?? prevBgUrl, sprites };
+  const sceneBgUrl = sceneBg ?? prevBgUrl;
+  if (beat.frameUrl && !beat.videoUrl) return { bgUrl: beat.frameUrl, sceneBgUrl, sprites: [] };
+  return { bgUrl: sceneBgUrl, sceneBgUrl, sprites };
 }
 
 /** 把 @ 引用还原成实体显示名(slug 引用换成名字);引用后紧跟中文时去掉分隔空格 */
@@ -791,7 +799,7 @@ function dialogueView(bundle: PlayBundle, dialogue: PlayDialogueLine[]): PlayDia
 function renderBeat(state: EngineState, bundle: PlayBundle, shot: PlayShot, beatIndex: number): EngineCommand {
   const beat = shot.beats[beatIndex]!;
   const present = presentBeat(bundle, beat, state.bgUrl);
-  state.bgUrl = present.bgUrl; // 状态携带沿用背景,保证读档一致
+  state.bgUrl = present.sceneBgUrl; // 状态携带沿用背景,保证读档一致
   return {
     type: "RENDER_BEAT",
     shot: shot.id,

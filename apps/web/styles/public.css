@@ -330,13 +330,94 @@
   letter-spacing: 2px;
 }
 
-/* 草稿试玩错误页 */
-.draft-play-error {
+/* 还不能试玩(ADR-093):要改的地方一条条列出来,点过去改 */
+.play-problems {
+  min-height: 100dvh;
+  box-sizing: border-box;
+  padding: 48px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(var(--night-raised), var(--scrim-deep));
+  color: var(--night-ink);
+}
+.play-problems > div {
+  width: 100%;
+  max-width: 640px;
+}
+.play-problems h1 {
+  margin: 0;
+  font-size: 26px;
+  color: inherit;
+}
+.play-problems p {
+  margin: 8px 0 22px;
+  font-size: 14.5px;
+  color: var(--night-ink-dim);
+}
+.play-problems ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  align-items: flex-start;
-  max-width: 640px;
+  gap: 12px;
+}
+.play-problems li {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 16px 18px;
+  border: 1px solid color-mix(in srgb, var(--on-media) 16%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--on-media) 5%, transparent);
+}
+.play-problems li > span {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.play-problems li b {
+  font-size: 16px;
+}
+.play-problems li small {
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--night-ink-dim);
+}
+.play-problems li a {
+  flex: none;
+  padding: 9px 16px;
+  border-radius: 9px;
+  background: var(--on-media);
+  color: var(--night-bg);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.play-problems-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 24px;
+}
+.play-problems-actions > * {
+  padding: 10px 18px;
+  border-radius: 9px;
+  border: 1px solid color-mix(in srgb, var(--on-media) 30%, transparent);
+  background: transparent;
+  color: var(--on-media);
+  font: inherit;
+  font-size: 14.5px;
+  text-decoration: none;
+  cursor: pointer;
+}
+.play-problems-actions > .primary {
+  border-color: transparent;
+  background: var(--action);
+  font-weight: 600;
 }
 
 /* 顶部导航公开链接(暂用亮色文字色,分区深色化时随顶栏整体翻暗) */

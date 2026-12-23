@@ -406,7 +406,7 @@ describe("发布与消费域(e2e,ADR-028)", () => {
     }
   });
 
-  it("校验失败内容不可发布(空项目 → 400)", async () => {
+  it("空白作品自带一条只有「开始」的主线:读得出试玩数据(网页据此说还差什么),不可发布,400 里写明要改哪里", async () => {
     const created = await app.inject({
       method: "POST",
       url: "/api/creator/projects",
@@ -415,8 +415,11 @@ describe("发布与消费域(e2e,ADR-028)", () => {
     });
     const emptyId = created.json().id;
     const pd = await app.inject({ method: "GET", url: `/api/creator/projects/${emptyId}/playdata`, headers: auth() });
-    expect(pd.statusCode).toBe(400);
+    expect(pd.statusCode).toBe(200);
+    expect(pd.json().storylines).toMatchObject([{ id: "main", title: "主线", graph: { nodes: [{ id: "start", kind: "start" }], edges: [] } }]);
     const pub = await app.inject(await freshEditRequest(app, { method: "POST", url: `/api/creator/projects/${emptyId}/publish`, headers: auth(), payload: {} }));
     expect(pub.statusCode).toBe(400);
+    expect(pub.json().problems.map((p: { title: string }) => p.title)).toEqual(["「主线」还没有结局", "「主线」还没有分镜"]);
+    expect(pub.json().message).toContain("「主线」还没有结局：");
   });
 });

@@ -599,19 +599,17 @@ function TaskDetail({ task }: { task: AssetTask }) {
                     ? "采纳中…"
                     : `采纳并挂到「${task.entityName}」${task.slot ? ` · ${slotLabel(task.slot)}` : ""}`}
               </button>
-            ) : (
-              // 无实体挂点的任务(视频试产/自由生成):采纳进资产库 AI 目录,否则 tmp 产物会随生命周期过期
+            ) : task.kind === "video" && adopted ? null : (
+              // 没有实体可挂:图存进素材库的 AI 目录,别处也能选;视频出好就自动用上(ADR-093),只有早先没用上的那几段还有按钮
               <button
                 type="button"
                 className="task-adopt-btn"
                 disabled={adopting || adopted}
                 onClick={adopt}
               >
-                {adopted
-                  ? "已采纳到资产库 ✓"
-                  : adopting
-                    ? "采纳中…"
-                    : "采纳到资产库（AI 目录）"}
+                {task.kind === "video"
+                  ? adopting ? "正在换上…" : "这一拍改播这一段"
+                  : adopted ? "已存进素材库 ✓" : adopting ? "正在保存…" : "存进素材库（AI 目录）"}
               </button>
             )}
           </>
@@ -692,7 +690,7 @@ function TaskDetail({ task }: { task: AssetTask }) {
         {actionError && <p className="form-error">{actionError}</p>}
         {(task.status === "ready" || task.status === "failed") && task.kind !== "audio" && (
           <p className="hint task-term">
-            {task.kind === "image" && task.beatId ? TERMS.frame : task.items && task.items.length > 1 ? `${TERMS.adopt} ${TERMS.slot}` : TERMS.adopt}
+            {task.kind === "video" ? TERMS.video : task.kind === "image" && task.beatId ? TERMS.frame : task.items && task.items.length > 1 ? `${TERMS.adopt} ${TERMS.slot}` : TERMS.adopt}
           </p>
         )}
       </section>

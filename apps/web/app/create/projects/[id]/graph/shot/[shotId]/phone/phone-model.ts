@@ -11,8 +11,6 @@ export type BeatStage =
   | "busy"
   /** 明确不放视频 */
   | "off"
-  /** 首帧出了还没挑 */
-  | "pick"
   /** 有首帧,差视频 */
   | "frame"
   /** 什么都没有 */
@@ -22,7 +20,6 @@ export const STAGE_CHIP: Record<BeatStage, { text: string; tone?: "ok" | "warn" 
   ready: { text: "已就绪", tone: "ok" },
   busy: { text: "生成中", tone: "run" },
   off: { text: "不放视频" },
-  pick: { text: "首帧待挑", tone: "warn" },
   frame: { text: "待生成", tone: "warn" },
   blank: { text: "待生成", tone: "warn" },
 };
@@ -32,7 +29,6 @@ export function beatStage(beat: Beat, status: BeatMediaStatus | undefined): Beat
   if (status === "busy") return "busy";
   if (beatVideoState(beat).kind === "none") return "off";
   if (status === "ready") return "ready";
-  if (status === "pick") return "pick";
   return status === "frame" ? "frame" : "blank";
 }
 
@@ -72,7 +68,7 @@ export function aiNodeTitle(doc: ShotDoc, nodeId: string): string {
   return no > 0 ? `第 ${no} 拍的${owner.when === "end" ? "尾帧" : "首帧"}` : "AI 图片";
 }
 
-export const AI_NODE_LABEL: Record<AiNodeStatus, string> = { empty: "还没出图", busy: "出图中", pick: "出了图，还没挑", picked: "已挑一张", failed: "上一轮没出来" };
+export const AI_NODE_LABEL: Record<AiNodeStatus, string> = { empty: "还没出图", busy: "出图中", picked: "有图了", failed: "上一轮没出来" };
 
 /** 拖了 dy 像素之后落在第几位;row = 一行(含间距)的高度 */
 export function dropIndex(from: number, dy: number, row: number, count: number): number {

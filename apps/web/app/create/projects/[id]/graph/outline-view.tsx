@@ -58,7 +58,7 @@ export function OutlineView({
     const outs = outgoing(n.id);
     const isEnding = n.kind === "ending";
     return (
-      <article key={n.id} className={`outline-node${isEnding ? " ending" : ""}`}>
+      <article key={n.id} id={`outline-${n.id}`} className={`outline-node${isEnding ? " ending" : ""}`}>
         <header>
           {index !== null && <span className="outline-index">{String(index + 1).padStart(2, "0")}</span>}
           <div className="outline-title">
@@ -157,7 +157,7 @@ export function OutlineView({
         <p className="outline-start">
           <span aria-hidden>▶</span> 开始
           {outgoing(start.id).length > 0 && ` → ${outgoing(start.id).map(({ e }) => nodeTitle(e.to)).join("、")}`}
-          {outgoing(start.id).length === 0 && (
+          {outgoing(start.id).length === 0 && targets.length > 0 && (
             <button type="button" className="outline-add-edge" onClick={() => setAdding(start.id)}>
               ＋ 连到第一个分镜
             </button>
@@ -190,7 +190,7 @@ export function OutlineView({
         </>
       )}
       {graph.nodes.length <= 1 && (
-        <p className="hint">还没有分镜。点上方「＋ 分镜」开始搭建。</p>
+        <p className="hint">还没有分镜。点下方「添加」加第一个分镜，它会自动接在「开始」后面。</p>
       )}
     </div>
   );

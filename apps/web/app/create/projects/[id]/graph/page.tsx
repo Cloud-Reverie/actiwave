@@ -19,7 +19,6 @@ import {
   useCreatorProject,
   useCreatorProjectGraph,
   useCreatorStorylines,
-  useCreateStoryline,
   useRenameStoryline,
 } from "@actiwave/api/react";
 import { useTransitionRouter } from "next-view-transitions";
@@ -28,7 +27,9 @@ import { api } from "@actiwave/api/client";
 import type { GraphHistoryItem, GraphLayout, ShotSummary } from "@actiwave/api";
 import {
   ensureEdgeOrder,
-  validateGraph,
+  describeIssue,
+  graphSaveIssues,
+  problemText,
   type Condition,
   type Graph,
   type GraphNode,
@@ -115,6 +116,7 @@ import {
   stableEdgeKeys,
   edgeLabel,
   genId,
+  openEndOf,
   loadLocalLayout,
   loadLocalPrefs,
   nodeData,
@@ -152,10 +154,11 @@ function GraphRoute() {
       key={`${p.id}:${search.get("storyline") ?? ""}`}
       initialLine={search.get("storyline")}
       initialFocus={search.get("focus")}
+      initialPanel={search.get("panel") === "chapters" ? "chapters" : null}
     />
   );
 }
-function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string | null; initialFocus: string | null }) {
+function ProjectGraphEditor({ initialLine, initialFocus, initialPanel }: { initialLine: string | null; initialFocus: string | null; initialPanel: "chapters" | null }) {
   const params = useParams<{ id: string }>();
   const id = typeof params?.id === "string" ? params.id : "";
   const { data: project, isError: projectFailed, refetch: refetchProject } = useCreatorProject(id);
@@ -177,7 +180,7 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
     },
     [appearances, codex, id],
   );
-  // ---------- 剧情流(ADR-028):一视角一张图;tab 切换,首次进入无任何线时自动建主线 ----------
+  // ---------- 剧情流(ADR-028):一视角一张图;tab 切换。新作品自带主线(ADR-093),线管理在作品设定页 ----------
   const { data: storylinesView } = useCreatorStorylines(id);
   const lines = useMemo(
     () => storylinesView?.storylines ?? [],
@@ -187,7 +190,6 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
   const activeLine = storyline ?? lines[0]?.slug ?? "main";
   const activeLineTitle =
     lines.find((l) => l.slug === activeLine)?.title ?? activeLine;
-  const createLine = useCreateStoryline(id); // 仅自动建主线(线管理在项目画布:右键 storyline 卡/画布)
   const renameLine = useRenameStoryline(id); // 画布左上 chip 内联改名(成功后 hook 自动失效 storylines 查询)
   const [lineRename, setLineRename] = useState<string | null>(null); // null=非改名态;字符串=输入框值
   const commitLineRename = () => {
@@ -201,12 +203,6 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
       { onSuccess: () => setLineRename(null) },
     );
   };
-
-  useEffect(() => {
-    if (!storylinesView || lines.length > 0) return;
-    if (createLine.isPending) return;
-    createLine.mutate({ title: "主线" }); // 新项目首次进图:自动补一根主线(旧项目迁移已带 main)
-  }, [storylinesView, lines.length, createLine]);
 
   const { data, isLoading, isError } = useCreatorProjectGraph(id, activeLine);
   /** 路径表(整改计划 3.1):按已保存的草稿穷举,标出本线走不到的分镜和没人走过的连线 */
@@ -367,6 +363,7 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
   const localLayoutKey = layoutKeyOf(id, activeLine);
   useEffect(() => {
     if (!data || initializedLineRef.current === activeLine) return;
+    const opening = initializedLineRef.current === null; // 刚进页面:?panel=chapters 直接打开分章面板
     initializedLineRef.current = activeLine;
     versionRef.current = data.version;
     const serverPrefs = data.layout?.edgePrefs;
@@ -418,8 +415,8 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
     setDirty(false);
     setSaveError(null);
     setEditEdge(null);
-    setSidePanel(null);
-  }, [data, id, activeLine, localLayoutKey, nodeExtras]);
+    setSidePanel(opening ? initialPanel : null);
+  }, [data, id, activeLine, localLayoutKey, nodeExtras, initialPanel]);
 
   // 分镜摘要(标题、意图、章节、首帧、版本)不是画布的编辑状态:后台重取到新的就跟上。
   // 回到本页时先用缓存初始化,重取的新数据若被丢掉,「改名与简介」会拿分镜页改前的意图和旧版本去保存(P-108)。
@@ -997,10 +994,12 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
     [],
   );
 
-  /** 新节点落点:右键菜单打开位置优先,兜底视口中心(x 吸附列中心,与拖拽松手同一语义;纵向错开防叠卡) */
+  /** 新节点落点:右键菜单打开位置优先,其次是会自动接上的那张卡右边一列,兜底视口中心(x 吸附列中心,与拖拽松手同一语义;纵向错开防叠卡) */
   const dropAtRef = useRef<{ x: number; y: number } | null>(null);
   const takeDropPos = useCallback(() => {
-    const at = dropAtRef.current ?? viewportCenter();
+    const from = !dropAtRef.current && graphRef.current ? openEndOf(graphRef.current, choicesRef.current) : undefined;
+    const source = nodesRef.current.find((n) => n.id === from)?.position;
+    const at = dropAtRef.current ?? (source ? { x: source.x + LAYER_GAP, y: source.y } : viewportCenter());
     dropAtRef.current = null;
     // 落在落点(长卷插入点或视口中心)所在列;与已有卡片重叠时上下交替让开,一行一行找空位
     const x = Math.round(at.x / LAYER_GAP) * LAYER_GAP;
@@ -1021,6 +1020,8 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
         if (!g) return { nodes: [node], edges: [] };
         const next = { ...g, nodes: [...g.nodes, node] };
         const i = split ? stableEdgeKeys(g.edges).indexOf(split) : -1;
+        const from = i < 0 ? openEndOf(g, choicesRef.current) : undefined;
+        if (from) return { ...next, edges: [...g.edges, { from, to: node.id }] };
         if (i < 0) return next;
         const e = g.edges[i]!;
         const edges = [...g.edges];
@@ -1103,7 +1104,7 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
 
   /** 空态起步:从唯一 start 节点开始搭建 */
   const startGraph = useCallback(() => {
-    const startNode: GraphNode = { id: genId("n_start"), kind: "start" };
+    const startNode: GraphNode = { id: "start", kind: "start" };
     setGraph({ nodes: [startNode], edges: [] });
     setNodes([
       {
@@ -1238,17 +1239,13 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
     setSaveError(null);
     if (dirty && g) {
       const ordered: Graph = { ...g, edges: ensureEdgeOrder(g.edges) };
-      const issues = validateGraph(ordered, {
+      const issues = graphSaveIssues(ordered, {
         variables,
         shotIds: new Set(shots.map((s) => s.id)),
       });
       if (issues.length > 0) {
-        setSaveError(
-          `无法保存：${issues
-            .slice(0, 3)
-            .map((i) => `${i.at}: ${i.message}`)
-            .join("; ")}`,
-        );
+        const project = { codex: [], storylines: [{ id: activeLineRef.current, title: activeLineTitle, graph: ordered }], shots: shots.map((s) => ({ id: s.id, title: s.title ?? "" })) };
+        setSaveError(`无法保存：${problemText(issues.map((i) => describeIssue(i, project)))}`);
         setSaving(false);
         return;
       }
@@ -1282,7 +1279,7 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
       }
     }
     setSaving(false);
-  }, [id, saving, dirty, layoutDirty, variables, shots, collectLayout]);
+  }, [id, saving, dirty, layoutDirty, variables, shots, collectLayout, activeLineTitle]);
 
   const discard = useCallback(() => {
     const origin = lastSavedRef.current;
@@ -1363,7 +1360,7 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
     [onNodesDelete],
   );
 
-  // 从路径表跳来(?focus=节点):节点就位后选中并定位一次(须在提前返回之前,保持 hooks 顺序)
+  // 从路径表、试玩的问题清单跳来(?focus=节点):节点就位后选中并定位一次(须在提前返回之前,保持 hooks 顺序)
   const focusedOnce = useRef(false);
   useEffect(() => {
     if (focusedOnce.current || !initialFocus || !nodes.some((n) => n.id === initialFocus)) return;
@@ -1372,6 +1369,7 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
     const t = setTimeout(() => {
       setNodes((ns) => ns.map((n) => (n.selected === (n.id === nid) ? n : { ...n, selected: n.id === nid })));
       fitViewRef.current?.({ nodes: [{ id: nid }], padding: 1.2, maxZoom: 1.1, duration: 320 });
+      document.getElementById(`outline-${nid}`)?.scrollIntoView({ block: "center" }); // 大纲视图里滚到这一条
     }, 350);
     return () => clearTimeout(t);
   }, [initialFocus, nodes]);
@@ -1689,6 +1687,15 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
                   </Panel>
             </ReactFlow>
             </ScrollEditorContext.Provider>
+            {view === "canvas" && graph.nodes.length <= 1 && sidePanel === null && (
+              <div className="graph-first-shot">
+                <h3>从第一个分镜开始</h3>
+                <p>一个分镜是一小段剧情。加好以后会自动接在「开始」后面。</p>
+                <button type="button" className="graph-btn primary" onClick={() => setSidePanel("shot")}>
+                  添加第一个分镜
+                </button>
+              </div>
+            )}
             {coarse && view === "canvas" && (
               <TouchNodeBar
                 nodes={nodes}

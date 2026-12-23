@@ -5,6 +5,7 @@
  */
 export * from "./types";
 export * from "./validate";
+export * from "./play-problems";
 export * from "./normalize";
 export * from "./voices";
 export * from "./script";

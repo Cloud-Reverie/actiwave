@@ -401,11 +401,13 @@ export class BoardGenerateService {
     if (plan.status !== "ready") return plan;
     const resolution = this.resolutionOf(entry?.gen?.resolution, project.genDefaults.resolution, model, notices);
 
+    const filing = await this.assets.beatVideoFiling(projectId, doc.title || slug, doc.beats.indexOf(beat) + 1);
     const [row] = await this.assets.acceptAssets([{
       projectId,
       kind: "video",
       status: "pending",
       createdBy: user.id,
+      ...filing,
       provenance: this.videoProvenance({
         slug, beatId, beat, prompt, revision, model, resolution, plan,
         extra: this.callExtra(input),
@@ -526,6 +528,11 @@ export class BoardGenerateService {
     const opsByShot = new Map<string, ShotOp[]>();
     for (const p of jobs) if (p.job!.ops.length > 0) opsByShot.set(p.shotId, [...(opsByShot.get(p.shotId) ?? []), ...p.job!.ops]);
     const spec = input.kind === "video" ? assetVideoJob : assetGenerateJob;
+    const filings = new Map<BatchPlanned, { folderId: string; displayName: string }>();
+    if (input.kind === "video") for (const p of jobs) {
+      const shot = shots.get(p.shotId)!;
+      filings.set(p, await this.assets.beatVideoFiling(projectId, shot.title || shot.doc.title || p.shotId, shot.doc.beats.findIndex((b) => b.id === p.beatId) + 1));
+    }
     try {
       return await db.transaction(async (tx) => {
         await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`board-batch:${projectId}:${input.idempotencyKey}`}))`);
@@ -550,7 +557,7 @@ export class BoardGenerateService {
           const revision = revisions.get(p.shotId) ?? shots.get(p.shotId)!.revision;
           for (const provenance of p.job!.provenances) {
             const [asset] = await tx.insert(cAssets).values({
-              projectId, kind: input.kind === "video" ? "video" : "image", status: "pending", createdBy: user.id,
+              projectId, kind: input.kind === "video" ? "video" : "image", status: "pending", createdBy: user.id, ...filings.get(p),
               provenance: { ...provenance, revision, ...(input.poolTypeId ? { poolTypeId: input.poolTypeId } : {}),
                 ...(input.originRunId ? { originRunId: input.originRunId } : {}) },
             }).returning();

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ChoiceLine } from "@actiwave/api";
 import type { Graph } from "@actiwave/dsl";
 import { LAYER_GAP, SLOT_GAP } from "@actiwave/story-map";
-import { choiceEdgesFrom, initialLayout, outlineOrder, relayout } from "./layout-core";
+import { choiceEdgesFrom, initialLayout, openEndOf, outlineOrder, relayout } from "./layout-core";
 
 /** 开始 → 甲 → 结局一;乙只靠甲的选项跳转到达;丙谁也到不了 */
 const graph: Graph = {
@@ -34,6 +34,26 @@ describe("大纲顺序 outlineOrder", () => {
     expect(r.ordered.map((n) => n.id)).toEqual(["na", "nb"]);
     expect(r.ending.map((n) => n.id)).toEqual(["ne", "nf"]);
     expect(r.orphan.map((n) => n.id)).toEqual(["nc"]);
+  });
+});
+
+describe("新加的分镜接在哪里 openEndOf", () => {
+  const start = { id: "n0", kind: "start" as const };
+  const shot = (id: string) => ({ id, kind: "shot" as const, shot: id });
+
+  it("开始还没有去向时接在开始后面", () => {
+    expect(openEndOf({ nodes: [start], edges: [] }, [])).toBe("n0");
+    expect(openEndOf({ nodes: [start, shot("a")], edges: [] }, [])).toBe("n0");
+  });
+
+  it("只有一个走到头的分镜时接在它后面;选项已经跳走的不算走到头", () => {
+    const g: Graph = { nodes: [start, shot("a"), shot("b")], edges: [{ from: "n0", to: "a" }, { from: "a", to: "b" }] };
+    expect(openEndOf(g, [])).toBe("b");
+    expect(openEndOf(g, [{ from: "b" }])).toBeUndefined();
+  });
+
+  it("有两个走到头的分镜时不猜", () => {
+    expect(openEndOf({ nodes: [start, shot("a"), shot("b")], edges: [{ from: "n0", to: "a" }] }, [])).toBeUndefined();
   });
 });
 

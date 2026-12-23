@@ -1250,6 +1250,15 @@ export class AssetsService implements OnModuleInit {
     return and(eq(cAssets.adopted, true), sql`${cAssets.storageKey} is not null`)!;
   }
 
+  /**
+   * 拍的视频受理时就定好在素材库里的位置和名字(ADR-093):生成好即采纳,采纳那一步在 agent 里完成,
+   * 不再经过 adopt。建目录要在受理事务之外先做,免得攥着资产锁去等作品锁。
+   */
+  async beatVideoFiling(projectId: string, shotTitle: string, beatNo: number): Promise<{ folderId: string; displayName: string }> {
+    const folder = await this.ensureAiFolder(projectId);
+    return { folderId: folder.id, displayName: `视频·${shotTitle} 第 ${beatNo} 拍` };
+  }
+
   /** AI 子树目录(幂等 ensure):AI 根(system)+ 可选实体目录(name=slug 稳定键,显示名读时解析) */
   private async ensureAiFolder(projectId: string, entitySlug?: string | null): Promise<FolderRow> {
     const findRoot = () =>

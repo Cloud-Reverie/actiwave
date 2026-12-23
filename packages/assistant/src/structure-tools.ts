@@ -2,12 +2,12 @@
  * 第二期的结构类写工具(ADR-088):story_edit 改剧情图,shot_create 新建分镜。都是暂存类,和 shot_edit 一样只进改动集。
  * - 剧情图按剧情线改:节点和连线都按分镜认(一镜在一条线上只挂一个节点),「开始」指开始节点;
  * - 一个动作是卡片上的一项:加一镜连同接进来、接出去的连线算一项,拿掉一镜连同它的连线算一项;
- * - 改完整张图过一遍 validateGraph(条件里的变量、结局不能有后续、开始和结局的个数),不过就整个调用不暂存,错误写明怎么改;
+ * - 改完整张图过一遍 graphSaveIssues(条件里的变量、结局不能有后续、只能有一个开始;还没有结局不拦),不过就整个调用不暂存,错误写明怎么改;
  *   剧情图页保存时也走这一道校验,所以小秘书不能留下一张存不进去的图;
  * - 新的条件边默认排在同一镜的兜底边(不设条件的那条)前面,不然永远轮不到它。
  */
 import { z } from "zod";
-import { Shot, validateGraph, withContentIds, type Graph, type GraphNode, type Project, type Storyline } from "@actiwave/dsl";
+import { graphSaveIssues, Shot, withContentIds, type Graph, type GraphNode, type Project, type Storyline } from "@actiwave/dsl";
 import { edgePosition, nodeAfter, readEdge, type GraphOp } from "@actiwave/canvas-model";
 import type { ChangeDraft } from "./changeset";
 import {
@@ -91,7 +91,7 @@ function edgeRemoves(line: Storyline, nodeId: string): GraphOp[] {
 }
 
 function checkGraph(project: Project, line: Storyline): void {
-  const issues = validateGraph(line.graph, { variables: project.variables, shotIds: new Set(project.shots.map((s) => s.id)) });
+  const issues = graphSaveIssues(line.graph, { variables: project.variables, shotIds: new Set(project.shots.map((s) => s.id)) });
   if (issues.length) throw new ToolInputError(`改完以后剧情线「${lineName(line)}」存不进去:${issues.slice(0, 3).map((i) => i.message).join(";")}。请换个改法。`);
 }
 

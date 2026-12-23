@@ -367,6 +367,7 @@ import {
   AssetFileSchema,
   AssetFolderSchema,
 } from "./contract";
+import type { PlayProblem } from "@actiwave/dsl";
 import type { PlayBundle } from "@actiwave/runtime-core";
 import type {
   BoardBatchInput,
@@ -422,14 +423,17 @@ export class ApiError extends Error {
   readonly detail: string;
   /** 「我的 Codex」失败时才有 */
   readonly localModel?: LocalModelProblem;
+  /** 试玩、发布被拦时要改的地方(ADR-093) */
+  readonly problems: PlayProblem[];
 
-  constructor(status: number, message: string, issues: ApiIssue[] = [], localModel?: LocalModelProblem) {
+  constructor(status: number, message: string, issues: ApiIssue[] = [], localModel?: LocalModelProblem, problems: PlayProblem[] = []) {
     super(friendlyApiMessage(status, message));
     this.name = "ApiError";
     this.status = status;
     this.issues = issues;
     this.detail = message;
     if (localModel) this.localModel = localModel;
+    this.problems = problems;
   }
 }
 
@@ -516,6 +520,7 @@ export function getApiConfig(): Readonly<ApiClientConfig> {
 interface ErrorBody {
   message?: unknown;
   issues?: Array<{ path?: unknown; message?: unknown }>;
+  problems?: PlayProblem[];
 }
 
 /** 查询参数:去掉空值后按 URLSearchParams 编码 */
@@ -592,7 +597,7 @@ async function handleResponse<T>(res: Response): Promise<T> {
           message: String(i?.message ?? ""),
         }))
       : [];
-    throw new ApiError(res.status, message, issues, localModelProblemOf(data));
+    throw new ApiError(res.status, message, issues, localModelProblemOf(data), Array.isArray(obj.problems) ? obj.problems : []);
   }
   return data as T;
 }

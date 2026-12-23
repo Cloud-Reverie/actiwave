@@ -571,7 +571,9 @@ export function useCreatorFrameWall(projectId: string) {
     refetchInterval: (q) => {
       const items = q.state.data?.items ?? [];
       const busy = items.some((i) =>
-        [i.video?.status, ...i.candidates.map((c) => c.status)].some((st) => st === "pending" || st === "generating"),
+        [i.video?.status, ...i.candidates.map((c) => c.status)].some((st) => st === "pending" || st === "generating") ||
+        // 图刚出好、首帧口还没跟上(先出好的那张由平台自动用上,ADR-093):再拉一次就有
+        (i.first.kind === "ai" && !i.first.picked && i.candidates.some((c) => c.status === "ready")),
       );
       return busy ? 5000 : false;
     },

@@ -199,7 +199,7 @@ export const FrameWallItemSchema = z.object({
   candidates: z.array(FrameWallAssetSchema),
   /** 最新 AI 视频任务(无则 null) */
   video: FrameWallAssetSchema.nullable(),
-  /** 拍上显式引用的视频(ADR-050);null=明确不放视频;缺省=沿用最新已采纳 AI 视频 */
+  /** 拍上显式引用的视频(ADR-050);null=明确不放视频;缺省=沿用最新生成好的 AI 视频(ADR-093) */
   beatVideoAssetId: z.string().nullable().optional(),
 });
 export type FrameWallItem = z.infer<typeof FrameWallItemSchema>;

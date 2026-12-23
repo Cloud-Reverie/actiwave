@@ -9,6 +9,10 @@ export interface ValidationIssue {
   /** 出错位置:表名/节点 id/边 from→to 等人话 */
   at: string;
   message: string;
+  /**
+   * 只是还没写完(没有开头、没有结局),不是写错了:保存一律放行,草稿试玩只拦没有开头的,发布全拦(ADR-093)。
+   */
+  incomplete?: "start" | "ending";
 }
 
 const OPS_NUMERIC = new Set(["gt", "gte", "lt", "lte"]);
@@ -411,10 +415,10 @@ function checkGraph(
   const nodeIds = new Set(graph.nodes.map((n) => n.id));
   const starts = graph.nodes.filter((n) => n.kind === "start");
   if (starts.length !== 1) {
-    issues.push({ at: atPrefix, message: `必须有且仅有一个 start 节点(当前 ${starts.length} 个)` });
+    issues.push({ at: atPrefix, message: `必须有且仅有一个 start 节点(当前 ${starts.length} 个)`, ...(starts.length === 0 ? { incomplete: "start" as const } : {}) });
   }
   if (graph.nodes.length > 0 && !graph.nodes.some((n) => n.kind === "ending")) {
-    issues.push({ at: atPrefix, message: "至少需要一个 ending 节点" });
+    issues.push({ at: atPrefix, message: "至少需要一个 ending 节点", incomplete: "ending" });
   }
   // shot/ending 节点都引用分镜:存在性 + 唯一性(一个分镜在本图内只挂一个节点;跨图共享=镜象)
   const refBy = new Map<string, string>();
@@ -460,7 +464,8 @@ function checkGraph(
   }
 }
 
-/** 仅图结构校验(画布保存路径:一条剧情流的 graph + 变量声明集 + 本线分镜 id 集;空数组 = 合法) */
+/** 仅图结构校验(画布保存路径:一条剧情流的 graph + 变量声明集 + 本线分镜 id 集;空数组 = 合法)。
+ *  带 incomplete 的是还没写完,存得进去;拦保存的用 graphSaveIssues */
 export function validateGraph(
   graph: Graph,
   ctx: { variables: VariableDecl[]; shotIds: Set<string> },
@@ -469,6 +474,19 @@ export function validateGraph(
   const vars = new Map(ctx.variables.map((v) => [varKeyOf(v.entity, v.key), v]));
   checkGraph(graph, { vars, shotIds: ctx.shotIds }, issues);
   return issues;
+}
+
+/** 新剧情线的起步图:只有「开始」。新建的作品和新加的剧情线都从它起(ADR-093) */
+export function blankGraph(): Graph {
+  return { nodes: [{ id: "start", kind: "start" }], edges: [] };
+}
+
+/** 拦保存的图结构问题:还没写完(没有开头或结局)不算,写到一半也要存得下 */
+export function graphSaveIssues(
+  graph: Graph,
+  ctx: { variables: VariableDecl[]; shotIds: Set<string> },
+): ValidationIssue[] {
+  return validateGraph(graph, ctx).filter((i) => !i.incomplete);
 }
 
 /**

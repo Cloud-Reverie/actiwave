@@ -25,6 +25,34 @@
   margin: 0;
 }
 
+/* 空白作品(只有「开始」):画布中间请人加第一个分镜 */
+.graph-first-shot {
+  position: absolute;
+  z-index: 5;
+  left: 50%;
+  bottom: 22%;
+  transform: translateX(-50%);
+  width: min(360px, calc(100% - 32px));
+  box-sizing: border-box;
+  padding: 20px 22px;
+  text-align: center;
+  background: var(--bg-island);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-pop);
+  color: var(--ink);
+}
+.graph-first-shot h3 {
+  margin: 0;
+  font-size: 16px;
+}
+.graph-first-shot p {
+  margin: 6px 0 14px;
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--ink-dim);
+}
+
 /* 左上悬浮控件:返回详情 + 作品名 */
 .graph-float {
   display: flex;

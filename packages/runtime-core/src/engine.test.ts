@@ -255,6 +255,36 @@ describe("newGame / 拍推进 / 呈现推导", () => {
     expect(second.videoUrl).toBe("/vid/bt2.mp4");
   });
 
+  it("首帧(ADR-093):没有视频的拍整幅显示首帧、不叠立绘;首帧只属于这一拍,后面的拍沿用原来的场景图", () => {
+    const b = singleLineBundle();
+    b.shots.s1!.beats = [
+      beat("bt1", "@雾巷 深夜。@沈砚 走进巷口"),
+      { ...beat("bt2", "@沈砚 停下脚步。"), frameUrl: "/f/bt2.png" },
+      beat("bt3", "@沈砚 回头。"),
+    ];
+    b.shots.s1!.choices = [];
+    const second = drive(b, [{ type: "ADVANCE" }]);
+    const cmd = second.commands[0]!;
+    if (cmd.type !== "RENDER_BEAT") throw new Error("expected RENDER_BEAT");
+    expect(cmd.bgUrl).toBe("/f/bt2.png");
+    expect(cmd.sprites).toEqual([]);
+    expect(second.state.bgUrl).toBe("/img/alley.png");
+    const third = drive(b, [{ type: "ADVANCE" }, { type: "ADVANCE" }]).commands[0]!;
+    if (third.type !== "RENDER_BEAT") throw new Error("expected RENDER_BEAT");
+    expect(third.bgUrl).toBe("/img/alley.png");
+    expect(third.sprites.map((s) => s.entityId)).toEqual(["shen"]);
+  });
+
+  it("首帧(ADR-093):第一拍就是首帧时预取拿得到它;有视频的拍带了首帧也按视频走", () => {
+    const b = singleLineBundle();
+    b.shots.s1!.beats[1] = { ...b.shots.s1!.beats[1]!, frameUrl: "/f/bt2.png" };
+    const second = drive(b, [{ type: "ADVANCE" }]).commands[0]!;
+    if (second.type !== "RENDER_BEAT") throw new Error("expected RENDER_BEAT");
+    expect(second.bgUrl).toBe("/img/alley.png");
+    b.shots.s1!.beats[1] = { ...beat("bt2", "@沈砚 停下脚步。"), frameUrl: "/f/bt2.png" };
+    expect(peekNextBeat(newGame(b).state, b)?.bgUrl).toBe("/f/bt2.png");
+  });
+
   describe("peekNextBeat(下一拍预取,纯读)", () => {
     it("同镜下一拍:返回下一拍位置与其 videoUrl;无 @场景时 bgUrl 为 undefined(沿用当前背景)", () => {
       const b = singleLineBundle();
