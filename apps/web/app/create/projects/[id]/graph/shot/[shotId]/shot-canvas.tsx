@@ -43,7 +43,7 @@ import {
   useCreatorVideoModels,
   type RestorePointSummary,
 } from "@actiwave/api/react";
-import type { AssetFile } from "@actiwave/api";
+import { ASSISTANT_CUE_KINDS, type AssetFile } from "@actiwave/api";
 import { Beat, ChoiceCard, boardSrcKey, newContentId, reachableShots, type AssetRef, type BoardNode, type BoardSrc, type IdleClip, type Shot } from "@actiwave/dsl";
 import {
   KINDS,
@@ -105,6 +105,7 @@ import { Loading } from "@/components/loading";
 import { islandFrameProps } from "@/lib/island-theme";
 import { useFormFactor } from "@/lib/form-factor";
 import { useAssistantDockWidth } from "@/lib/assistant-dock";
+import { useAssistantFocus, type FocusItem } from "@/lib/assistant-focus";
 import { langName } from "@/lib/localization";
 import { useTranslationDesk } from "@/lib/translation-desk";
 import { codexTypeLabel } from "../../../codex/codex-parts";
@@ -1301,6 +1302,27 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
     document.addEventListener("keydown", listener);
     return () => document.removeEventListener("keydown", listener);
   }, []);
+
+  // ---------- 小秘书的「当前」:这一镜、画布上选中的(手机上是打开着的那一页)、正在改的译文语言 ----------
+  const focusNode = ((): FocusItem | null => {
+    const ref = url.node;
+    const kind = ASSISTANT_CUE_KINDS.find((k) => k === ref?.kind);
+    // 选中的是这一镜自己(本镜属性):已经写了是哪一镜
+    if (!ref || !kind || !shown || !canvas?.nodes.some((n) => sameNode(n.ref, ref))) return null;
+    const label = nodeLabel(ref, shown, canvas, { entityName: (id) => codex.find((c) => c.id === id)?.name, imageName, videoName: videos.nameOf });
+    return { kind, id: ref.id, label };
+  })();
+  const fromLine = lines.find((l) => l.slug === search?.get("storyline"));
+  useAssistantFocus(
+    shown
+      ? {
+          storyline: fromLine ? { id: fromLine.slug, label: fromLine.title } : null,
+          shot: { id: shotId, label: shown.title?.trim() || shotId },
+          selected: focusNode ? [focusNode] : [],
+          language: editLang.lang,
+        }
+      : null,
+  );
 
   // ---------- 渲染 ----------
   const totalMs = shown?.beats.reduce((n, b) => n + b.durationMs, 0) ?? 0;

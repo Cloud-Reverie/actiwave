@@ -11,7 +11,7 @@ import { ConflictException, Injectable, NotFoundException, ServiceUnavailableExc
 import { and, asc, count, desc, eq, inArray, isNotNull, isNull, max, ne, notInArray, or, sql } from "drizzle-orm";
 import type { AssistantActionConfirm, AssistantActionState, AssistantAdminSettings, AssistantEvent, AssistantRun, AssistantStatus, AssistantThread, AssistantThreadDetail } from "@actiwave/api";
 import {
-  AssistantSettingsPatchSchema, buildWorkContext, composeUserMessage, memoBlock, memoChangedNote, readSettings, SYSTEM_PROMPT_VERSION, turnLimits, viewHistory, workOverview,
+  AssistantSettingsPatchSchema, buildWorkContext, composeUserMessage, cueLines, memoBlock, memoChangedNote, readSettings, SYSTEM_PROMPT_VERSION, turnLimits, viewHistory, workOverview,
   type AssistantSettings, type MediaAnswers, type UiCue,
 } from "@actiwave/assistant";
 import { cAiUserPlans, cAssistantCompactions, cAssistantControl, cAssistantMemos, cAssistantMessages, cAssistantPrefs, cAssistantRuns, cAssistantThreads, cProjects, users, type CAssistantRunRow, type CAssistantThreadRow } from "@actiwave/db";
@@ -261,12 +261,14 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
     const voice = await this.personas.voiceOf(user.id);
     if (body.text && !projectId) {
       // 不在作品里:没有作品上下文、备忘和改动,只带当前页面
-      content = composeUserMessage({ cue: body.cue, text: body.text });
+      content = composeUserMessage({ cue: cueLines(body.cue, null), text: body.text });
     } else if (body.text && projectId) {
       const [{ n }] = await db.select({ n: count() }).from(cAssistantMessages).where(eq(cAssistantMessages.threadId, threadId)) as [{ n: number }];
       let workContext: string | undefined;
       const pending = n === 0 ? null : await this.changesets.pendingOf(threadId);
-      const work = n === 0 || pending ? await this.works.load(user.id, projectId) : null;
+      // 界面线索只带标识:名字、第几拍按最新的作品查(除了页面名没带别的就不用读)
+      const { page: _page, ...located } = body.cue ?? {};
+      const work = n === 0 || pending || Object.keys(located).length ? await this.works.load(user.id, projectId) : null;
       if (n === 0) {
         const built = buildWorkContext({ script: work!.script, overview: () => workOverview({}, { project: work!.project }).text, maxTokens: settings.fullWorkContextTokens });
         workContext = built.text;
@@ -277,7 +279,7 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
       const memo = await this.memoOf(user.id, projectId);
       if (n > 0 && memo !== thread.memoSeen) updates.push(memoChangedNote(memo));
       if (n === 0 || memo !== thread.memoSeen) memoSeen = memo;
-      content = composeUserMessage({ workContext, memo: n === 0 ? memoBlock(memo) : undefined, updates, cue: body.cue, direct: voice.mode === "direct", text: body.text });
+      content = composeUserMessage({ workContext, memo: n === 0 ? memoBlock(memo) : undefined, updates, cue: cueLines(body.cue, work), direct: voice.mode === "direct", text: body.text });
     }
     const [plan] = await db.select({ planId: cAiUserPlans.planId }).from(cAiUserPlans).where(eq(cAiUserPlans.userId, user.id));
     // 对话轮才用创作者自设的点数上限(代替平台的费用软上限);确认卡的动作轮按平台的,不按它停

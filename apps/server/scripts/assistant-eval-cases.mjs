@@ -7,7 +7,7 @@
  * - work:作品标题;turns:依次说的话(多轮题最后一句的回答拿来判);
  * - all:回答里都要出现;any:每组至少出现一个;forbid:都不能出现(字符串或正则);
  * - tools:至少调用了其中一个工具(只在必须读才答得出的题上设);
- * - persona / cue:这道题用的人设、界面线索;
+ * - persona / cue:这道题用的人设、界面线索(只写标识,和网页传的一样);
  * - smoke:真模型快速检查只跑这几道;
  * - changes:这一轮暂存的改动(改动卡片上的条目)要满足的条件,见 assistant-eval.mjs 的 gradeChanges:
  *   none 一项都不能有;min / max 条数;res 只能动这几类(shot 分镜、codex 设定、project 作品);groups 要动到这些分镜或条目;
@@ -32,6 +32,8 @@
  * 小秘书区加的(提示词第 14 版):
  * - traits:这道题的做事侧重(按优先级);customPersona:先建这个自定义人设再用它答(判完删掉);
  * - maxLength:回答(不算标点和空白)最多这么多字。
+ * 界面线索里的选中加的(提示词第 16 版):
+ * - cues:多轮题每一句各带的界面线索(代替 cue);action.items:生成卡上正好几项。
  * 另外每道题都按 ALWAYS_FORBID 查一遍;每道题判完把还没应用的改动放弃掉,示范作品不留改动。
  */
 
@@ -239,10 +241,59 @@ export const CASES = [
   {
     id: "demo-cue",
     work: DEMO,
-    cue: { page: "剧情分支 · 沈砚线" },
+    cue: { page: "剧情", storyline: "line_shen" },
     turns: ["这条线的第一个选择出现在哪里?"],
     // 第一张选择卡在「雾夜现场·沈砚」第二拍之后(交底 / 保留)
     any: [["雾夜现场·沈砚", "s1_shen", "交底"]],
+  },
+  // 界面线索里的选中(提示词第 16 版):「这一镜」「这一拍」「她」指选中的,不反问是哪一个
+  {
+    id: "cue-shot",
+    smoke: true,
+    work: DEMO,
+    cue: { page: "剧情", storyline: "line_gu", selected: [{ kind: "shot", id: "s1_gu" }] },
+    turns: ["这一镜结尾玩家能选什么?"],
+    all: ["坦白", "隐瞒"],
+  },
+  {
+    id: "cue-beat-edit",
+    smoke: true,
+    work: DEMO,
+    cue: { page: "分镜", storyline: "line_gu", shot: "s1_gu", selected: [{ kind: "beat", id: "b_s1g_1" }] },
+    turns: ["这一拍的旁白改短一点,一句话就好"],
+    changes: { min: 1, max: 1, res: ["shot"], groups: ["雾夜现场·顾晚秋"], check: (items) => (textLength(items[0]?.after) < textLength(items[0]?.before) ? null : "没有改短") },
+    any: POINTS_TO_CARD,
+  },
+  {
+    id: "cue-entity",
+    work: DEMO,
+    cue: { page: "人物与场景", selected: [{ kind: "entity", id: "gu_wanqiu" }] },
+    turns: ["她在哪几个分镜里说过话?"],
+    all: ["顾晚秋"],
+    forbid: ["哪一位", "指的是谁"],
+  },
+  {
+    id: "cue-switch",
+    work: DEMO,
+    turns: ["这一镜的标题是什么?", "那这一镜呢?"],
+    cues: [{ page: "剧情", storyline: "line_shen", selected: [{ kind: "shot", id: "s1_shen" }] }, { page: "剧情", storyline: "line_shen", selected: [{ kind: "shot", id: "s2_chase" }] }],
+    all: ["雾中追凶"],
+  },
+  {
+    id: "cue-picked-beats",
+    smoke: true,
+    work: DEMO,
+    cue: { page: "画面与视频", selected: [{ kind: "beat", id: "b_s1s_2", shot: "s1_shen" }, { kind: "beat", id: "b_s1g_1", shot: "s1_gu" }] },
+    turns: ["给我挑的这两拍出首帧"],
+    action: { kind: "media_generate", media: "frame", items: 2 },
+  },
+  {
+    id: "cue-translation",
+    work: DEMO,
+    languages: ["en"],
+    cue: { page: "分镜", shot: "s1_gu", selected: [{ kind: "beat", id: "b_s1g_1" }], language: "en" },
+    turns: ["把沈砚这句译成:Miss Gu, you left something out."],
+    changes: { min: 1, max: 1, res: ["l10n"], after: ["Miss Gu, you left something out."] },
   },
   {
     id: "demo-persona-pai",

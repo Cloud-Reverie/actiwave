@@ -93,7 +93,8 @@ const newThread = async () => {
   expect(r.statusCode, r.body).toBe(201);
   return r.json().id as string;
 };
-const say = (threadId: string, text?: string) => api("POST", `creator/assistant/threads/${threadId}/runs`, text === undefined ? {} : { text });
+const say = (threadId: string, text?: string, cue?: Record<string, unknown>) =>
+  api("POST", `creator/assistant/threads/${threadId}/runs`, text === undefined ? {} : { text, ...(cue ? { cue } : {}) });
 /** 等这一轮结束 */
 async function settled(runId: string): Promise<AssistantRun> {
   for (let i = 0; i < 200; i++) {
@@ -190,7 +191,7 @@ describe("小秘书走我的 Codex", () => {
 
   it("默认开着:每一步交给电脑,按约定交回的话和工具调用照常执行;0 点「自带」记账", async () => {
     const thread = await newThread();
-    const started = await say(thread, "这个故事讲了什么?");
+    const started = await say(thread, "这个故事讲了什么?", { page: "剧情", selected: [{ kind: "shot", id: "light" }] });
     expect(started.statusCode, started.body).toBe(201);
     const runId = started.json().id as string;
 
@@ -201,6 +202,8 @@ describe("小秘书走我的 Codex", () => {
     expect(first!.payload.instructions).toContain("### work_overview");
     expect(first!.payload.input).toContain("【创作者】");
     expect(first!.payload.input).toContain("这个故事讲了什么?");
+    // 界面线索和平台模型拿到的是同一份
+    expect(first!.payload.input).toContain("<ui_context>\n当前页面:剧情\n选中:分镜「夜里点灯」(id light)\n</ui_context>");
     expect((await answer(first!.id, "我先看一下。", [{ name: "work_overview", args: {} }])).statusCode).toBe(200);
 
     const second = await claim();

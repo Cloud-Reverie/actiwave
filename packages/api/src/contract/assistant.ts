@@ -5,6 +5,8 @@
  * 一轮不绑在连接上:发起只是建一条运行记录;事件流断了凭最后收到的序号重连,缺的补发;每条消息都落库。
  */
 import { z } from "zod";
+// 只取类型(P-94)
+import type { NodeKind } from "@actiwave/canvas-model";
 import { ASSISTANT_MODE_VALUES, ASSISTANT_RUN_STATUS_VALUES, ASSISTANT_THREAD_STATUS_VALUES } from "@actiwave/db/enums";
 import {
   ActionProposalSchema, ACTION_KINDS, AssistantMemoSchema, OWN_TURN_LIMIT_MAX_MPT, OWN_TURN_LIMIT_MIN_MPT, AVATAR_COLORS, CustomPersonaFields, CustomPersonaInputSchema, MEDIA_KINDS, MediaAnswersSchema, AssistantSettingsPatchSchema, AssistantSettingsSchema, PERSONA_IDS, TEMPER_IDS, TRAIT_IDS, TraitsSchema, withTemperRule,
@@ -482,12 +484,36 @@ export type AssistantPersonaSave = z.input<typeof AssistantPersonaSaveSchema>;
 export const AssistantPersonaPreviewSchema = z.object({ reply: z.string(), chatMpt: z.number().int() });
 export type AssistantPersonaPreview = z.infer<typeof AssistantPersonaPreviewSchema>;
 
-/** 界面线索:当前页面、选中的对象、正在编辑的语言 */
+/** 能选中的对象种类:画布节点目录(canvas-model 的 NodeKind)里界面上选得到的那几种;契约的运行时不带 canvas-model(P-94),所以在这里列一份 */
+export const ASSISTANT_CUE_KINDS = ["start", "ending", "shot", "beat", "choice", "image", "video", "entity", "variable"] as const satisfies readonly NodeKind[];
+export type AssistantCueKind = (typeof ASSISTANT_CUE_KINDS)[number];
+
+/** 界面线索里选中的一个对象(标识和分镜页网址上的 ?node=种类:标识 同一套);画面与视频页挑的拍不在同一镜里,各自带上是哪一镜 */
+export const AssistantCueItemSchema = z.object({
+  kind: z.enum(ASSISTANT_CUE_KINDS),
+  id: z.string().min(1).max(200),
+  shot: z.string().min(1).max(100).optional(),
+});
+export type AssistantCueItem = z.infer<typeof AssistantCueItemSchema>;
+
+/**
+ * 界面线索:用户说这句话时停在哪里(ADR-086)。只传标识,不传名字和内容:
+ * 名字、第几拍由服务端按最新的作品查出来再写给模型,查不到的不写。
+ */
 export const AssistantCueSchema = z.object({
+  /** 页面的名字(作品外只有这一项) */
   page: z.string().trim().max(60).optional(),
-  selection: z.string().trim().max(200).optional(),
+  /** 正在看的剧情线 */
+  storyline: z.string().min(1).max(100).optional(),
+  /** 剧情画布上「只看本章」选的章节;loose = 没分章的 */
+  chapter: z.string().min(1).max(100).optional(),
+  /** 打开着的分镜画布是哪一镜 */
+  shot: z.string().min(1).max(100).optional(),
+  selected: z.array(AssistantCueItemSchema).max(500).optional(),
+  /** 正在编辑的译文语言;看原文时不传 */
   language: z.string().trim().max(20).optional(),
 });
+export type AssistantCue = z.infer<typeof AssistantCueSchema>;
 
 /** 发起一轮:text 是用户说的话;不给 text 表示从上次被打断、出错或停止的地方接着跑 */
 export const AssistantRunCreateSchema = z.object({
