@@ -116,7 +116,13 @@
   text-decoration: none;
 }
 
+/* 行尾的小标记再宽,也不能挤扁图标和名称 */
+.admin-menu-item svg {
+  flex: none;
+}
+
 .admin-menu-item .menu-label {
+  flex: none;
   white-space: nowrap;
   overflow: hidden;
 }
@@ -161,6 +167,9 @@ a.admin-menu-item.active {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .admin-menu-item .menu-credits.low {
   background: color-mix(in srgb, var(--warning) 14%, transparent);
