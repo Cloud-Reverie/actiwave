@@ -31,7 +31,7 @@ export function beatNo(doc: Pick<Shot, "beats">, beatId: string): string {
 export function nodeLabel(doc: ShotDoc, node: BoardNode, withId = true): string {
   const id = withId ? ` ${node.id}` : "";
   if (node.kind === "imageAi") {
-    const parts = [node.owner ? `${beatNo(doc, node.owner.beatId)}${node.owner.when === "start" ? "开头" : "结尾"}` : "", node.picked ? "" : "还没挑图"].filter(Boolean);
+    const parts = [node.owner ? `${beatNo(doc, node.owner.beatId)}${node.owner.when === "start" ? "开头" : "结尾"}` : "", node.picked ? "" : "还没有图"].filter(Boolean);
     return `AI 图${id}${parts.length ? `(${parts.join(",")})` : ""}`;
   }
   const kind = node.kind === "image" ? "图片" : "视频";

@@ -77,7 +77,7 @@ describe("创作端 · 我的作品(e2e)", () => {
     });
     expect(created.statusCode).toBe(201);
     const detail = created.json();
-    expect(detail).toMatchObject({ title: "雾都疑云", status: "draft", visibility: "private" });
+    expect(detail).toMatchObject({ title: "雾都疑云", status: "draft", visibility: "private", publishedVersion: 0 });
     projectId = detail.id;
 
     const got = await app.inject({

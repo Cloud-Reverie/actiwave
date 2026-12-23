@@ -1,5 +1,6 @@
 import { freshEditRequest } from './helpers';
 import { beforeAll, afterAll, describe, expect, it } from "vitest";
+import { randomUUID } from "node:crypto";
 import postgres from "postgres";
 import { getOrnament } from "@actiwave/theme";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
@@ -335,10 +336,33 @@ describe("发布与消费域(e2e,ADR-028)", () => {
     expect(latest.json().bundle.meta.title).toBe("双视角测试");
   });
 
-  it("offline → works 三端点全 404(列表/详情/bundle)", async () => {
+  it("封面直接用刚出好的首帧(ADR-093):没采纳过也能选,发布出去玩家看得到;没出好的不行", async () => {
+    const image = async (status: string) => {
+      const [id, blob] = [randomUUID(), randomUUID()];
+      await pg`insert into c_assets (id, project_id, kind, status, adopted, provenance, storage_key) values (${id}, ${projectId}, 'image', ${status}, false, ${pg.json({ beatId: "b_open" })}, ${`blobs/${id}.png`})`;
+      await pg`insert into c_blobs (id, backend, storage_key, sha256, size, mime, state) values (${blob}, 'local', ${`blobs/${id}.png`}, ${"0".repeat(64)}, 1, 'image/png', 'ready')`;
+      await pg`insert into c_asset_files (asset_id, slot, blob_id) values (${id}, '', ${blob})`;
+      return id;
+    };
+    const setCover = async (coverAssetId: string | null) =>
+      app.inject(await freshEditRequest(app, { method: "PATCH", url: `/api/creator/projects/${projectId}`, headers: auth(), payload: { coverAssetId } }));
+    expect((await setCover(await image("generating"))).statusCode).toBe(400);
+    const cover = await image("ready");
+    expect((await setCover(cover)).statusCode).toBe(200);
+    const pub = await app.inject(await freshEditRequest(app, { method: "POST", url: `/api/creator/projects/${projectId}/publish`, headers: auth(), payload: {} }));
+    expect(pub.statusCode, pub.body).toBe(201);
+    expect(pub.json().version).toBe(3);
+    const { bundle } = (await app.inject({ method: "GET", url: `/api/works/${projectId}/versions/latest/bundle` })).json();
+    expect(bundle.meta.coverUrl).toContain(`blobs/${cover}.png`);
+    expect((await app.inject({ method: "GET", url: `/api/creator/projects/${projectId}`, headers: auth() })).json()).toMatchObject({ status: "published", publishedVersion: 3 });
+    expect((await setCover(null)).statusCode).toBe(200);
+  });
+
+  it("offline → works 三端点全 404(列表/详情/bundle);详情里的已发布版本号还在", async () => {
     const off = await app.inject({ method: "POST", url: `/api/creator/projects/${projectId}/offline`, headers: auth(), payload: {} });
     expect(off.statusCode).toBe(200);
     expect(off.json().status).toBe("offline");
+    expect((await app.inject({ method: "GET", url: `/api/creator/projects/${projectId}`, headers: auth() })).json()).toMatchObject({ status: "offline", publishedVersion: 3 });
     expect((await app.inject({ method: "GET", url: "/api/works?limit=50" })).json().items).toHaveLength(0);
     expect((await app.inject({ method: "GET", url: `/api/works/${projectId}` })).statusCode).toBe(404);
     expect((await app.inject({ method: "GET", url: `/api/works/${projectId}/versions/1/bundle` })).statusCode).toBe(404);

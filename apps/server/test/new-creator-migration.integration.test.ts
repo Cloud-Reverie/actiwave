@@ -1,6 +1,7 @@
 /**
  * 0057 新手上手(ADR-093):已有作品里没挑过的图、没采纳的拍视频一次补齐,空白作品补上主线和「开始」,
  * 创作者自己挑过、采纳过的不改;回退只删迁移记录,再迁移不重复改。
+ * 0058:作品的上手记录和 Wiki 没答上的问题,加一列一张表,回退还原结构。
  */
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -117,6 +118,33 @@ describe('0057 新手上手', () => {
       expect(await read(written)).toEqual([['line_b', '主线', FULL], ['line_c', '支线', START]]);
       expect(await read(cast)).toEqual([['line_a', '主线', START], ['line_b', '主线', START]]);
       expect(await read(painted)).toEqual([['line_a', '主线', FULL], ['line_b', '主线', START]]);
+    });
+  });
+});
+
+describe('0058 上手记录和 Wiki 没答上的问题', () => {
+  it('已有作品补上空的上手记录;删了用户,问的问题留着;回退后结构和迁移前一样,再迁移也行', async () => {
+    const [idx, tag] = [58, '0058_wiki_and_guide'];
+    const journal = JSON.parse(await readFile(JOURNAL, 'utf8')) as { entries: Array<{ idx: number; tag: string; when: number }> };
+    const entry = journal.entries.find((e) => e.tag === tag)!;
+    expect(entry.idx).toBe(idx);
+    expect(entry.when).toBeGreaterThan(journal.entries.find((e) => e.idx === idx - 1)!.when);
+    const rollback = await readFile(join(MIGRATIONS, `../rollback/${tag}.down.sql`), 'utf8');
+    expect(rollback).toContain(`WHERE created_at = ${entry.when};`);
+    await withDatabase(idx - 1, async (pg) => {
+      const before = await structureOf(pg);
+      const user = randomUUID(), asker = randomUUID();
+      for (const [id, name] of [[user, 'guide'], [asker, 'asker']] as const) await pg`insert into users (id, username, password_hash, nickname) values (${id}, ${name}, 'not-for-login', ${name})`;
+      await pg`insert into c_projects (id, owner_id, title) values (${randomUUID()}, ${user}, 'guide')`;
+      await migrateUpTo(pg, idx);
+      expect((await pg`select guide::text as g from c_projects`)[0]!.g).toBe('{}');
+      await pg`insert into c_wiki_questions (id, user_id, question, source) values (${randomUUID()}, ${asker}, '怎么退点数', 'search')`;
+      await pg`delete from users where id = ${asker}`;
+      expect((await pg`select user_id, question, handled_at from c_wiki_questions`)[0]).toMatchObject({ user_id: null, question: '怎么退点数', handled_at: null });
+      await pg.unsafe(rollback);
+      expect(await structureOf(pg)).toEqual(before);
+      await migrateUpTo(pg, idx);
+      expect((await pg`select count(*)::int as n from c_wiki_questions`)[0]!.n).toBe(0);
     });
   });
 });

@@ -97,7 +97,7 @@ export const ProjectDetailSchema = ProjectSummarySchema.extend({
   premise: z.string(),
   stylePrompt: z.string(),
   variables: ProjectVariablesSchema,
-  /** 封面资产 id(null=未选;发布弹窗封面选择器回显) */
+  /** 封面资产 id(null=未选;发布页回显) */
   coverAssetId: z.uuid().nullable(),
   /** 标题图资产 id(ADR-073;null=未选,主菜单写标题文字);存量响应可缺 */
   titleImageAssetId: z.uuid().nullable().optional(),
