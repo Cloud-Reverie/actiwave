@@ -583,8 +583,8 @@ test("full publish page updates a real version and exposes public playback witho
       r.url().endsWith(`/projects/${project}/publish`) &&
       r.request().method() === "POST",
   );
-  await page.getByRole("button", { name: /发布新版本|发布新版/ }).click();
-  // 发布前先在面板里确认一步
+  await page.getByRole("button", { name: /^发布第 \d+ 版$/ }).click();
+  // 公开的作品先确认一步
   await page.getByRole("button", { name: "确认发布" }).click();
   const published = await (await response).json();
   expect(published.version).toBe(before.latestVersion + 1);
