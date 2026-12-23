@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import type { CodexEntityInfo } from "@actiwave/api";
 import { useCreatorCodexAppearances } from "@actiwave/api/react";
+import { useAssistantFocus } from "@/lib/assistant-focus";
 import { appearancesOf, coOccurring } from "@/lib/codex-relations";
 import { entityFacts, l10nKey, l10nPrefix, MAIN_IMAGE_SLOT_ORDER, VISUAL_SLOT_TEMPLATES } from "@actiwave/dsl";
 import { DeskStatus, TranslationRows } from "@/components/edit-language";
@@ -82,6 +83,11 @@ export function CodexLibrary({
   );
   const selected =
     items.find((e) => e.slug === search.get("entity")) ?? items[0];
+  // 小秘书的「当前」:详情视图里打开着的这一条,和正在改的译文语言
+  useAssistantFocus({
+    selected: mode === "detail" && selected ? [{ kind: "entity", id: selected.slug, label: selected.name }] : [],
+    language: tr?.lang ?? null,
+  });
   const url = (t: string, entity?: string) =>
     `/create/projects/${id}/codex?${new URLSearchParams({ type: t, ...(entity ? { entity } : {}) })}`;
   const slots = selected

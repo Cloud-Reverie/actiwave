@@ -35,6 +35,7 @@ import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { assistantDock, isDockShortcut, useAssistantDock } from "@/lib/assistant-dock";
 import { panelRect } from "@/lib/assistant-float";
+import { useFocusView, type FocusView } from "@/lib/assistant-focus";
 import {
   actionCardsOf,
   actionStateOf,
@@ -49,7 +50,6 @@ import {
   memoLines,
   mergeChangesets,
   mergeMessages,
-  pageCue,
   replyTexts,
   splitSources,
   startLive,
@@ -183,6 +183,10 @@ function AssistantPanel({
   const qc = useQueryClient();
   const pathname = usePathname();
   const project = useCreatorProject(projectId ?? "");
+  // 输入框上的「当前」:点 × 之后一直不带,直到换了页面、选中了别的;记在面板上,新对话发出第一句也不会又冒出来
+  const focus = useFocusView(pathname);
+  const [focusOff, setFocusOff] = useState(false);
+  useEffect(() => setFocusOff(false), [focus?.key]);
   const [view, setView] = useState<"chat" | "history" | "memo">("chat");
   const [threadId, setThreadIdState] = useState<string | null>(null);
   const [personaOpen, setPersonaOpen] = useState(false);
@@ -468,7 +472,8 @@ function AssistantPanel({
             loading={!!threadId && detail.isLoading}
             archived={archived}
             persona={persona}
-            cue={pageCue(pathname)}
+            focus={focusOff ? null : focus}
+            onFocusOff={() => setFocusOff(true)}
             inputRef={inputRef}
             panelOpen={open}
             onLocalFailed={onCodexStale}
@@ -555,7 +560,8 @@ function ChatView({
   loading,
   archived,
   persona,
-  cue,
+  focus,
+  onFocusOff,
   inputRef,
   panelOpen,
   onThread,
@@ -570,7 +576,9 @@ function ChatView({
   loading: boolean;
   archived: boolean;
   persona: PersonaView;
-  cue: string | null;
+  /** 随消息带上的位置和选中;点了 × 或认不出的页面为 null */
+  focus: FocusView | null;
+  onFocusOff: () => void;
   inputRef: React.RefObject<HTMLTextAreaElement | null>;
   panelOpen: boolean;
   onThread: () => Promise<string>;
@@ -591,7 +599,6 @@ function ChatView({
   /** 在跑的是确认卡执行的那一轮:不调模型,上一问的读取进度不用展开,进度显示在卡上 */
   const chatRunning = running && !lastRun?.action;
   const [text, setText] = useState("");
-  const [cueOff, setCueOff] = useState(false);
   const [pending, setPending] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -599,7 +606,6 @@ function ChatView({
   const scrollRef = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
 
-  useEffect(() => setCueOff(false), [cue]);
   // 我的 Codex 没做成而停下的一轮:顶部标记跟着更新电脑在不在线
   const localFailedRun = run && localFailure(run) ? run.id : null;
   useEffect(() => {
@@ -639,7 +645,7 @@ function ChatView({
       const id = threadId ?? (await onThread());
       const created = await api.assistantCreateRun(id, {
         ...body,
-        ...(cue && !cueOff ? { cue: { page: cue } } : {}),
+        ...(focus && body.text ? { cue: focus.cue } : {}),
       });
       // 详情里带上新的用户消息和这一轮,再订阅事件
       await qc.invalidateQueries({ queryKey: assistantThreadKey(id) });
@@ -776,10 +782,10 @@ function ChatView({
           </div>
         ) : (
           <div className="asst-composer">
-            {cue && !cueOff && (
-              <span className="asst-cue">
-                当前：<strong>{cue}</strong>
-                <button type="button" aria-label="不带上当前页面" onClick={() => setCueOff(true)}>
+            {focus && (
+              <span className="asst-cue" title={focus.detail}>
+                当前：<strong>{focus.label}</strong>
+                <button type="button" aria-label="不带上当前位置" title="这里先不带，换页面或选中别的再显示" onClick={onFocusOff}>
                   ×
                 </button>
               </span>

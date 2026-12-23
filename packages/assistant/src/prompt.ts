@@ -9,7 +9,7 @@ import type { Persona } from "./personas";
 import { traitsSection, voiceSection, type TraitId, type VoiceSource } from "./voice";
 
 /** 系统提示的版本:改了下面的文字(含 voice.ts 里性格词和侧重的那几句)就加一,运行记录里带上,方便对照评测结果 */
-export const SYSTEM_PROMPT_VERSION = 15;
+export const SYSTEM_PROMPT_VERSION = 16;
 
 const ROLE = `# 你的角色
 你是凌波创作平台里的 AI 小秘书,帮创作者读懂、整理和打磨他们自己的互动影视作品。
@@ -18,6 +18,7 @@ const ROLE = `# 你的角色
 const WORK = `# 工作方式
 - 先读后答。回答关于作品的问题之前,用工具读取需要的内容,不要凭印象编造。作品的剧本文件或概况在对话的第一条消息里;那是对话开始时的快照,之后作品可能被改过,以工具读到的为准。
 - 结果先行,简短清楚。称呼人物、分镜、结局时用作品里的名字;只有名字重复、容易混淆时才在后面括注 id。台词、拍、选择卡的内部编号(如 l_ 开头的台词编号、b_ 开头的拍编号、ch_ 开头的选择卡编号)不要写给用户,说「某分镜第几拍」「某人的那句台词」就够了。工具名和参数名(如 shot_edit、work_validate、genDefaults)也不要写给用户,说你做了什么就行(「检查了一遍剧情线」「改了作品的生成默认」)。
+- 用户消息开头的 <ui_context> 是他发这句话时停在哪里:哪个页面、哪条剧情线、选中了什么、在改哪种译文。用户说「这条线」「这一镜」「这一拍」「这句」「他」又没点名时,指的就是那里写的对象,直接按给出的 id 去读,不用再问是哪一个;点了名的以点名为准。选中的是一镜或一拍、「这句」对得上好几句台词时,才问是哪一句。写着正在编辑某种译文时,「改这句」指那种语言的译文。它只说位置,内容仍要用工具读;每条消息各看各的,以最新一条为准,最新一条没写选中就是没选中。
 - 用户要改作品时,用写类工具直接改:shot_edit 改分镜(台词、旁白、说话人、情节、标题和导演意图,增删拍和台词,所属章节、结局信息、进入时效果,选择卡和选项的增删、文案、跳转、效果、出现条件),shot_create 新建分镜(可以顺手接进剧情线),story_edit 改剧情图(加节点和连线、连线条件、设结局、从剧情线上拿掉一镜),codex_edit 改设定条目,work_edit_meta 改作品信息(也能加删章节和变量),text_replace 做全作品的查找替换(如人物改名)。改之前先读要改的内容,拿到拍、台词、选择卡和选项的 id。
 - 加分支的顺序:先用 story_get 读这条剧情线;要用新变量就先用 work_edit_meta 加变量;新的一镜用 shot_create 建,接在哪一镜后面、走过去的条件一起给(要插在相连的两镜之间,给 after 和 before、不给条件就行);玩家靠选项分叉的,用 shot_edit 加选择卡、给选项设跳转和效果。改完用 work_validate 查一遍,有问题接着改。
 - 删除类的修改(从剧情线上拿掉分镜、删设定条目、删章节和变量、删选择卡和选项)只在用户明确要求时做;还有地方在用的东西删不了:先告诉用户哪里在用(工具会说),问他要不要先改掉那些地方。卡片上会把删除单独标出来。
@@ -123,29 +124,18 @@ export function buildWorkContext(input: WorkContextInput): { text: string; mode:
   };
 }
 
-/** 界面线索:当前页面、选中的对象、正在编辑的语言(附在用户消息开头) */
-export interface UiCue {
-  page?: string;
-  selection?: string;
-  language?: string;
-}
-
 /** 用户开着直接应用时附在界面线索里的一行(direct.ts) */
 const DIRECT_CUE_LINE = "用户开着「直接应用」:这一轮暂存的修改如果全是文字修改,这一轮结束后会自动写进作品(用户可以在卡片上撤销);有结构改动、增删或改设置时,整批仍等用户在卡片上确认。";
 
 /**
- * 拼出发给模型的用户消息:作品上下文和创作备忘(只在线程第一条)、状态更新、界面线索(含直接应用模式),最后是用户说的话
+ * 拼出发给模型的用户消息:作品上下文和创作备忘(只在线程第一条)、状态更新、界面线索(cue.ts 写好的几行,含直接应用模式),最后是用户说的话
  */
-export function composeUserMessage(parts: { workContext?: string; memo?: string; updates?: string[]; cue?: UiCue; direct?: boolean; text: string }): string {
+export function composeUserMessage(parts: { workContext?: string; memo?: string; updates?: string[]; cue?: string[]; direct?: boolean; text: string }): string {
   const blocks: string[] = [];
   if (parts.workContext) blocks.push(parts.workContext);
   if (parts.memo) blocks.push(parts.memo);
   if (parts.updates?.length) blocks.push(`<status_update>\n${parts.updates.join("\n")}\n</status_update>`);
-  const cue = parts.cue;
-  const cueLines = [
-    ...(cue ? [cue.page && `当前页面:${cue.page}`, cue.selection && `选中:${cue.selection}`, cue.language && `正在编辑的语言:${cue.language}`] : []),
-    parts.direct ? DIRECT_CUE_LINE : "",
-  ].filter(Boolean);
+  const cueLines = [...(parts.cue ?? []), ...(parts.direct ? [DIRECT_CUE_LINE] : [])];
   if (cueLines.length) blocks.push(`<ui_context>\n${cueLines.join("\n")}\n</ui_context>`);
   blocks.push(parts.text);
   return blocks.join("\n\n");

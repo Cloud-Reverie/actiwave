@@ -29,6 +29,7 @@ import {
   voiceState,
   type RowState,
 } from "@/lib/localization";
+import { useAssistantFocus } from "@/lib/assistant-focus";
 import { useTranslationDesk } from "@/lib/translation-desk";
 import { UnitRow } from "@/components/translation-unit-row";
 import { MediaSection } from "./media-section";
@@ -59,6 +60,9 @@ export default function TranslatePage({ params }: { params: Promise<{ id: string
   // ?lang= 打开时先选这种语言(小秘书改动卡片的「译文」组头跳过来)
   const [picked, setPicked] = useState<string | null>(useSearchParams().get("lang"));
   const lang = picked && targets.some((t) => t.lang === picked) ? picked : (targets[0]?.lang ?? null);
+
+  // 小秘书的「当前」:正在看哪种语言的译文
+  useAssistantFocus({ language: lang });
 
   if (isLoading || !project) return <Loading />;
   return (

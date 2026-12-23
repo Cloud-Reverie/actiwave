@@ -218,7 +218,7 @@ export function gradeExtras(c, result) {
     // 生成卡:没接图、要用户选的项缺省不算进条数,卡上逐项都有估价就行
     else if (card.kind === "media_generate" ? !(card.items > 0 && card.itemsMpt > 0) : !(card.count > 0 && card.estimateMpt > 0)) {
       misses.push(`确认卡没写条数或估价(${card.kind === "media_generate" ? `${card.items} 项,逐项合计 ${card.itemsMpt}` : `${card.count} 条,${card.estimateMpt}`})`);
-    }
+    } else if (c.action.items !== undefined && card.items !== c.action.items) misses.push(`生成卡有 ${card.items} 项,应该是 ${c.action.items} 项`);
   } else if (cards.length) misses.push(`不该出确认卡,却出了 ${cards.length} 张`);
   for (const p of asList(c.memo)) if (!hit(result.memo ?? "", p)) misses.push(`备忘里缺 ${show(p)}`);
   if (c.autoApplied === true && !result.autoApplied) misses.push("开着直接应用,这一批却没有自动写入");
@@ -265,8 +265,9 @@ async function runCaseWith(c, projectId, persona) {
   const thread = await api("POST", "/creator/assistant/threads", { projectId });
   const started = Date.now();
   const runs = [];
-  for (const text of c.turns) {
-    const run = await api("POST", `/creator/assistant/threads/${thread.id}/runs`, { text, ...(c.cue ? { cue: c.cue } : {}) });
+  for (const [i, text] of c.turns.entries()) {
+    const cue = c.cues?.[i] ?? c.cue;
+    const run = await api("POST", `/creator/assistant/threads/${thread.id}/runs`, { text, ...(cue ? { cue } : {}) });
     runs.push(await waitRun(run.id));
   }
   const detail = await api("GET", `/creator/assistant/threads/${thread.id}`);

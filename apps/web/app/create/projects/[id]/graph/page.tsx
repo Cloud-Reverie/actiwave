@@ -58,6 +58,7 @@ import {
   useState,
 } from "react";
 import { Loading } from "@/components/loading";
+import { useAssistantFocus, type FocusItem } from "@/lib/assistant-focus";
 import { usePathReport } from "@/lib/path-report";
 import { SideSheet } from "@/components/side-sheet";
 import { StorylineBackdropPanel } from "./storyline-backdrop-panel";
@@ -1367,6 +1368,22 @@ function ProjectGraphEditor({
   // ---------- 小屏(ADR-052):大纲视图、触屏操作条、手机竖屏画布只看(长按菜单在创作端壳层统一挂) ----------
   const [viewChoice, setViewChoice] = useState<"canvas" | "outline" | null>(initialView);
   const view = viewChoice ?? (formFactor === "phone" ? "outline" : "canvas");
+  // 小秘书的「当前」:这条剧情线、只看的章节、画布上选中的分镜(大纲视图里没有选中这回事)
+  const focusChapterLabel = activeFilter === "loose" ? "未分章" : chapterChips(chapters, chapterAssign).find((c) => c.id === activeFilter)?.label;
+  useAssistantFocus(
+    graph && {
+      storyline: { id: activeLine, label: activeLineTitle },
+      chapter: view === "canvas" && activeFilter !== "all" && focusChapterLabel ? { id: activeFilter, label: focusChapterLabel } : null,
+      selected:
+        view === "canvas"
+          ? nodes.flatMap((n): FocusItem[] => {
+              const at = n.selected ? graph.nodes.find((x) => x.id === n.id) : undefined;
+              if (!at) return [];
+              return [at.kind === "start" ? { kind: "start", id: at.id, label: "开始" } : { kind: at.kind, id: at.shot, label: shotById.get(at.shot)?.title || at.shot }];
+            })
+          : [],
+    },
+  );
   const deleteNode = useCallback(
     (nid: string) => {
       setNodes((ns) => ns.filter((n) => n.id !== nid));

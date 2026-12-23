@@ -17,6 +17,7 @@ import { Loading } from "@/components/loading";
 import { ProjectNavigation } from "@/components/project-navigation";
 import { Tabs } from "@/components/tabs";
 import { WorkPageHead } from "@/components/work-page-head";
+import { useAssistantFocus } from "@/lib/assistant-focus";
 import { MEDIA_TABS, beatKey, canFrame, canVideo, frameBusy, mediaStage, shotLeadText, type MediaTab } from "@/lib/media-wall";
 import { points } from "@/lib/usage-format";
 import { shotPageHref } from "../graph/shot/[shotId]/canvas-url";
@@ -67,6 +68,11 @@ export default function MediaPage({ params }: { params: Promise<{ id: string }> 
   const groups = shots
     .map((shot) => ({ shot, beats: items.filter((i) => i.shotId === shot.shotId && (tab === "all" || mediaStage(i) === tab)) }))
     .filter((g) => g.beats.length > 0 || tab === "all");
+
+  // 小秘书的「当前」:挑拍模式下勾上的拍
+  useAssistantFocus({
+    selected: items.filter((i) => picked?.has(beatKey(i))).map((i) => ({ kind: "beat", id: i.beatId, shot: i.shotId, label: `${i.shotTitle || i.shotId} 第 ${i.beatIndex + 1} 拍` })),
+  });
 
   const toFrame = useMemo(() => items.filter((i) => mediaStage(i) === "missing" && canFrame(i)), [items]);
   const toFilm = useMemo(() => items.filter((i) => mediaStage(i) === "framed" && canVideo(i)), [items]);

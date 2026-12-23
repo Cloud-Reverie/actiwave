@@ -174,6 +174,44 @@ describe("开关、状态与设置", () => {
   });
 });
 
+describe("界面线索(当前)", () => {
+  const said = (call: ScriptedCall) => {
+    const last = call.messages.filter((m) => m.role === "user").at(-1) as { content: unknown };
+    return typeof last.content === "string" ? last.content : JSON.stringify(last.content);
+  };
+  const ask = async (threadId: string, cue: Record<string, unknown>) => {
+    calls.length = 0;
+    const r = await api("POST", `creator/assistant/threads/${threadId}/runs`, creator, { text: "把这句改短一点", cue });
+    expect(r.statusCode, r.body).toBe(201);
+    await events(r.json().id);
+    return /<ui_context>\n([\s\S]*?)\n<\/ui_context>/.exec(said(calls[0]!))?.[1]?.split("\n");
+  };
+
+  it("网页只传标识,服务端按最新的作品写成名字和第几拍;每句各带各的", async () => {
+    script = () => ({ text: "好的。", usage: { input: 100, output: 10 } });
+    const threadId = await newThread();
+    expect(await ask(threadId, { page: "剧情", storyline: "main", selected: [{ kind: "shot", id: "light" }] })).toEqual([
+      "当前页面:剧情", "剧情线:「主线」(id main)", "选中:分镜「夜里点灯」(id light)",
+    ]);
+    // 第二句换了位置:读的是最新的作品,别的作品里的标识、已经不在的拍查不到就不写
+    expect(await ask(threadId, { page: "分镜", shot: "light", selected: [{ kind: "beat", id: "b1" }] })).toEqual([
+      "当前页面:分镜", "打开着的分镜:「夜里点灯」(id light)", "选中:第 1 拍(id b1)",
+    ]);
+    expect(await ask(threadId, { page: "分镜", shot: "light", selected: [{ kind: "beat", id: "gone" }], language: "en" })).toEqual([
+      "当前页面:分镜", "打开着的分镜:「夜里点灯」(id light)",
+    ]);
+    // 聊天记录里仍是用户自己说的话
+    const detail = await api("GET", `creator/assistant/threads/${threadId}`, creator);
+    expect(detail.json().messages[0].text).toBe("把这句改短一点");
+  });
+
+  it("种类不认识的线索 400", async () => {
+    const threadId = await newThread();
+    const r = await api("POST", `creator/assistant/threads/${threadId}/runs`, creator, { text: "你好", cue: { page: "剧情", selected: [{ kind: "work", id: "x" }] } });
+    expect(r.statusCode).toBe(400);
+  });
+});
+
 describe("对话", () => {
   it("开对话:只能在自己的作品里;别人看不到;列表按最近排", async () => {
     expect((await api("POST", "creator/assistant/threads", creator, { projectId: otherProjectId })).statusCode).toBe(404);
