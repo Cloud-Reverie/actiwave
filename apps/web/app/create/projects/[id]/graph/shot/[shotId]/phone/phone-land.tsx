@@ -43,7 +43,7 @@ export function PhoneLand({ current }: { current: NodeRef | undefined }) {
         <Cover key={ref ? `${ref.kind}:${ref.id}` : ""} media={card ? { frameUrl: media?.frameUrl } : media} alt={`第 ${no} 拍的画面`} empty="还没有画面">
           {caption && <p className="shp-land-cap">{caption}</p>}
         </Cover>
-        <IconButton icon="back" label="返回剧情分支" className="round" onClick={nav.toGraph} />
+        <IconButton icon="back" label="返回剧情" className="round" onClick={nav.toGraph} />
       </div>
       <div className="shp-land-text">
         <header className="shp-top">

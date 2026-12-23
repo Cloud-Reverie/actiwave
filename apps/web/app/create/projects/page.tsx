@@ -104,7 +104,7 @@ export default function MyProjectsPage() {
             className="row-action"
             onClick={() => setPublishTarget(p)}
           >
-            {p.status === "published" ? "发布新版" : "发布作品"}
+            {p.status === "published" ? "发布新版" : "发布"}
           </button>
           <button
             type="button"

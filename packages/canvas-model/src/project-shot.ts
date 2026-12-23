@@ -48,7 +48,7 @@ export interface CanvasEdge {
   from: { node: NodeRef; port: string };
   to: { node: NodeRef; port: string };
   /**
-   * manual = 实线(存成字段);readonly = 入口(来自别的分镜);reference = 引用层的虚线;judgment = 剧情分支里的判定线(只在那一层改);
+   * manual = 实线(存成字段);readonly = 入口(来自别的分镜);reference = 引用层的虚线;judgment = 剧情里的判定线(只在那一层改);
    * auto = 自动接上的人物参考(虚线标「自动」,不存,可以固定或移除);axis = 主轴上一拍接下一拍的顺序线(由拍的顺序推出,拖动节拍调顺序)
    */
   style: "manual" | "readonly" | "reference" | "judgment" | "auto" | "axis";
@@ -119,7 +119,7 @@ export function shotCanvas(shot: Shot | ShotDoc, ctx: ShotCanvasContext): ShotCa
     }
   });
 
-  // 没有选择时,出口来自剧情分支的判定线(只在那一层改)
+  // 没有选择时,出口来自剧情的判定线(只在那一层改)
   const graphNodeIds = new Map<string, Set<string>>(); // 剧情线 id → 引用这一镜的图节点 id
   for (const line of ctx.storylines) {
     const mine = new Set(line.graph.nodes.filter((n) => n.kind !== "start" && n.shot === shot.id).map((n) => n.id));

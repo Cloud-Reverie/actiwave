@@ -399,7 +399,7 @@
   cursor: pointer;
 }
 
-/* 链接形态的按钮(如「← 作品概览」)不带下划线,和按钮一致 */
+/* 链接形态的按钮(如「← 概览」)不带下划线,和按钮一致 */
 a.graph-btn {
   text-decoration: none;
 }

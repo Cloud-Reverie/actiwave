@@ -1,7 +1,7 @@
 "use client";
 /**
  * 主题背景的其余几层（ADR-068）：远景、光、暗角、浮动、边饰带、四角。底纹仍由 ScrollBackdrop 的纹理画。
- * 编辑器的剧情分支画布与剧情回廊经 ScrollBackdrop 用它，播放器的选角、章节结算、结局页经 PageBackdrop 用它。
+ * 编辑器的剧情画布与剧情回廊经 ScrollBackdrop 用它，播放器的选角、章节结算、结局页经 PageBackdrop 用它。
  * 颜色全走 --sc-* 变量（外层的 ScrollThemeScope 设好），纹样包没有 stage 时整层不画。
  */
 import { getOrnament, STAGE_CANVAS_DIM, STAGE_LAYER_SETS, type Glyph, type PackStage, type PlayerGraphics, type StageLayerSet, type Tile } from "@actiwave/theme";

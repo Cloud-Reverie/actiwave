@@ -324,7 +324,7 @@ export const creatorProjectListEndpoint = defineEndpoint({
 });
 
 export const creatorProjectOverviewEndpoint = defineEndpoint({
-  method:"GET", path:"/api/creator/projects/{id}/overview", summary:"作品概览与草稿统计", tag:"创作端", auth:true,
+  method:"GET", path:"/api/creator/projects/{id}/overview", summary:"概览与草稿统计", tag:"创作端", auth:true,
   params:{id:z.uuid()}, response:ProjectOverviewSchema, successStatus:200, extraErrors:{404:"作品不存在(或不属于你)"},
 });
 

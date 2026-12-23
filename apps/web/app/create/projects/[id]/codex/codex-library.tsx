@@ -12,7 +12,8 @@ import { SideSheet } from "@/components/side-sheet";
 import { langName, shownText, unitsUnder } from "@/lib/localization";
 import type { TranslationDesk } from "@/lib/translation-desk";
 import { ProjectNavigation } from "@/components/project-navigation";
-import { WorkEyebrow } from "@/components/work-eyebrow";
+import { WorkPageHead } from "@/components/work-page-head";
+import { IconPlus } from "@/components/icons";
 import {
   CollectionControls,
   useCollectionPreferences,
@@ -89,32 +90,45 @@ export function CodexLibrary({
     : [];
   return (
     <div className="codex-library">
-      <div className="editor-page-heading">
-        <div>
-          <WorkEyebrow projectId={id} />
-          <h1>人物与场景</h1>
-          <p>给故事中的每一次相遇，留下清晰的轮廓。</p>
-        </div>
-        <div className="editor-heading-actions">
-          {editSwitch}
-          {tr ? (
-            <button className="btn btn-secondary btn-sm" type="button" onClick={() => setLabelsOpen(true)} title="图鉴名称与分类名的译文">
-              图鉴名称
-            </button>
-          ) : (
-            <>
-              <CodexLabelsButton projectId={id} className="btn btn-secondary btn-sm" />
-              <button
-                className="btn btn-primary btn-sm"
-                type="button"
-                onClick={onCreate}
-              >
-                ＋ 添加设定
+      <WorkPageHead
+        projectId={id}
+        title="人物与场景"
+        tabs={
+          <Tabs
+            label="设定分类"
+            value={activeType}
+            items={Object.entries(labels).map(([t, l]) => ({ value: t, label: l, count: entities.filter((e) => e.type === t).length, href: url(t) }))}
+          />
+        }
+        actions={
+          <>
+            <input className="codex-search" type="search" aria-label="搜索当前分类设定" placeholder={`搜索${labels[activeType]}…`} value={q} onChange={(e) => setQ(e.target.value)} />
+            <Tabs
+              label="设定视图"
+              value={mode}
+              onChange={setMode}
+              items={[
+                { value: "detail", label: "详情" },
+                { value: "cards", label: "卡片" },
+              ]}
+            />
+            {mode === "cards" && <CollectionControls view={view} onChange={updateView} allowList={false} />}
+            {editSwitch}
+            {tr ? (
+              <button className="btn btn-secondary" type="button" onClick={() => setLabelsOpen(true)} title="图鉴名称与分类名的译文">
+                图鉴名称
               </button>
-            </>
-          )}
-        </div>
-      </div>
+            ) : (
+              <>
+                <CodexLabelsButton projectId={id} className="btn btn-secondary" />
+                <button className="btn btn-primary" type="button" onClick={onCreate}>
+                  <IconPlus size={16} /> 添加设定
+                </button>
+              </>
+            )}
+          </>
+        }
+      />
       <ProjectNavigation id={id} active="codex" />
       {tr ? <DeskStatus desk={tr} /> : null}
       {tr ? (
@@ -122,39 +136,6 @@ export function CodexLibrary({
           <TranslationRows desk={tr} units={unitsUnder(units, l10nPrefix.codexLabels)} empty={<p className="hint">图鉴名称都用播放器的默认名，没有要译的（默认名有各语言的版本）。</p>} />
         </SideSheet>
       ) : null}
-      <div className="codex-toolbar">
-        <Tabs
-          className="card-size-switch"
-          label="设定分类"
-          size="sm"
-          value={activeType}
-          items={Object.entries(labels).map(([t, l]) => ({ value: t, label: l, count: entities.filter((e) => e.type === t).length, href: url(t) }))}
-        />
-        <input
-          aria-label="搜索当前分类设定"
-          placeholder={`搜索${labels[activeType]}…`}
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-        />
-        <Tabs
-          className="card-size-switch"
-          label="设定视图"
-          size="sm"
-          value={mode}
-          onChange={setMode}
-          items={[
-            { value: "detail", label: "详情" },
-            { value: "cards", label: "卡片" },
-          ]}
-        />
-        {mode === "cards" && (
-          <CollectionControls
-            view={view}
-            onChange={updateView}
-            allowList={false}
-          />
-        )}
-      </div>
       {!items.length ? (
         <div className="list-state">
           <h2>

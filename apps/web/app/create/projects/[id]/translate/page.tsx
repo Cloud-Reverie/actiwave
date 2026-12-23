@@ -14,7 +14,7 @@ import type { LocalizationView, ProjectDetail } from "@actiwave/api";
 import { CONTENT_LANGS } from "@actiwave/dsl";
 import { Loading } from "@/components/loading";
 import { ProjectNavigation } from "@/components/project-navigation";
-import { WorkEyebrow } from "@/components/work-eyebrow";
+import { WorkPageHead } from "@/components/work-page-head";
 import {
   aiTodoCount,
   downloadText,
@@ -34,6 +34,7 @@ import { UnitRow } from "@/components/translation-unit-row";
 import { MediaSection } from "./media-section";
 import { VoiceSection } from "./voice-section";
 import { Tabs } from "@/components/tabs";
+import { IconPlay } from "@/components/icons";
 
 type Filter = "all" | RowState | "issues" | "novoice";
 
@@ -58,31 +59,26 @@ export default function TranslatePage({ params }: { params: Promise<{ id: string
   const [picked, setPicked] = useState<string | null>(useSearchParams().get("lang"));
   const lang = picked && targets.some((t) => t.lang === picked) ? picked : (targets[0]?.lang ?? null);
 
-  const heading = (
-    <div className="page-heading">
-      <div>
-        <WorkEyebrow projectId={id} />
-        <h1>翻译</h1>
-        <p>左边原文，右边译文。AI 译的先标「AI 未校对」，看过没问题点「确认」；原文改过的会标出改了哪里。</p>
-      </div>
-      <Link className="btn btn-secondary" href={`/create/projects/${id}/play`}>
-        ▷ 试玩（顶部可切语言）
-      </Link>
-    </div>
-  );
-
   if (isLoading || !project) return <Loading />;
   return (
     <main className="page translate-page">
-      {heading}
+      <WorkPageHead
+        projectId={id}
+        title="翻译"
+        tabs={
+          lang && targets.length > 1 ? (
+            <Tabs label="语言" value={lang} onChange={setPicked} items={targets.map((t) => ({ value: t.lang, label: langName(t.lang) }))} />
+          ) : null
+        }
+        actions={
+          <Link className="btn btn-secondary" href={`/create/projects/${id}/play`} title="试玩时可以在顶部换语言">
+            <IconPlay size={16} /> 试玩
+          </Link>
+        }
+      />
       <ProjectNavigation id={id} active="publish" />
       {lang ? (
-        <>
-          {targets.length > 1 ? (
-            <Tabs className="tr-langs" label="语言" value={lang} onChange={setPicked} items={targets.map((t) => ({ value: t.lang, label: langName(t.lang) }))} />
-          ) : null}
-          <LanguageBoard key={lang} id={id} project={project} lang={lang} />
-        </>
+        <LanguageBoard key={lang} id={id} project={project} lang={lang} />
       ) : (
         <NoLanguage project={project} onAdded={() => void refetch()} />
       )}
@@ -284,7 +280,7 @@ function LanguageBoard({ id, project, lang }: { id: string; project: ProjectDeta
       </div>
       {ai.status ? <p className="graph-panel-hint tr-status">{ai.status}</p> : null}
       {notice ? (
-        <p className={notice.error ? "form-error tr-status" : "frame-wall-notice tr-status"} role="status">
+        <p className={notice.error ? "form-error tr-status" : "page-notice tr-status"} role="status">
           {notice.text}
         </p>
       ) : null}
@@ -303,10 +299,10 @@ function LanguageBoard({ id, project, lang }: { id: string; project: ProjectDeta
           </button>
         ) : null}
       </div>
-      <p className="tr-keys dim">⌘/Ctrl + Enter 保存（或确认）并跳到下一条；Esc 撤销没存的改动。</p>
+      <p className="tr-keys dim">{counts.ai ? "AI 译的先标「AI 未校对」，看过没问题点「确认」。" : ""}⌘/Ctrl + Enter 保存（或确认）并跳到下一条；Esc 撤销没存的改动。</p>
 
       <div className="tr-list" ref={list}>
-        {groups.length === 0 ? <p className="frame-wall-empty">{view.units.length ? "这个筛选下没有条目" : "作品里还没有要翻译的文字"}</p> : null}
+        {groups.length === 0 ? <p className="page-empty">{view.units.length ? "这个筛选下没有条目" : "作品里还没有要翻译的文字"}</p> : null}
         {groups.map((g) => (
           <section key={g.key} className="tr-group">
             <header className="tr-group-head">

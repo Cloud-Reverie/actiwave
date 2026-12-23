@@ -1,7 +1,7 @@
 "use client";
 /**
  * 路径表计算(整改计划 3.1):取草稿试玩数据,在 Web Worker 里跑 runtime-core 穷举。
- * 路径表页与剧情分支画布共用;试玩数据的查询键与试玩页一致,保存后失效这个键即重算。
+ * 路径表页与剧情画布共用;试玩数据的查询键与试玩页一致,保存后失效这个键即重算。
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { queryOptions, useQuery } from "@tanstack/react-query";

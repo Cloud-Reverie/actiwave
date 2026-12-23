@@ -1835,7 +1835,7 @@ export class AssetsController {
     return this.assets.listByBeat(user, id, query.shotId, query.beatId);
   }
 
-  /** 首帧墙(整改计划 1.2) */
+  /** 画面与视频(整改计划 1.2) */
   @Get(":id/frame-wall")
   frameWall(
     @CurrentUser() user: AuthUser,

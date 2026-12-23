@@ -10,7 +10,7 @@ type ContentNode = Extract<GraphNode, { kind: "shot" | "ending" }>;
 const NO_LINES: Array<{ fromShot: string; toShot: string }> = [];
 
 /**
- * 剧情分支的大纲视图(ADR-052):手机竖屏的默认视图,其它档位可切换。
+ * 剧情的大纲视图(ADR-052):手机竖屏的默认视图,其它档位可切换。
  * 与画布共用同一份编辑副本与保存协议——这里只读 graph,改动全部回调给分支图页面。
  * 顺序:从「开始」按连线与选项跳转(选择线)广度优先;都连不到的节点放在最后「未接入」。
  */

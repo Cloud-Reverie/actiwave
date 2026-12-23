@@ -182,7 +182,7 @@ function ItemDiff({ item }: { item: AssistantChange }) {
   );
 }
 
-/** 去编辑器看这一组:分镜页、人物与场景(按条目的类型)、作品概览 */
+/** 去编辑器看这一组:分镜页、人物与场景(按条目的类型)、概览 */
 function useGroupHref(projectId: string, groups: ChangeGroupView[]) {
   const needCodex = groups.some((g) => g.res === "codex");
   const codex = useCreatorCodex(needCodex ? projectId : "");

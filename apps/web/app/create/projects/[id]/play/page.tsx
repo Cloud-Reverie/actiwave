@@ -8,6 +8,7 @@
 import { useParams, useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { api, ApiError } from "@actiwave/api/client";
+import { useMarkProgress } from "@actiwave/api/react";
 import { deadEnds, type PlayProblem } from "@actiwave/dsl";
 import {
   ActiwavePlayer,
@@ -16,7 +17,7 @@ import {
 import { BrandLogo } from "@/components/brand-logo";
 import { countOf, problemHref } from "@/lib/play-problems";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Loading } from "@/components/loading";
 import { PlaytestDebug } from "@/components/playtest-vars";
 
@@ -41,6 +42,13 @@ export default function DraftPlayPage() {
   });
   const [partial, setPartial] = useState(false);
   const loose = useMemo(() => (bundle ? deadEnds({ storylines: bundle.storylines, shots: Object.values(bundle.shots) }) : []), [bundle]);
+
+  // 能从头玩到尾的草稿打开了一次:概览的「试玩」算做过(先玩写好的部分不算)
+  const { mutate: mark } = useMarkProgress(id);
+  const whole = Boolean(bundle) && loose.length === 0;
+  useEffect(() => {
+    if (id && whole) mark({ action: "playtested" });
+  }, [id, whole, mark]);
 
   if (!id)
     return (

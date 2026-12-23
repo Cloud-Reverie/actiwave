@@ -16,7 +16,7 @@ export function projectIdFromPath(pathname: string): string | null {
 /**
  * 作品主题在这一页的生效档位（ADR-053，规格 §5）：
  * - full：内容层全部随主题（作品结构画布、剧情长卷、试玩）；工作区同 ambient 跟主题明暗与色板。
- * - ambient：工作区跟主题明暗与色板、标题字体随主题（概览、人物与场景、分镜编辑、首帧墙、路径表、发布；2026-12-08 修订）。
+ * - ambient：工作区跟主题明暗与色板、标题字体随主题（概览、人物与场景、分镜编辑、画面与视频、路径表、发布；2026-12-08 修订）。
  * - none：不跟主题。
  */
 export type ThemeTier = "full" | "ambient" | "none";

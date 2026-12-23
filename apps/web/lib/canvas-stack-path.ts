@@ -10,7 +10,7 @@ export type CanvasKind = "project" | "codex" | "graph" | "shot";
 export const LAYER: Record<CanvasKind, { name: string; icon: IslandIconName }> = {
   project: { name: "作品结构", icon: "hub" },
   codex: { name: "人物与场景", icon: "codex" },
-  graph: { name: "剧情分支", icon: "graph" },
+  graph: { name: "剧情", icon: "graph" },
   shot: { name: "分镜", icon: "shot" },
 };
 

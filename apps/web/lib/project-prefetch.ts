@@ -5,7 +5,7 @@
  * 只有数据真的变了的模块随后台重取更新,而不是整块内容区先换成「加载中…」再重画。
  *
  * - 进入作品后空闲时把各页首屏要的查询补齐一遍;指针移上、聚焦、按下某一项时再补一次该页的。
- * - 只补缓存里没有的(staleTime: Infinity):已有的数据一律不碰。作品结构、剧情分支、人物与场景是编辑器,
+ * - 只补缓存里没有的(staleTime: Infinity):已有的数据一律不碰。作品结构、剧情、人物与场景是编辑器,
  *   关了聚焦重取就是怕后台数据盖掉未保存的编辑;预取若重取已有查询会绕过这层保护。
  * - 预取失败就把那条空查询删掉(没人在用时),页面挂载时照常自己取,不先显示一个预取留下的错误。
  */
@@ -26,7 +26,10 @@ export function fill<T, K extends QueryKey>(qc: QueryClient, options: FetchQuery
 }
 
 const TABS: Record<ProjectTab, (qc: QueryClient, id: string) => void> = {
-  overview: (qc, id) => void fill(qc, q.overview(id)),
+  overview: (qc, id) => {
+    void fill(qc, q.overview(id));
+    void fill(qc, q.progress(id));
+  },
   structure: (qc, id) => {
     void fill(qc, q.project(id));
     void fill(qc, q.variableUsage(id));
@@ -41,7 +44,7 @@ const TABS: Record<ProjectTab, (qc: QueryClient, id: string) => void> = {
     void fill(qc, q.project(id));
     void fill(qc, q.codex(id));
     void fill(qc, q.codexAppearances(id));
-    // 画布默认打开第一条剧情线(与剧情分支页的 activeLine 取法一致);一条线都没有时页面会自己建主线
+    // 画布默认打开第一条剧情线(与剧情页的 activeLine 取法一致);一条线都没有时页面会自己建主线
     void fill(qc, q.storylines(id)).then((view) => {
       const first = view?.storylines[0]?.slug;
       if (first) void fill(qc, q.graph(id, first));
@@ -50,6 +53,7 @@ const TABS: Record<ProjectTab, (qc: QueryClient, id: string) => void> = {
   frames: (qc, id) => {
     void fill(qc, q.project(id));
     void fill(qc, q.frameWall(id));
+    void fill(qc, q.progress(id));
   },
   paths: (qc, id) => {
     void fill(qc, q.project(id));

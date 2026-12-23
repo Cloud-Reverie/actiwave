@@ -5,27 +5,32 @@
     --footer-h: 32px;
     --status-h: 36px;
   }
-  .editor-page-heading {
+  .work-head {
+    margin-bottom: 8px;
+  }
+  .codex-library > .work-head {
     padding: 8px var(--page-x);
-    align-items: center;
-    gap: 8px;
-    flex-wrap: nowrap;
   }
-  .editor-page-heading h1 {
-    font-size: 18px;
-  }
-  .editor-page-heading p,
-  .editor-page-heading .eyebrow {
+  .work-head .eyebrow {
     display: none;
   }
-  .editor-heading-actions {
-    gap: 5px;
+  .work-head-row {
     flex-wrap: nowrap;
+    gap: 8px;
+    overflow-x: auto;
   }
-  .editor-heading-actions .btn {
+  .work-head h1 {
+    font-size: 18px;
+    white-space: nowrap;
+  }
+  .work-head-actions {
+    flex-wrap: nowrap;
+    gap: 5px;
+  }
+  .work-head-actions .btn {
     height: 30px;
-    font-size: 11px;
     padding: 0 9px;
+    font-size: 11px;
     white-space: nowrap;
   }
   .codex-library > .project-tabs {
@@ -35,23 +40,6 @@
     height: 30px;
     padding: 0 8px;
     font-size: 11px;
-  }
-  .codex-toolbar {
-    padding: 6px var(--page-x);
-    gap: 6px;
-    max-height: 50px;
-    flex-wrap: nowrap;
-    overflow: auto;
-  }
-  .codex-toolbar input {
-    width: 130px;
-    flex: none;
-  }
-  .codex-toolbar .card-size-switch {
-    flex: none;
-  }
-  .codex-toolbar > .card-size-switch:first-child {
-    width: auto;
   }
   .entity-workspace {
     padding-bottom: 8px;

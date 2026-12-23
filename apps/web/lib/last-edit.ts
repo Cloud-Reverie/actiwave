@@ -1,7 +1,7 @@
 /**
- * 作品概览「继续编辑」:记住每部作品最后停留的编辑页(本机 localStorage,不上服务器)。
- * 只记编辑类页面:作品结构、人物与场景、剧情分支、分镜工作台、首帧墙、翻译;
- * 概览、试玩、路径表、发布不算「编辑到哪儿了」。没记录时回到剧情分支。
+ * 概览「继续编辑」:记住每部作品最后停留的编辑页(本机 localStorage,不上服务器)。
+ * 只记编辑类页面:作品结构、人物与场景、剧情、分镜工作台、画面与视频、翻译;
+ * 概览、试玩、路径表、发布不算「编辑到哪儿了」。没记录时回到剧情。
  */
 
 const KEY = "actiwave.lastEdit.v1";
@@ -27,11 +27,11 @@ export function editPlaceOf(pathname: string): { projectId: string; label: strin
       : rest === "/codex"
         ? "人物与场景"
         : rest === "/graph"
-          ? "剧情分支"
+          ? "剧情"
           : /^\/graph\/shot\/[^/]+$/.test(rest)
             ? "分镜工作台"
             : rest === "/frames"
-              ? "首帧墙"
+              ? "画面与视频"
               : rest === "/translate"
                 ? "翻译"
                 : null;
@@ -63,9 +63,9 @@ export function recordLastEdit(pathname: string, search: string, storage: Storag
   }
 }
 
-/** 这部作品上次编辑到哪儿;没记录(或记录已不是编辑页)时回到剧情分支 */
+/** 这部作品上次编辑到哪儿;没记录(或记录已不是编辑页)时回到剧情 */
 export function lastEditOf(projectId: string, storage: Storage | undefined = globalThis.localStorage): EditPlace {
-  const fallback = { href: `/create/projects/${projectId}/graph`, label: "剧情分支" };
+  const fallback = { href: `/create/projects/${projectId}/graph`, label: "剧情" };
   if (!storage) return fallback;
   const hit = read(storage)[projectId];
   if (!hit || typeof hit.href !== "string") return fallback;

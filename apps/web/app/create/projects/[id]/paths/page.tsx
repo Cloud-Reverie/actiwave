@@ -7,9 +7,11 @@ import { use, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { varKeyOf, type VarValue } from "@actiwave/dsl";
 import type { PathOutcome, PathReport } from "@actiwave/runtime-core";
+import { IconPlay } from "@/components/icons";
 import { Loading } from "@/components/loading";
 import { ProjectNavigation } from "@/components/project-navigation";
-import { WorkEyebrow } from "@/components/work-eyebrow";
+import { StoryTabs } from "@/components/story-tabs";
+import { WorkPageHead } from "@/components/work-page-head";
 import { usePathReport } from "@/lib/path-report";
 import { Tabs } from "@/components/tabs";
 
@@ -70,13 +72,23 @@ export default function PathTablePage({ params }: { params: Promise<{ id: string
     );
 
   const heading = (
-    <div className="page-heading">
-      <div>
-        <WorkEyebrow projectId={id} />
-        <h1>路径表</h1>
-        <p>按当前草稿穷举玩家的全部选法，看每条路最后的变量和结局，找出走不到的结局和永远不成立的条件。</p>
-      </div>
-    </div>
+    <WorkPageHead
+      projectId={id}
+      title="剧情"
+      tabs={<StoryTabs projectId={id} value="paths" />}
+      actions={
+        <>
+          {bundle && (
+            <button type="button" className="btn btn-secondary" disabled={run.state === "running" || playdata.isFetching} onClick={() => void refresh()}>
+              按最新草稿重算
+            </button>
+          )}
+          <Link className="btn btn-secondary" href={`${base}/play`}>
+            <IconPlay size={16} /> 试玩
+          </Link>
+        </>
+      }
+    />
   );
 
   if (playdata.isLoading) return <Loading />;
@@ -86,9 +98,9 @@ export default function PathTablePage({ params }: { params: Promise<{ id: string
         {heading}
         <ProjectNavigation id={id} active="graph" />
         <div className="list-state" role="alert">
-          <h2>草稿暂时不能试玩，路径表也无法计算</h2>
-          <p className="form-error">{(playdata.error as Error | null)?.message ?? "内容校验未通过"}</p>
-          <p>按提示在剧情分支里修好后再来。</p>
+          <h2>草稿还不能试玩，路径表也算不出来</h2>
+          <p className="form-error">{(playdata.error as Error | null)?.message ?? "内容还没接完整"}</p>
+          <p>先把提示的地方在剧情里改好，再回来看。</p>
         </div>
       </main>
     );
@@ -103,7 +115,7 @@ export default function PathTablePage({ params }: { params: Promise<{ id: string
   const problemPaths = report?.paths.filter((p) => p.outcome !== "ending") ?? [];
   const issueCount = unreachedNodes.length + untakenEdges.length + neverOpen.length + problemPaths.length;
   const visible = report?.paths.filter((p) => filter === "all" || p.outcome === filter) ?? [];
-  /** 跳到剧情分支画布并定位节点 */
+  /** 跳到剧情画布并定位节点 */
   const canvasLink = (lineId: string, nodeId: string, label: ReactNode) => (
     <Link href={`${base}/graph?storyline=${encodeURIComponent(lineId)}&focus=${encodeURIComponent(nodeId)}`} className="paths-shot">
       {label}
@@ -118,41 +130,38 @@ export default function PathTablePage({ params }: { params: Promise<{ id: string
       {heading}
       <ProjectNavigation id={id} active="graph" />
 
-      <div className="paths-toolbar">
-        <div className="paths-summary">
-          {run.state === "running" && "正在穷举…"}
-          {run.state === "failed" && <span className="form-error">计算失败：{run.error}</span>}
-          {report && (
-            <>
-              共 <strong>{report.paths.length}</strong> 条路径
-              {Object.entries(counts).map(([k, n]) => (
-                <span key={k} className={`paths-chip ${k}`}>
-                  {OUTCOME_LABEL[k as PathOutcome]} {n}
-                </span>
-              ))}
-            </>
-          )}
-        </div>
-        <div className="paths-actions">
-          <button type="button" className="btn btn-secondary btn-sm" disabled={run.state === "running" || playdata.isFetching} onClick={() => void refresh()}>
-            按最新草稿重算
-          </button>
-          <Link className="btn btn-primary btn-sm" href={`${base}/play`}>
-            ▷ 试玩草稿
-          </Link>
-        </div>
-      </div>
+      {!report && (
+        <p className={run.state === "failed" ? "form-error" : "page-empty"} role="status">
+          {run.state === "failed" ? `没有算出来：${run.error}` : "正在把每种选法都走一遍…"}
+        </p>
+      )}
 
       {report?.truncated && (
         <p className="paths-warning">
-          选法超过 {report.maxPaths} 条，只展开了前 {report.maxPaths} 条。下面「没走到」的统计不完整，可能有实际走得到的被误报。
+          选法超过 {report.maxPaths} 条，只看了前 {report.maxPaths} 条。下面写着「走不到」的，可能其实走得到。
         </p>
       )}
 
       {report && (
         <section className="paths-issues">
-          <h2>需要留意{issueCount === 0 ? "" : ` · ${issueCount}`}</h2>
-          {issueCount === 0 && <p className="dim">没有发现问题：每个分镜和结局都走得到，每条连线都有人走，每个带条件的选项都有机会选。</p>}
+          <header>
+            <h2>{issueCount === 0 ? "没有发现问题" : `有 ${issueCount} 处要看一看`}</h2>
+            <dl>
+              <div>
+                <dt>全部选法</dt>
+                <dd>{report.paths.length}</dd>
+              </div>
+              <div>
+                <dt>走到结局</dt>
+                <dd>{counts.ending ?? 0}</dd>
+              </div>
+              <div className={problemPaths.length > 0 ? "bad" : undefined}>
+                <dt>没走到结局</dt>
+                <dd>{problemPaths.length}</dd>
+              </div>
+            </dl>
+          </header>
+          {issueCount === 0 && <p className="dim">每个分镜和结局都走得到，每条连线都有人走，带条件的选项也都有机会选。</p>}
           {unreachedNodes.length > 0 && (
             <div className="paths-issue">
               <h3>走不到的分镜和结局</h3>
@@ -220,22 +229,24 @@ export default function PathTablePage({ params }: { params: Promise<{ id: string
         <section className="paths-table-wrap">
           <div className="paths-table-head">
             <h2>全部选法</h2>
-            <Tabs
-              label="按去向筛选"
-              value={filter}
-              onChange={setFilter}
-              items={(["all", "ending", "loop", "stuck", "dead_end", "too_long", "error"] as const)
-                .filter((k) => k === "all" || counts[k])
-                .map((k) => ({ value: k, label: k === "all" ? "全部" : OUTCOME_LABEL[k], count: k === "all" ? report.paths.length : counts[k] }))}
-            />
+            {problemPaths.length > 0 && (
+              <Tabs
+                label="按去向筛选"
+                size="sm"
+                value={filter}
+                onChange={setFilter}
+                items={(["all", "ending", "loop", "stuck", "dead_end", "too_long", "error"] as const)
+                  .filter((k) => k === "all" || counts[k])
+                  .map((k) => ({ value: k, label: k === "all" ? "全部" : OUTCOME_LABEL[k], count: k === "all" ? report.paths.length : counts[k] }))}
+              />
+            )}
           </div>
           <div className="paths-table-scroll">
             <table className="paths-table">
               <thead>
                 <tr>
-                  <th>#</th>
                   <th>选法</th>
-                  <th>去向</th>
+                  <th>走到哪里</th>
                   {names.vars.map((v) => (
                     <th key={v.key} title={v.description}>
                       {v.label}
@@ -246,17 +257,12 @@ export default function PathTablePage({ params }: { params: Promise<{ id: string
               <tbody>
                 {visible.map((p, i) => (
                   <tr key={i} className={p.outcome}>
-                    <td className="dim">{report.paths.indexOf(p) + 1}</td>
                     <td>
                       {pathTag(p)}
                       {p.choices.length ? p.choices.map(choiceText).join(" → ") : <span className="dim">（没有选择）</span>}
                     </td>
                     <td>
-                      {p.outcome === "ending" ? shotLink(p.shot) : (
-                        <>
-                          <span className={`paths-chip ${p.outcome}`}>{OUTCOME_LABEL[p.outcome]}</span> {shotLink(p.shot)}
-                        </>
-                      )}
+                      <span className={`paths-chip ${p.outcome}`}>{OUTCOME_LABEL[p.outcome]}</span> {shotLink(p.shot)}
                     </td>
                     {names.vars.map((v) => (
                       <td key={v.key} className="num">

@@ -6,7 +6,7 @@
  * - 服务端说要确认的,一次问一个(首尾帧和参考图用哪边、用不上的图带不带、一张图都不带要不要直接生成),
  *   回答攒起来再请求;「用哪边」记在这一拍上(画布板 prefer),是一次改动,不是这次请求的回答。
  * - 带上创作者手动选的扣费额度池(ADR-085,lib/pool-choice;不选 = 自动)。
- * - 受理后刷新首帧墙(视频状态)或这一镜的各轮候选。
+ * - 受理后刷新画面与视频(视频状态)或这一镜的各轮候选。
  */
 import { useCallback, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -97,7 +97,7 @@ export function useBoardGenerate({
         }
         const what = target.kind === "beat" ? "已开始生成视频" : `已开始出图（${result.assetIds.length} 张）`;
         onNotice(result.notices.length > 0 ? `${what}。${result.notices.join("；")}` : what);
-        // 首帧墙带着各拍视频的状态(有进行中的就自己刷新);各轮候选同样
+        // 画面与视频带着各拍视频的状态(有进行中的就自己刷新);各轮候选同样
         void qc.invalidateQueries({ queryKey: [...creatorProjectsQueryRoot, projectId, target.kind === "beat" ? "frame-wall" : "node-rounds"] });
       } catch (err) {
         onNotice(err instanceof Error ? err.message : "生成没有受理，请重试");

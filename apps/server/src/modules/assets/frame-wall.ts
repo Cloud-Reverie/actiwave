@@ -1,5 +1,5 @@
 /**
- * 首帧墙(整改计划 1.2;第 2A 期改成画布板口径)的纯函数部分:不碰数据库,便于单测。
+ * 画面与视频(整改计划 1.2;第 2A 期改成画布板口径)的纯函数部分:不碰数据库,便于单测。
  * chooseFrame 是旧的「当前首帧」规则:旧分镜页按拍恢复和缩略图还在用,缩略图改成首帧口口径之后只剩旧分镜页,第 2B 期一起删除;
  * latestByBeat 另外用来找各拍最新的视频任务。
  */
@@ -13,7 +13,7 @@ export interface WallShot {
   shot: Shot;
 }
 
-/** 严格读取一条分镜的结果:读不过时只带出错位置(不带内容),由首帧墙列出来 */
+/** 严格读取一条分镜的结果:读不过时只带出错位置(不带内容),由画面与视频列出来 */
 export type WallShotRead = { ok: true; wall: WallShot } | { ok: false; slug: string; title: string | null; at: string };
 
 export function readWallShot(row: { slug: string; title: string | null; doc: unknown }): WallShotRead {
@@ -36,7 +36,7 @@ export interface WallDoc {
   doc: ShotDoc;
 }
 
-/** 首帧墙读一条分镜(剧本加画布板,第 2A 期):读不过时只带出错位置(不带内容),由首帧墙列出来,不改数据 */
+/** 画面与视频读一条分镜(剧本加画布板,第 2A 期):读不过时只带出错位置(不带内容),由画面与视频列出来,不改数据 */
 export function readWallDoc(row: { slug: string; title: string | null; doc: unknown; board: unknown }):
   { ok: true; wall: WallDoc } | { ok: false; slug: string; title: string | null; at: string } {
   const shot = readWallShot(row);
@@ -70,7 +70,7 @@ export const roundKeyOf = (row: BeatAssetRow): string => {
 
 /**
  * 这一拍的「当前首帧」(整改计划 3.3):视频首帧、剧情长卷缩略图、分镜页恢复都按它取。
- * - 在首帧墙挑中(采纳)的那张优先,多次挑选以最后一次为准(meta.pickedAt;旧采纳按创建时间);
+ * - 在画面与视频挑中(采纳)的那张优先,多次挑选以最后一次为准(meta.pickedAt;旧采纳按创建时间);
  * - 只出一张的生成视为已经选定,比更早的挑选新就用它(兼容单拍生成与旧数据);
  * - 一轮多张候选、还没挑的,不自动顶替:没有任何可用的才退回最新一张。
  * frames 须是同一拍的 image 任务,已按 createdAt 新→旧排序。

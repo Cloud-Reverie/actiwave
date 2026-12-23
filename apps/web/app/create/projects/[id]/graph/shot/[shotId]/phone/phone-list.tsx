@@ -41,7 +41,7 @@ export function PhoneList() {
   if (sorting) return <SortList onDone={() => setSorting(false)} />;
   return (
     <>
-      <TopBar back="返回剧情分支" onBack={phone.nav.toGraph} title={phone.title} sub={[phone.lineTitle, `${shot.beats.length} 拍`, `${secs(total)} 秒`].filter(Boolean).join(" · ")}>
+      <TopBar back="返回剧情" onBack={phone.nav.toGraph} title={phone.title} sub={[phone.lineTitle, `${shot.beats.length} 拍`, `${secs(total)} 秒`].filter(Boolean).join(" · ")}>
         <SaveButton onClick={() => setSheet({ kind: "restore" })} />
         <IconButton icon="more" label="更多" onClick={() => setSheet({ kind: "more" })} />
       </TopBar>

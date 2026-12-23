@@ -154,7 +154,7 @@ export const assetBeatListEndpoint = defineEndpoint({
   auth: true,
   params: { id: z.uuid() },
   query: z.object({ shotId: z.string().min(1).max(64), beatId: z.string().min(1).max(64) }),
-  /** chosenFrameId:这一拍的当前首帧(首帧墙挑中的优先,整改计划 3.3) */
+  /** chosenFrameId:这一拍的当前首帧(画面与视频挑中的优先,整改计划 3.3) */
   response: z.object({ assets: z.array(AssetInfoSchema), chosenFrameId: z.string().nullable().optional() }),
   successStatus: 200,
   extraErrors: { 404: "作品不存在(或不属于你)" },
@@ -742,7 +742,7 @@ export const nodeRoundsEndpoint = defineEndpoint({
 });
 
 /**
- * 批量生成(第 2A 期,方案「生成前的检查」最后一段):首帧墙勾选多拍出首帧或生成视频,开始前给一张汇总确认。
+ * 批量生成(第 2A 期,方案「生成前的检查」最后一段):画面与视频勾选多拍出首帧或生成视频,开始前给一张汇总确认。
  * 所选的拍分成几类:一张图都不带(跳过 / 直接生成)、接了用不上的图(跳过 / 不带它一起生成)、
  * 首尾帧和参考图都接了还没选过用哪边(都用首尾帧 / 都用参考图,必须选,记在各拍上)、其余直接生成;
  * 另列出生成不了的和不用出图的拍。出首帧时首帧口空着的拍各建一个归属于它的 AI 图片节点接到首帧口,再出图。

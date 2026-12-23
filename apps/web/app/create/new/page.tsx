@@ -663,7 +663,7 @@ export default function WizardPage() {
                 </p>
                 <p className="hint">
                   设定集、5
-                  个分镜、双结局与变量已就位——进入作品概览，续写你的故事。
+                  个分镜、双结局与变量已就位——进入概览，续写你的故事。
                 </p>
                 <div className="wz-actions">
                   <button

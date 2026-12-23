@@ -13,7 +13,7 @@ import { UsersRepository } from "../src/modules/users/users.repository";
 import { CasbinService } from "../src/common/casbin/casbin.service";
 
 /**
- * 首帧墙与批量生成(第 2A 期,画布板口径):首帧墙显示每拍首帧口上的节点,挑图是节点操作;
+ * 画面与视频与批量生成(第 2A 期,画布板口径):画面与视频显示每拍首帧口上的节点,挑图是节点操作;
  * 批量先给汇总(分类、估价、今日剩余额度),回答之后整批一个事务受理:空着的首帧口建 AI 图片节点接上,
  * 首尾帧和参考图二选一的答案记在拍上,额度不够整批不受理(节点也不建)。生成后端为 mock,不产生真实费用。
  */
@@ -69,7 +69,7 @@ beforeAll(async () => {
   // 创作者只能选技能「生成视频」模型顺序里的模型(ADR-083)
   await setSkillModels(app, admin, "video.beat", [wallVideo, seedanceKey]);
 
-  projectId = (await app.inject({ method: "POST", url: "/api/creator/projects", headers: creator, payload: { title: "首帧墙验收" } })).json().id;
+  projectId = (await app.inject({ method: "POST", url: "/api/creator/projects", headers: creator, payload: { title: "画面与视频验收" } })).json().id;
   shotId = (await app.inject({ method: "POST", url: `/api/creator/projects/${projectId}/shots`, headers: creator, payload: { title: "鹦鹉螺号" } })).json().id;
   const beats = [
     { id: "beat_wall01", description: "舷窗外的海", durationMs: 6000, dialogue: [] },
@@ -110,8 +110,8 @@ const ops = async (list: unknown[]) => {
 };
 const items = (ids: string[]) => ids.map((beatId) => ({ shotId, beatId }));
 
-describe("首帧墙与批量生成 e2e(第 2A 期)", () => {
-  it("首帧墙按首帧口列出全部拍;接了上传的图就显示那张图", async () => {
+describe("画面与视频与批量生成 e2e(第 2A 期)", () => {
+  it("画面与视频按首帧口列出全部拍;接了上传的图就显示那张图", async () => {
     let list = await wall();
     expect(list.map((i) => i.beatId)).toEqual(beatIds);
     expect(list[0]).toMatchObject({ beatIndex: 0, first: { kind: "none" }, frameUrl: null, candidates: [], video: null });
@@ -159,7 +159,7 @@ describe("首帧墙与批量生成 e2e(第 2A 期)", () => {
   it("点数不够:汇总写出还差多少;受理时整批回滚,任务不写、节点也不建", async () => {
     await resetControl(db, { mode: "enforce" });
     // 换到创作池每天只有 1 点的套餐:两拍各 2 张共 1.432 点,前两张放得下,后两张还差 0.716 点
-    const small = await app.inject({ method: "POST", url: "/api/admin/ai/plans", headers: admin, payload: { name: `首帧墙小套餐 ${Date.now()}`, discountPermille: 1000,
+    const small = await app.inject({ method: "POST", url: "/api/admin/ai/plans", headers: admin, payload: { name: `画面与视频小套餐 ${Date.now()}`, discountPermille: 1000,
       reason: "批量点数不够验收", pools: [{ poolTypeId: await poolTypeId(db, "创作池"), pointsMpt: 1000, period: "daily", discountPermille: 1000 }] } });
     const switchTo = (id: string) => app.inject({ method: "PUT", url: "/api/admin/ai/user-plans", headers: admin, payload: { userIds: [userId], planId: id, reason: "批量点数不够验收" } });
     expect((await switchTo(small.json().id)).statusCode).toBe(200);

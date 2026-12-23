@@ -88,7 +88,7 @@ function PublishConfirm({
                 {noImage > 0 && noVideo > 0 ? "，" : ""}
                 {noVideo > 0 ? `${noVideo} 拍还没有视频` : ""}
                 （共 {items.length} 拍），玩家在这些地方只会看到文字。
-                <Link href={`/create/projects/${id}/frames`}>去首帧墙</Link>
+                <Link href={`/create/projects/${id}/frames`}>去画面与视频</Link>
               </li>
             ) : items.length > 0 ? (
               <li>画面：{items.length} 拍都有视频了</li>
@@ -259,7 +259,7 @@ export function PublishPanel({
     return (
       <PublishFrame
         inline={inline}
-        title="发布作品"
+        title="发布"
         titleClassName="modal-title-brand"
         onClose={onClose}
         width={520}
@@ -277,7 +277,7 @@ export function PublishPanel({
   return (
     <PublishFrame
       inline={inline}
-      title="发布作品"
+      title="发布"
       titleClassName="modal-title-brand"
       onClose={onClose}
       width={520}

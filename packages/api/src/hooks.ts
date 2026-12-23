@@ -334,17 +334,24 @@ export function useMarkProgress(id: string) {
 }
 
 /**
- * 这几拍要花多少点(「约 57 点」,ADR-093):拿批量生成的汇总来算,只看不受理;各拍的内容或设置变了会重新算。
+ * 这几拍要花多少点、分成哪几类(「约 57 点」和开始前的确认,ADR-093):拿批量生成的汇总来算,只看不受理;
+ * 各拍的内容或设置变了会重新算。opts 是这一批临时换的额度池、出图模型。
  */
-export function useBatchEstimate(projectId: string, kind: "frame" | "video", items: Array<{ shotId: string; beatId: string }>) {
+export function useBatchEstimate(
+  projectId: string,
+  kind: "frame" | "video",
+  items: Array<{ shotId: string; beatId: string }>,
+  opts: Pick<BoardBatchInput, "poolTypeId" | "frameModel"> = {},
+) {
   const key = items.map((i) => `${i.shotId}/${i.beatId}`).join(" ");
   return useQuery({
-    queryKey: [...creatorProjectsQueryRoot, projectId, "batch-estimate", kind, key],
+    queryKey: [...creatorProjectsQueryRoot, projectId, "batch-estimate", kind, key, opts.poolTypeId ?? null, opts.frameModel ?? null],
     queryFn: async () => {
-      const res = await api.creatorBoardBatch(projectId, { idempotencyKey: `estimate-${kind}`, kind, preview: true, items });
+      const res = await api.creatorBoardBatch(projectId, { idempotencyKey: `estimate-${kind}`, kind, preview: true, items, ...opts });
       return res.status === "summary" ? res : null;
     },
     enabled: projectId.length > 0 && items.length > 0,
+    placeholderData: keepPreviousData,
     refetchOnWindowFocus: false,
     staleTime: 30_000,
   });
@@ -592,7 +599,7 @@ export function useCreatorCodexSetAnchor() {
 
 // ---------- 资产库(ADR-025) ----------
 
-/** 首帧墙数据:有进行中的任务时 5s 刷新一次,全部终态后停止 */
+/** 画面与视频数据:有进行中的任务时 5s 刷新一次,全部终态后停止 */
 /** 这一镜各个 AI 图片节点出过的各轮候选(第 2A 期);有候选在生成时每 4 秒刷新 */
 export function useCreatorNodeRounds(projectId: string, slug: string, enabled = true) {
   return useQuery({
@@ -627,7 +634,7 @@ export function useCreatorFrameWall(projectId: string) {
 }
 
 /**
- * 批量出首帧或生成视频(第 2A 期):preview 时只给汇总;受理后刷新首帧墙、任务队列和作品(批量可能新建了节点、记了选择)
+ * 批量出首帧或生成视频(第 2A 期):preview 时只给汇总;受理后刷新画面与视频、任务队列和作品(批量可能新建了节点、记了选择)
  */
 export function useCreatorBoardBatch(projectId: string) {
   const qc = useQueryClient();

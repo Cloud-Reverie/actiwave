@@ -634,7 +634,7 @@ export default function ProjectCanvasPage() {
         </div>
       </div>
       <div className="canvas-frame" {...islandFrameProps(theme)}>
-      {/* 航标岛:必须在画布容器之外(转场组独立于 canvas-stage,ADR-017/071);栈底的后退回作品概览 */}
+      {/* 航标岛:必须在画布容器之外(转场组独立于 canvas-stage,ADR-017/071);栈底的后退回概览 */}
       {!phone && stackNav(false)}
       {/* 作品主题全量档(ADR-053):没有主题按凌波渲染,与剧情长卷一致 */}
       <ScrollThemeScope theme={project.theme} className="graph-canvas scroll-stage structure-stage">

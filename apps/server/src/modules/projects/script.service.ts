@@ -111,7 +111,7 @@ export class ScriptService {
     const shots = docs.map(({ revision: _revision, board: _board, ...shot }) => shot);
     const storylines: ScriptStoryline[] = (await this.repo.listStorylineRows(id)).map((l) => {
       const graph = Graph.safeParse(l.doc);
-      if (!graph.success) throw new ConflictException(`剧情流「${l.title}」是旧格式,先在剧情分支里打开一次再导出`);
+      if (!graph.success) throw new ConflictException(`剧情流「${l.title}」是旧格式,先在剧情里打开一次再导出`);
       const layout = GraphLayoutSchema.safeParse(l.layout ?? null);
       return { id: l.storylineSlug, title: l.title, graph: graph.data, ...(layout.success ? { layout: layout.data } : {}), ...(l.backdrop ? { backdrop: l.backdrop } : {}) };
     });

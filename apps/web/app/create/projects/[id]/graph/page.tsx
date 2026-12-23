@@ -129,7 +129,7 @@ import {
   viewportCenter,
   type EdgePref,
 } from "./layout-core";
-import { Tabs } from "@/components/tabs";
+import { StoryTabs } from "@/components/story-tabs";
 
 /**
  * 画布宽度断点(按画布本身量,不按视口:左侧栏展开时画布比视口窄得多)。
@@ -155,10 +155,22 @@ function GraphRoute() {
       initialLine={search.get("storyline")}
       initialFocus={search.get("focus")}
       initialPanel={search.get("panel") === "chapters" ? "chapters" : null}
+      initialView={(["outline", "canvas"] as const).find((v) => v === search.get("view")) ?? null}
     />
   );
 }
-function ProjectGraphEditor({ initialLine, initialFocus, initialPanel }: { initialLine: string | null; initialFocus: string | null; initialPanel: "chapters" | null }) {
+function ProjectGraphEditor({
+  initialLine,
+  initialFocus,
+  initialPanel,
+  initialView,
+}: {
+  initialLine: string | null;
+  initialFocus: string | null;
+  initialPanel: "chapters" | null;
+  /** 从路径表切回来时要看的(?view=) */
+  initialView: "canvas" | "outline" | null;
+}) {
   const params = useParams<{ id: string }>();
   const id = typeof params?.id === "string" ? params.id : "";
   const { data: project, isError: projectFailed, refetch: refetchProject } = useCreatorProject(id);
@@ -1353,7 +1365,7 @@ function ProjectGraphEditor({ initialLine, initialFocus, initialPanel }: { initi
   );
 
   // ---------- 小屏(ADR-052):大纲视图、触屏操作条、手机竖屏画布只看(长按菜单在创作端壳层统一挂) ----------
-  const [viewChoice, setViewChoice] = useState<"canvas" | "outline" | null>(null);
+  const [viewChoice, setViewChoice] = useState<"canvas" | "outline" | null>(initialView);
   const view = viewChoice ?? (formFactor === "phone" ? "outline" : "canvas");
   const deleteNode = useCallback(
     (nid: string) => {
@@ -1471,21 +1483,12 @@ function ProjectGraphEditor({ initialLine, initialFocus, initialPanel }: { initi
         {phone ? (
           <div className="canvas-bar-nav">{stackNav(true)}</div>
         ) : (
-          <div>
-            <span className="eyebrow">BRANCHING STORIES</span>
-            <strong>{project?.title ?? "剧情分支"}</strong>
+          <div className="canvas-bar-title">
+            <span className="eyebrow">{project?.title ?? " "}</span>
+            <strong>剧情</strong>
           </div>
         )}
-        <Tabs
-          className="canvas-view-switch"
-          label="视图"
-          value={view}
-          onChange={setViewChoice}
-          items={[
-            { value: "outline", label: "大纲" },
-            { value: "canvas", label: "画布" },
-          ]}
-        />
+        <StoryTabs projectId={id} value={view} onView={setViewChoice} />
         <div className="canvas-bar-actions">
           <button
             className="graph-btn"

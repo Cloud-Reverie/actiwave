@@ -219,8 +219,8 @@ test("shot canvas: edit a beat in the modal, autosave, undo and redo", async ({
   await expect.poll(description, { timeout: 10_000 }).toBe("灯塔重新亮了起来。");
   await modal.getByRole("button", { name: "关闭（Esc）", exact: true }).click();
   await expect(modal).toHaveCount(0);
-  // 航标岛的后退键回剧情分支:改动已经存好,不再问要不要放弃
-  await page.getByRole("button", { name: /^返回剧情分支/ }).click();
+  // 航标岛的后退键回剧情:改动已经存好,不再问要不要放弃
+  await page.getByRole("button", { name: /^返回剧情/ }).click();
   await expect(page).toHaveURL(new RegExp(`/create/projects/${project}/graph(\\?|$)`));
 });
 

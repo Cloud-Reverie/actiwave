@@ -21,15 +21,15 @@ export const ACTIVE_STATUSES: readonly AssistantRunStatus[] = ["queued", "runnin
 export const isActive = (run: Pick<AssistantRun, "status"> | null | undefined): boolean => !!run && ACTIVE_STATUSES.includes(run.status);
 
 const PAGES: Array<[RegExp, string]> = [
-  [/^\/overview$/, "作品概览"],
+  [/^\/overview$/, "概览"],
   [/^$/, "作品结构"],
   [/^\/codex$/, "人物与场景"],
-  [/^\/graph$/, "剧情分支"],
+  [/^\/graph$/, "剧情"],
   [/^\/graph\/shot\/[^/]+$/, "分镜"],
-  [/^\/frames$/, "首帧墙"],
+  [/^\/frames$/, "画面与视频"],
   [/^\/paths$/, "路径表"],
   [/^\/translate$/, "翻译"],
-  [/^\/publish$/, "发布作品"],
+  [/^\/publish$/, "发布"],
   [/^\/play$/, "试玩"],
 ];
 
