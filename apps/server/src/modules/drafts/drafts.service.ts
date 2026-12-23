@@ -74,7 +74,7 @@ export class DraftsService {
     if (!entity) throw new NotFoundException("条目不存在");
     const aliases = entity.player?.aliases ?? [];
     const bundle = await this.bundleOrNull(user, projectId);
-    const snippets = bundle ? entitySnippets(bundle, { slug: entity.slug, name: entity.name, aliases }) : [];
+    const snippets = bundle ? entitySnippets(bundle, { slug: entity.slug, name: entity.name, aliases }, { stage: true }) : [];
     const cur = input.current ?? {};
     const current = [
       cur.title?.trim() ? `头衔:${cur.title.trim()}` : "",

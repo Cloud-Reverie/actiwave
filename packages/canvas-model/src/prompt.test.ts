@@ -212,10 +212,30 @@ describe("指纹与「剧本已改」", () => {
     const d = docOf({ ending: { tone: "bad" } });
     const input = promptWriteInputOf(d, "b2", ctx)!;
     expect(input.vars).toMatchObject({ intent: "让玩家决定信不信她", tone: "坏结局", style: "水墨", prevBeat: "第 1 拍:雨夜渡口" });
-    expect(input.vars.entities).toBe("- 阿青(角色):少年剑客;青衫");
+    // 设定名单:外观和设定分开两行(设定里是画不出来的身份、经历,只给 AI 理解人物用)
+    expect(input.vars.entities).toBe("- 阿青(角色)\n  外观:青衫\n  设定(只用来理解,画不出来的不写进提示词):少年剑客");
+    // 画面内容里的 @ 只换成名字:外貌在名单里给过一次,不在正文里再带一遍
+    expect(input.vars.scene).toBe("阿青 回头");
     expect(input.vars.audio).toContain("阿青:「走吧」");
     expect(input.sourceHash).toEqual(promptSourceHashOf(d, "b2", ctx));
     expect(promptWriteInputOf(d, "gone", ctx)).toBeUndefined();
+  });
+
+  it("AI 写读的变量:上一拍里的 @ 也只换成名字;没填外观描述的设定在名单里说明", () => {
+    const d = joinShotDoc(
+      Shot.parse({
+        id: "s1",
+        beats: [
+          { id: "b1", description: "@阿青 在渡口等 @老周" },
+          { id: "b2", description: "@无名 上船" },
+        ],
+      }),
+    );
+    const input = promptWriteInputOf(d, "b2", { stylePrompt: "", entities: [...ctx.entities, entity("无名", "anon", "过客", "")] })!;
+    expect(input.vars.prevBeat).toBe("第 1 拍:阿青 在渡口等 老周");
+    expect(input.vars.entities).toBe("- 无名(角色)\n  外观:(没填外观描述,从设定里取看得见的部分)\n  设定(只用来理解,画不出来的不写进提示词):过客");
+    // 发给模型的现拼文本不变:@ 仍然展开成名字加外貌摘要
+    expect(assembleBeatVideoPrompt({ stylePrompt: "", beat: d.beats[0]!, entities: ctx.entities }).text).toContain("阿青(少年剑客;青衫)");
   });
 });
 

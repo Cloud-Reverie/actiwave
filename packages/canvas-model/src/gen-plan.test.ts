@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { EntityCard, Shot, type BeatBoard, type BoardNode } from "@actiwave/dsl";
 import { joinShotDoc, type ShotDoc } from "./doc";
-import { planBeatVideo, planNodeImage, type GenAnswers, type PlanVideoCaps } from "./gen-plan";
+import { beatVideoImagesOf, beatVideoImagesText, planBeatVideo, planNodeImage, type GenAnswers, type PlanVideoCaps } from "./gen-plan";
 import { FRAME_END_MOMENT, beatVideoPromptOf, nodeImagePromptOf } from "./prompt";
 
 const codex = [
@@ -121,6 +121,36 @@ describe("生成前的检查:AI 图片节点出图", () => {
     const d = doc([{ id: "n1", kind: "imageAi" }]);
     expect(planNodeImage({ doc: d, nodeId: "n1", caps: { subjectRefs: 1 }, modelLabel: "出图", prompt: undefined, src: ctx }))
       .toMatchObject({ status: "blocked" });
+  });
+});
+
+describe("写视频提示词时读的「会带哪些图」", () => {
+  const text = (d: ShotDoc, caps: PlanVideoCaps) => beatVideoImagesText(beatVideoImagesOf(d, "b1", caps, codex));
+
+  it("什么都没接:不带图", () => {
+    expect(text(doc(), HAILUO)).toBe("不带图(模型只按这段提示词出画面)");
+  });
+
+  it("接了首帧:模型收首帧就算;尾帧要模型收尾帧才算", () => {
+    const d = doc([img("n1"), img("n2")], { first: { node: "n1" }, last: { node: "n2" } });
+    expect(text(d, HAILUO)).toBe("首帧图(视频从这张图开始)");
+    expect(text(d, MOCK)).toBe("首帧图(视频从这张图开始)、尾帧图(视频收在这张图上)");
+    expect(text(d, S2V)).toBe("不带图(模型只按这段提示词出画面)");
+  });
+
+  it("参考图按接的设定分类;直接接的图片只计张数;模型不收参考图就不算", () => {
+    const d = doc([img("n1")], { refs: [{ entity: "aqing" }, { entity: "alley", slot: "night" }, { node: "n1" }] });
+    expect(text(d, SEEDANCE)).toBe("角色参考图(阿青)、场景参考图(雾巷)、其它参考图 1 张");
+    expect(text(d, S2V)).toBe("角色参考图(阿青)");
+    expect(text(d, HAILUO)).toBe("不带图(模型只按这段提示词出画面)");
+  });
+
+  it("首尾帧和参考图只能用一边:选了哪边算哪边,还没选两边都算", () => {
+    const entry = { first: { node: "n1" }, refs: [{ entity: "aqing" }] };
+    expect(text(doc([img("n1")], { ...entry, prefer: "frames" }), SEEDANCE)).toBe("首帧图(视频从这张图开始)");
+    expect(text(doc([img("n1")], { ...entry, prefer: "refs" }), SEEDANCE)).toBe("角色参考图(阿青)");
+    expect(text(doc([img("n1")], entry), SEEDANCE)).toBe("首帧图(视频从这张图开始)、角色参考图(阿青)");
+    expect(text(doc([img("n1")], entry), MOCK)).toBe("首帧图(视频从这张图开始)、角色参考图(阿青)");
   });
 });
 

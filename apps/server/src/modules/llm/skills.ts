@@ -100,14 +100,17 @@ function makeProfileExpandSkills(): Record<string, SkillDef> {
     scene: "在现有简介的基础上重写为更完整的版本:保持中文,80~150 字,只写环境与氛围(空间、光线、天气、时代与生活痕迹)。",
     item: "在现有简介的基础上重写为更完整的版本:保持中文,80~150 字,聚焦物品本体(形态、材质、用途与来历暗示)。",
   } as const;
+  // 画风给的是气质;「浅景深」「电影感构图」这类镜头和画法用语进了简介,出图时会和图组模板里的画风重复、打架
+  const STYLE_WORDS_OUT = "画风只用来把握气质,不要把画风、构图、镜头这类用语写进简介";
   const TYPE_FORBIDDEN = {
-    character: ["不写剧情,不虚构设定集之外的设定", "不使用 markdown(不用标题、列表、加粗)", "直接输出简介正文,不要“扩写:”“简介:”之类前缀"],
+    character: ["不写剧情,不虚构设定集之外的设定", STYLE_WORDS_OUT, "不使用 markdown(不用标题、列表、加粗)", "直接输出简介正文,不要“扩写:”“简介:”之类前缀"],
     scene: [
       "不要出现人物或人物动作——人物属于角色卡,且本场景的定场图生成要求画面无人物",
+      STYLE_WORDS_OUT,
       "不写剧情,不使用 markdown(不用标题、列表、加粗)",
       "直接输出简介正文,不要“扩写:”“简介:”之类前缀",
     ],
-    item: ["不要展开人物", "不写剧情,不使用 markdown(不用标题、列表、加粗)", "直接输出简介正文,不要“扩写:”“简介:”之类前缀"],
+    item: ["不要展开人物", STYLE_WORDS_OUT, "不写剧情,不使用 markdown(不用标题、列表、加粗)", "直接输出简介正文,不要“扩写:”“简介:”之类前缀"],
   } as const;
   // 场景卡预置反例(取材线上事故):人物词进简介会顺带污染定场图生成,用反面示范钉死纪律
   const SCENE_EXAMPLE_NEG = [
@@ -132,7 +135,7 @@ function makeProfileExpandSkills(): Record<string, SkillDef> {
       TYPE_LABELS[type] +
       "设定:名称「{{name}}」。现有简介:{{profileHint}}",
     format: "text",
-    maxTokens: 4000, // M3 是推理模型:think 段也计 token,预算给足(实测 800 会在思考段截断)
+    maxTokens: 8000, // M3 是推理模型:think 段也计 token,预算给足(实测 800 会在思考段截断)
     temperature: 0.8,
     variables(input) {
       return {
@@ -151,7 +154,7 @@ function makeProfileExpandSkills(): Record<string, SkillDef> {
   };
 }
 
-/** 写提示词两个 skill 共用的变量兜底(首拍、没有 @、没配画风、不是结局镜、没有草稿都有占位文案) */
+/** 写提示词两个 skill 共用的变量兜底(首拍、没有 @、没配画风、不是结局镜、没有草稿、没有写法要求都有占位文案) */
 function promptWriteVariables(input: Record<string, unknown>): Record<string, string> {
   return {
     intent: String(input.intent ?? "") || "(未填写,按画面内容理解本镜意图)",
@@ -166,6 +169,10 @@ function promptWriteVariables(input: Record<string, unknown>): Record<string, st
     prevBeat: String(input.prevBeat ?? "") || "本镜首拍,无前一拍上下文",
     limit: String(input.limit ?? "") || "2000",
     draft: String(input.draft ?? "").trim() || "(没有,按上面的分镜信息写)",
+    note: String(input.note ?? "").trim() || "(没有)",
+    // 不知道这一拍会带哪些图时(后台调试、旧调用方),按三类参考图都可能带来写,和改动前一样。
+    // 变量不叫 images:那个名字是给模型看的附图(work.theme),不带视觉的模型会被清空
+    sentImages: String(input.sentImages ?? "").trim() || "(不知道,按可能带角色、场景、道具参考图来写)",
   };
 }
 
@@ -187,16 +194,17 @@ const DRAFT_SKILLS: Record<string, SkillDef> = {
       { name: "bio", desc: "图鉴正文,120~300 字(最多 600 字),按「写法」的要求写;可分两三段,段间用换行" },
     ],
     systemForbidden: [
-      "不剧透结局与关键反转:只写玩家在剧情前中段就能知道的事",
+      "不剧透结局与关键反转:只写玩家在剧情前中段就能知道的事。片段开头标着〔后段〕〔结局〕的,里面才发生的事不写进条目;设定里写的幕后身份、暗中的图谋,前中段的片段里看不出来的也不写,最多留一句悬念。这些只用来把握人物",
       "不虚构与设定、剧情片段矛盾的事实;拿不准的细节宁可不写",
+      "条目是作品里的文字:不出现「玩家」「剧情」「设定」「片段」这类站在作品外面说话的词",
       "不使用 markdown(不用标题、列表、加粗)",
       "JSON 字符串值内不要出现英文双引号,引用一律用「」",
     ].join(";\n"),
     userTemplate:
       "作品:{{title}}\n作品简介:{{synopsis}}\n\n条目:{{name}}({{typeLabel}})\n别称:{{aliases}}\n设定:{{profile}}\n外观:{{visual}}\n\n" +
-      "剧情片段(节选,按分镜顺序):\n{{snippets}}\n\n作者已写的(在此基础上改写;空项从头写):\n{{current}}\n\n写法:{{typeGuide}}",
+      "剧情片段(节选,按分镜顺序;开头的〔前段〕〔中段〕〔后段〕〔结局〕是它在故事里的位置):\n{{snippets}}\n\n作者已写的(在此基础上改写;空项从头写):\n{{current}}\n\n写法:{{typeGuide}}",
     format: "json",
-    maxTokens: 6000,
+    maxTokens: 8000,
     temperature: 0.8,
     variables(input) {
       const TYPE = {
@@ -241,11 +249,12 @@ const DRAFT_SKILLS: Record<string, SkillDef> = {
       "不要原样用默认名「图鉴」「人物」「物品」「地点」「词条」",
       "不要照抄现有游戏或作品的专有名称",
       "名字里不要标点、空格和 emoji",
+      "JSON 字符串值内不要出现英文双引号,引用一律用「」",
     ].join(";\n"),
     userTemplate:
       "作品:{{title}}\n作品简介:{{synopsis}}\n画风:{{stylePrompt}}\n各分类收录的条目:\n{{categories}}\n作者想要的感觉:{{feeling}}",
     format: "json",
-    maxTokens: 4000,
+    maxTokens: 8000, // 推理模型的思考段也计 token(P-60):实测一次起名要想 1000~1500 token,给足余量
     temperature: 0.9,
     variables(input) {
       return {
@@ -286,7 +295,7 @@ const DRAFT_SKILLS: Record<string, SkillDef> = {
       "作品:{{title}}\n作品简介:{{synopsis}}\n\n本结局:\n{{ending}}\n\n其他结局:\n{{otherEndings}}\n\n" +
       "关键选择候选(每行:分镜 id|分镜标题|选法):\n{{candidates}}",
     format: "json",
-    maxTokens: 4000,
+    maxTokens: 8000, // 同上:思考段计 token
     temperature: 0.7,
     variables(input) {
       return {
@@ -325,7 +334,7 @@ const DRAFT_SKILLS: Record<string, SkillDef> = {
       "作品:{{title}}\n作品简介:{{synopsis}}\n\n本结局:\n{{ending}}\n\n走到这个结局时玩家的选择:\n{{choices}}\n\n" +
       "说话人清单(每行:id|名字|设定|剧情片段):\n{{speakers}}",
     format: "json",
-    maxTokens: 4000,
+    maxTokens: 8000, // 同上:思考段计 token
     temperature: 0.8,
     variables(input) {
       return {
@@ -372,7 +381,9 @@ const DRAFT_SKILLS: Record<string, SkillDef> = {
       "变量清单(每行:var|entity|类型|初值|范围|说明|本章有没有改它):\n{{variables}}\n\n" +
       "说话人清单(每行:id|名字|设定|本章片段):\n{{speakers}}",
     format: "json",
-    maxTokens: 12000, // 路由到 M3 推理模型:think 段也计 token,4000 在线上被思考段吃光(finish=length,P-60)
+    // 路由到 M3 推理模型:think 段也计 token,4000 在线上被思考段吃光(finish=length,P-60)。
+    // 线上 M3 最多用到过 10727,但这是同步请求,再大会超过 Cloudflare 的 100 秒上限(P-93):要余量得换思考短的模型
+    maxTokens: 12000,
     temperature: 0.8,
     variables(input) {
       return {
@@ -402,26 +413,30 @@ export const SKILLS: Record<string, SkillDef> = {
   "shot.beat.videoprompt": {
     key: "shot.beat.videoprompt",
     summary: "拍的视频提示词:分镜信息 + 画风 + @ 到的设定 → 发给视频模型的原文(AI 写、重写、润色)",
-    vars: ["intent", "tone", "scene", "lighting", "camera", "audio", "duration", "style", "entities", "prevBeat", "limit", "draft"],
+    vars: ["intent", "tone", "scene", "lighting", "camera", "audio", "duration", "style", "entities", "prevBeat", "sentImages", "limit", "draft", "note"],
     systemBackground: "你是互动影游的视频生成 prompt 工程师,把结构化分镜信息写成发给视频模型的提示词。",
     systemOutput: [
-      "视频提示词——结构化时间轴文档,依次包含以下小节:",
-      "出场角色:每个角色的外形要点(来自实体摘要;禁止编造摘要之外的外形数值或设定)。",
+      "视频提示词——结构化时间轴文档,依次包含以下小节(小节名照写):",
+      "出场角色:每个角色的外形要点,只写画面上看得见的(年龄感、发型、脸型、体态、服装、配饰),取自设定摘要的「外观」;禁止编造摘要之外的外形数值或设定。没有角色出场时写「无」。",
       "背景场景:场景与关键道具的空间关系。",
-      "参考图使用规则(固定样板,逐字保留):",
+      "参考图使用规则:只在「随提示词发送的图」里列了参考图(角色参考图、场景参考图、道具参考图)时写这一节,只写列了的那几类,规则句逐字照抄下面的固定样板;首帧图和尾帧图不是参考图,只带首帧、尾帧或者不带图时,整节连小节名都不写。",
       "角色参考图:只参考此图中的角色形象;不参考角度、构图、姿势、表情;若此参考图是角色多视图,则必须确保角色不能重复出现(除非明确要求角色分身)。",
       "场景参考图:只参考此图中的场景位置、大小、形状、结构关系;不参考角度、构图、多角色站位;氛围、色调、光影、元素风格等根据剧情内容来酌情参考。",
       "道具参考图:只参考此图中的道具大小、形状、结构;不参考角度、构图、位置;具有正反面或多角度差异的道具需符合正反面逻辑。",
       "前一拍:上一拍画面摘要(保持动作、站位、光线的连续性;首拍则概述本镜开场状态)。",
       "分段描述:按总时长拆 1~3 个时间段(如「0-2 秒:」),每段含:画面 / 禁止(面部畸变、无关人物、色调漂移、物理不合理等) / 约束(必须保持的连贯性,肯定式) / 站位与朝向 / 运镜 / 音效。",
-      "输出约束:编号列出跨段一致性要求(角色面部发型服装连贯、道具物理尺寸一致、光线方向随时间合理推进、运镜速度符合情绪等)。",
+      "输出约束:编号列出跨段一致性要求(角色面部发型服装连贯、道具物理尺寸一致、光线方向随时间合理推进、运镜速度符合情绪等),最后一条固定写「画面中不出现字幕、文字和水印」。",
       "结尾附「[视觉风格:…]」。",
+      "按「随提示词发送的图」来写:带首帧图时视频从首帧开始,第一个时间段从首帧的状态起笔,写动作和变化;带尾帧图时最后一个时间段收在尾帧的画面上;一张图都不带时,模型只能靠文字还原人物和场景,出场角色和背景场景要写完整。",
       "创作者给了草稿时,在草稿的基础上润色:保留它的意图、镜头和措辞重点,补齐缺的小节,改正和分镜信息冲突的地方。",
+      "创作者对写法有要求时照着办;要求和分镜信息冲突的,以分镜信息为准。",
       "只输出提示词正文,不加标题、解释或 markdown 围栏;总字数不超过给定的上限。",
     ].join("\n"),
     systemForbidden: [
       "以肯定式描述为主(「禁止」小节除外)",
-      "不添加分镜信息之外的新事实;实体摘要里没有的外形细节不要臆造",
+      "不添加分镜信息之外的新事实;设定摘要里没有的外形细节不要臆造",
+      "设定摘要里的「设定」只用来理解人物、把握表演;身份、经历、人物关系这类画不出来的话不写进提示词",
+      "不写 @ 记号,设定直接写名字",
       "对白原样保留,不改写",
       "导演意图和结局基调只用来把握情绪和节奏,不要把这类抽象的话原样写进提示词",
     ].join(";\n"),
@@ -434,14 +449,18 @@ export const SKILLS: Record<string, SkillDef> = {
       "声音:{{audio}}",
       "总时长:{{duration}} 秒",
       "视觉风格:{{style}}",
-      "出场角色实体摘要(参考图对应这些实体):",
+      "出场设定摘要(外观进画面,设定只用来理解):",
       "{{entities}}",
       "前一拍:{{prevBeat}}",
+      "随提示词发送的图:{{sentImages}}",
       "字数上限:{{limit}} 字",
       "创作者的草稿:{{draft}}",
+      "创作者对写法的要求:{{note}}",
     ].join("\n"),
     format: "text",
-    maxTokens: 12000, // M3 推理段计入 token + 长文档(实测 800 会在思考段截断,给足)
+    // M3 推理段计入 token + 长文档(实测 800 会在思考段截断,给足)。不再往上加:这是同步请求,
+    // M3 每秒出 75~150 token,12000 已经贴着 Cloudflare 的 100 秒上限(P-93),再大只会从「截断」变成「超时」
+    maxTokens: 12000,
     temperature: 0.7,
     variables(input) {
       return promptWriteVariables(input);
@@ -451,16 +470,19 @@ export const SKILLS: Record<string, SkillDef> = {
   "shot.beat.imageprompt": {
     key: "shot.beat.imageprompt",
     summary: "AI 图片节点的画面提示词:分镜信息 + 画风 + @ 到的设定 → 一张定格画面的描述(首帧、尾帧;AI 写、重写、润色)",
-    vars: ["moment", "intent", "tone", "scene", "lighting", "camera", "audio", "duration", "style", "entities", "prevBeat", "limit", "draft"],
+    vars: ["moment", "intent", "tone", "scene", "lighting", "camera", "audio", "duration", "style", "entities", "prevBeat", "limit", "draft", "note"],
     systemBackground: "你是互动影游的分镜画面 prompt 工程师,把结构化分镜信息写成出图模型用的画面提示词,画的是这一拍某一时刻的定格画面。",
     systemOutput: [
       "画面提示词——一段连贯的中文画面定格描述:出场主体的外形/服装/状态、场景与关键道具、构图与视角、氛围光影;以「[视觉风格:…]」一段收尾,带出画风;不用列表,不分段标签。",
       "只描述一个单一完整的镜头画面,画的是给定的画面时刻(这一拍开始时或结束时);不写对白原文,不用书名号和引号。",
       "创作者给了草稿时,在草稿的基础上润色:保留它的意图和构图,补齐缺的要素,改正和分镜信息冲突的地方。",
+      "创作者对写法有要求时照着办;要求和分镜信息冲突的,以分镜信息为准。",
       "只输出提示词正文,不加标题、解释或 markdown 围栏;总字数不超过给定的上限。",
     ].join("\n"),
     systemForbidden: [
-      "不添加分镜信息之外的新事实;实体摘要里没有的外形细节不要臆造",
+      "不添加分镜信息之外的新事实;设定摘要里没有的外形细节不要臆造",
+      "出场主体的外形只取设定摘要的「外观」;「设定」只用来理解人物,身份、经历、人物关系这类画不出来的话不写进提示词",
+      "不写 @ 记号,设定直接写名字",
       "不用「分层」「上下两部分」「立绘」「设定图」「示意图」「分镜板」这类词,它们会把画面引向带文字的图解版式(P-90)",
       "导演意图和结局基调只用来把握情绪,不要把这类抽象的话原样写进提示词",
     ].join(";\n"),
@@ -474,20 +496,20 @@ export const SKILLS: Record<string, SkillDef> = {
       "声音(只用来理解画面,不写进提示词):{{audio}}",
       "这一拍时长:{{duration}} 秒",
       "视觉风格:{{style}}",
-      "出场角色实体摘要(参考图对应这些实体):",
+      "出场设定摘要(外观进画面,设定只用来理解):",
       "{{entities}}",
       "前一拍:{{prevBeat}}",
       "字数上限:{{limit}} 字",
       "创作者的草稿:{{draft}}",
+      "创作者对写法的要求:{{note}}",
     ].join("\n"),
     format: "text",
     maxTokens: 8000,
     temperature: 0.7,
     variables(input) {
-      return {
-        ...promptWriteVariables(input),
-        moment: String(input.moment ?? "") || "这一拍开始时的画面",
-      };
+      // 出图不分首帧尾帧和参考图的写法,「随提示词发送的图」只有视频提示词读
+      const { sentImages: _sentImages, ...shared } = promptWriteVariables(input);
+      return { ...shared, moment: String(input.moment ?? "") || "这一拍开始时的画面" };
     },
   },
 
@@ -619,16 +641,17 @@ export const SKILLS: Record<string, SkillDef> = {
       { name: "synopsis", desc: "作品简介——50~120 字中文(作品卡片展示用),吊起好奇心,不剧透结局。" },
       {
         name: "entities",
-        desc: "设定集实体数组,恰好 4~6 张:2~4 张 character(第一张 character 必须是本作主角,其余为关键配角)、1~2 张 scene(故事发生的关键场景)、0~1 张 item(关键道具)。每张:{type, name(中文,2~6 字), profile(80~200 字中文设定), visualPrompt(30~100 字中文画面描述;scene 只写环境氛围,严禁出现人物)}。",
+        desc: "设定集实体数组,恰好 4~6 张:2~4 张 character(第一张 character 必须是本作主角,其余为关键配角)、1~2 张 scene(故事发生的关键场景)、0~1 张 item(关键道具)。每张:{type, name(中文,2~6 字), profile(80~200 字中文设定), visualPrompt(30~100 字中文外观描述,用来生成这张设定的参考图:character 只写这个人固定的长相与穿着(年龄感、发型、脸型、体态、服装、配饰),不写姿势、动作、所在的地点和光线;scene 只写环境本身(空间、陈设、天气、时代痕迹),严禁出现人物;item 只写物品本体的形态、材质与细节,不写摆放的环境)}。",
       },
       {
         name: "variable",
-        desc: "一个数值变量:{key(英文 camelCase,如 trust/courage/clue), name(中文名,2~6 字), initial(初始值,通常 0), min, max}(整数;min<max,initial 在两者之间)。语义=玩家的关键抉择会增减它,并在结局处分流。",
+        desc: "一个数值变量:{key(英文 camelCase,如 trust/courage/clue), name(中文名,2~6 字), initial(初始值,通常 0), min, max}(整数;min<max,initial 在两者之间且小于 max,给增加留出余地)。语义=玩家的关键抉择会增减它,并在结局处分流。",
       },
     ],
     systemForbidden: [
       "实体数量必须 4~6 张;variable.key 只能是英文与数字(camelCase)",
       "scene 的 profile 与 visualPrompt 不得出现人物或人物动作",
+      "visualPrompt 不写画风用语(水彩、电影感这类):画风统一由 stylePrompt 带,参考图是纯色背景上的单个主体",
       "不使用 markdown;除 variable.key 外全部中文",
       "JSON 字符串值内不要出现英文双引号——引用词语一律用中文引号「」",
     ].join("\n"),
@@ -658,19 +681,20 @@ export const SKILLS: Record<string, SkillDef> = {
       },
       {
         name: "choice",
-        desc: "一张选择卡,挂在第 atShotIndex(0~3,填整数;其后的分镜仍在两个结局之前)个分镜的最后一拍:{atShotIndex, narration(选择时的叙述,20~60 字,点明抉择张力), options(2~3 个选项,每个 {label(10~25 字,有情感重量), effect(对变量的整数增减,如 1 或 -1)})}。",
+        desc: "一张选择卡,挂在第 atShotIndex(0~3,填整数)个分镜的最后一拍;其后的分镜不论玩家选哪个都会演到,情节要在每种选法下都说得通,选法带来的不同留给两个结局去写:{atShotIndex, narration(选择时的叙述,20~60 字,点明抉择张力), options(2~3 个选项,每个 {label(10~25 字,有情感重量;是选项按钮上的字,不加引号), effect(对变量的整数增减,如 1 或 -1)});至少一个选项的 effect 为正、至少一个为负:正的把故事引向好结局,负的引向坏结局}。",
       },
     ],
     systemForbidden: [
       "description 里的 @引用只能使用设定集实体名单中的名字;对白 speaker 只能是实体名或「旁白」",
       "剧情分镜恰好 5 个;每镜 beats 不超过 3 拍;不要写结局",
       "不使用 markdown;全部中文",
-      "JSON 字符串值内不要出现英文双引号——对白/引用一律用中文引号「」",
+      "JSON 字符串值内不要出现英文双引号;对白的 text 直接写台词,不要用引号把整句包起来,句子里要引用别的话时用中文引号「」",
     ].join("\n"),
     userTemplate:
-      "作品名:{{title}}\n叙事根:{{premise}}\n画风:{{stylePrompt}}\n设定集实体(仅可引用这些名字):{{entities}}\n变量:{{variableDesc}}\n(只写 5 个剧情分镜与 1 张选择卡,结局另写)",
+      "作品名:{{title}}\n叙事根:{{premise}}\n画风:{{stylePrompt}}\n设定集实体(仅可引用这些名字;冒号后是设定,人物的言行要和它一致):\n{{entities}}\n变量:{{variableDesc}}\n(只写 5 个剧情分镜与 1 张选择卡,结局另写)",
     format: "json",
-    maxTokens: 20000,
+    // 向导三段走流式(有心跳),不受同步请求 100 秒的限制;M3 实测这一段想了 13578 token、共用 16590,原来的 20000 贴着顶
+    maxTokens: 28000,
     temperature: 0.8,
     variables(input) {
       return {
@@ -692,19 +716,21 @@ export const SKILLS: Record<string, SkillDef> = {
     jsonFields: [
       {
         name: "endings",
-        desc: "恰好 2 个结局分镜:{tone(第一个 \"good\"、第二个 \"bad\"), title(2~6 字), beats(1~2 拍;每拍结构同分镜拍:{description(40~150 字中文,@实体名 引用), shotSize(从 全景/远景/中景/近景/特写 等词表选), cameraMove(从 固定/推/拉/摇/移/跟/升降/环绕/手持 中选), lighting(可省), dialogue(0~2 行 {speaker(实体名或「旁白」), text}), sfx(可省)})}。good=玩家正向选择累积后的收束(释然/真相/和解),bad=负向累积后的落点(遗憾/失去/悬置);两个结局画面与余韵须实质不同。",
+        desc: "恰好 2 个结局分镜:{tone(第一个 \"good\"、第二个 \"bad\"), title(2~6 字), beats(1~2 拍;每拍结构同分镜拍:{description(40~150 字中文,@实体名 引用), shotSize(从 全景/大远景/远景/中远景/中景/中近景/近景/特写/大特写/全身景/半身景/头肩景 中选), cameraMove(从 固定/推/拉/摇/移/跟/升降/环绕/手持 中选), lighting(可省), dialogue(0~2 行 {speaker(实体名或「旁白」), text}), sfx(可省)})}。good=玩家选了正向选项之后的收束(释然/真相/和解),bad=选了负向选项之后的落点(遗憾/失去/悬置);两个结局画面与余韵须实质不同。两个结局都从第 5 镜结束的那一刻接着往下写:承接前段已经发生的事(人物在哪、已经知道了什么),回应第 5 镜留下的悬念。",
       },
     ],
     systemForbidden: [
       "结局恰好 2 个(good 在前 bad 在后);每个结局 beats 不超过 2 拍",
+      "不重演前段已经演过的情节,不与前段写过的事实矛盾",
       "description 里的 @引用只能使用设定集实体名单中的名字;对白 speaker 只能是实体名或「旁白」",
       "不使用 markdown;除 tone 外全部中文",
-      "JSON 字符串值内不要出现英文双引号——对白/引用一律用中文引号「」",
+      "JSON 字符串值内不要出现英文双引号;对白的 text 直接写台词,不要用引号把整句包起来,句子里要引用别的话时用中文引号「」",
     ].join("\n"),
     userTemplate:
-      "作品名:{{title}}\n叙事根:{{premise}}\n前段分镜:{{shotsSummary}}\n玩家抉择:{{choiceSummary}}\n设定集实体(仅可引用这些名字):{{entities}}\n变量:{{variableDesc}}\n(写 good/bad 两个结局分镜)",
+      "作品名:{{title}}\n叙事根:{{premise}}\n前段分镜(已经写好,结局接在第 5 镜之后):\n{{shotsSummary}}\n玩家抉择(发生在上面标了「玩家在这一镜的末尾做选择」的地方;之后的分镜不论选哪个都一样):{{choiceSummary}}\n设定集实体(仅可引用这些名字;冒号后是设定):\n{{entities}}\n变量:{{variableDesc}}\n(写 good/bad 两个结局分镜)",
     format: "json",
-    maxTokens: 16000,
+    // 同上,流式;结局要对着前五镜的全部内容来写,M3 实测两次都想了 16000~17300 token:原来的 16000 正文一个字没写出来就被截断,整次向导白等
+    maxTokens: 28000,
     temperature: 0.8,
     variables(input) {
       return {
@@ -731,7 +757,7 @@ export const SKILLS: Record<string, SkillDef> = {
       {
         name: "candidates",
         desc:
-          "恰好 1 套候选,按「本次方向」设计(另外两个方向由其他请求负责,不要写)。" +
+          "数组,里面只放 1 个对象:按「本次方向」设计的这一套候选(另外两个方向由其他请求负责,不要写)。输出形如 {\"candidates\":[{\"name\":…,\"mode\":…,\"palette\":{…},…}]},候选的各项都写在数组里的这个对象上,不要直接写在最外层。" +
           "这一套含 name、reason、keywords、mode(light/dark)、palette、frame、plaque、track{style,meander}、ending、marker、texture、font,可选 ornament 与 player;" +
           "player 是播放器版式(title 主菜单、subtitle 字幕、choices 选项、button 按钮、panel 面板底板、ending 结局页、controls 游戏内控件),只从清单里选,几项要像一套,拿不准就省略整个 player,按纹样包的默认版式;" +
           "palette 必须恰好包含六个键,值均为 #rrggbb:bg 舞台底色、ink 文字色、primary 主色(路线与当前位置)、exit 出口色(通往其他剧情线)、idle 闲置色(未走过的路线)、accent 强调色(条件闸与结局点缀);" +
@@ -743,12 +769,13 @@ export const SKILLS: Record<string, SkillDef> = {
       "不要输出 CSS、SVG、HTML 或任何代码片段",
       "不要自造清单之外的形状、纹理或纹样包 id",
       "不要照抄任何现有游戏或品牌的配色与名称",
+      "JSON 字符串值内不要出现英文双引号,引用一律用「」",
     ].join(";\n"),
     userTemplate:
       "作品:{{title}}\n简介:{{synopsis}}\n画风:{{stylePrompt}}\n剧情线:{{storylines}}\n结局:{{endings}}\n" +
       "作者想要的感觉:{{feeling}}\n封面基线色板:{{basePalette}}\n\n可选项清单:\n{{catalog}}\n\n附图(如有)依次为封面与场景图,可作为取色与气质参考。\n\n本次方向(只写这一套):{{direction}}",
     format: "json",
-    maxTokens: 8000,
+    maxTokens: 8000, // 线上 M3 有调用正好顶到这个上限;不能加大(同步请求,P-93),顶到的那个方向不返回、其余两套照常
     temperature: 0.9,
     effort: "medium",
     images(input) {
@@ -800,7 +827,9 @@ export const SKILLS: Record<string, SkillDef> = {
       "作品:{{title}}\n作品简介:{{synopsis}}\n\n从{{from}}译成{{to}}。\n\n词表(已经定下的译名,照用):\n{{glossary}}\n\n" +
       "要翻译的条目(每行一条 JSON:id、where 是它在作品里的位置、limit 是长度上限、text 是原文):\n{{items}}",
     format: "json",
-    maxTokens: 12000, // 推理模型的思考段也计 token(P-60);一批正文至多约 1000 字原文,英文译文约 1000 token
+    // 推理模型的思考段也计 token(P-60);一批正文至多约 1000 字原文,英文译文约 1000 token。
+    // 线上 M3 平均一批用 8366、顶到过 12000:思考占了七八成。同步请求不能再加大(P-93),要快要稳得换思考短的模型
+    maxTokens: 12000,
     temperature: 0.3,
     variables(input) {
       return {

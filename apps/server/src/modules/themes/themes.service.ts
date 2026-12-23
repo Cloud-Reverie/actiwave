@@ -8,7 +8,7 @@ import { BadGatewayException, BadRequestException, ConflictException, HttpExcept
 import { and, count, desc, eq } from "drizzle-orm";
 import { cThemePresets } from "@actiwave/db";
 import { AnthropicRefusalError, type ImageSource } from "@actiwave/llm";
-import { AI_THEME_DIRECTIONS, AiThemeOutputSchema, normalizeTheme, ornamentIssue, suggestionsFromOutput, themeCatalogText } from "@actiwave/theme";
+import { AI_THEME_DIRECTIONS, AI_THEME_DIRECTION_LABELS, AiThemeOutputSchema, normalizeTheme, ornamentIssue, suggestionsFromOutput, themeCatalogText } from "@actiwave/theme";
 import { THEME_PRESET_LIMIT, type ThemeGenerateResult, type ThemePresetItem } from "@actiwave/api";
 import type { PlayBundle } from "@actiwave/runtime-core";
 import { db } from "../../infra/db/client";
@@ -117,7 +117,16 @@ export class ThemesService {
       const failed = runs.flatMap((r) => (r.status === "rejected" ? [r.reason as unknown] : []));
       if (!ok.length) throw failed[0];
       for (const err of failed) log.warn(`work.theme 一个方向失败,其余照常返回: ${err instanceof Error ? err.message : String(err)}`, { projectId });
-      const suggestions = suggestionsFromOutput({ candidates: ok.flatMap((r) => r.data.candidates.slice(0, 1)) });
+      // 三个方向各自起名,撞名时后面的带上方向的短名:重名的候选会被当成同一套丢掉,创作者付了三次只看到两套
+      const names = new Set<string>();
+      const candidates = runs.flatMap((r, i) => {
+        const c = r.status === "fulfilled" ? r.value.data.candidates[0] : undefined;
+        if (!c) return [];
+        const name = c.name && names.has(c.name) ? `${c.name}·${AI_THEME_DIRECTION_LABELS[i]}` : c.name;
+        if (name) names.add(name);
+        return [{ ...c, name }];
+      });
+      const suggestions = suggestionsFromOutput({ candidates });
       if (!suggestions.length) throw new BadGatewayException("AI 没有给出可用的主题,请重试");
       return { suggestions, imagesUsed: ok.some((r) => r.imagesUsed) };
     } catch (err) {

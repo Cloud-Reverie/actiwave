@@ -193,6 +193,58 @@ export function planBeatVideo(input: BeatVideoPlanInput): BeatVideoPlan {
   return { status: "ready", ...(first ? { first } : {}), ...(last ? { last } : {}), refs, notices };
 }
 
+/** 这一拍生成视频时会随提示词带的图(AI 写视频提示词时读) */
+export interface BeatVideoImages {
+  first: boolean;
+  last: boolean;
+  /** 参考图按接的设定分类(名字);直接接的图片节点说不出画的是什么,只计张数 */
+  refs: { character: string[]; scene: string[]; item: string[]; other: number };
+}
+
+/**
+ * 按现在的连线和所用的模型,这一拍生成视频时会带哪些图(ADR-026 补充 2026-12-23)。
+ * AI 写视频提示词时读它:带首帧的从首帧起笔,带参考图的才写参考图使用规则,一张图都不带的把人物和场景写完整。
+ * 只看连线和模型收不收,图还在不在是生成前检查的事;首尾帧和参考图只能用一边、创作者还没选的,两边都算上。
+ */
+export function beatVideoImagesOf(
+  doc: ShotDoc,
+  beatId: string,
+  caps: Pick<PlanVideoCaps, "firstFrame" | "lastFrame" | "subjectRefs" | "refsExcludeFrames">,
+  codex: ReadonlyArray<{ id: string; name: string; type: string }>,
+): BeatVideoImages {
+  const entry = beatBoardOf(doc, beatId);
+  let first = Boolean(entry?.first) && caps.firstFrame;
+  let last = first && Boolean(entry?.last) && caps.lastFrame;
+  let srcs = caps.subjectRefs > 0 ? (entry?.refs ?? []).slice(0, caps.subjectRefs) : [];
+  if (caps.refsExcludeFrames && first && srcs.length > 0) {
+    if (entry?.prefer === "frames") srcs = [];
+    else if (entry?.prefer === "refs") first = last = false;
+  }
+  const refs: BeatVideoImages["refs"] = { character: [], scene: [], item: [], other: 0 };
+  for (const src of srcs) {
+    const card = "entity" in src ? codex.find((c) => c.id === src.entity) : undefined;
+    if (!card) refs.other += 1;
+    else if (card.type === "character") refs.character.push(card.name);
+    else if (card.type === "scene") refs.scene.push(card.name);
+    else refs.item.push(card.name);
+  }
+  return { first, last, refs };
+}
+
+/** 上面那份清单写成一句话(给 skill 的「随提示词发送的图」) */
+export function beatVideoImagesText(images: BeatVideoImages): string {
+  const { first, last, refs } = images;
+  const parts = [
+    ...(first ? ["首帧图(视频从这张图开始)"] : []),
+    ...(last ? ["尾帧图(视频收在这张图上)"] : []),
+    ...(refs.character.length ? [`角色参考图(${refs.character.join("、")})`] : []),
+    ...(refs.scene.length ? [`场景参考图(${refs.scene.join("、")})`] : []),
+    ...(refs.item.length ? [`道具参考图(${refs.item.join("、")})`] : []),
+    ...(refs.other ? [`其它参考图 ${refs.other} 张`] : []),
+  ];
+  return parts.length ? parts.join("、") : "不带图(模型只按这段提示词出画面)";
+}
+
 type Picked = { first?: AssetRef; last?: AssetRef; refs: AssetRef[] };
 
 function isImageless(p: Picked): boolean {

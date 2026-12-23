@@ -7,7 +7,9 @@ import {
   WizardStoryEndingsSchema,
   WizardGenerateInput,
   WizardCreateInput,
+  type WizardDesign,
   type WizardPolishResult,
+  type WizardStoryShots,
   type WizardTemplate,
 } from "@actiwave/api";
 import type { AuthUser } from "../../common/decorators/current-user.decorator";
@@ -101,6 +103,13 @@ function makeMentionFixer(names: readonly string[]) {
   };
 }
 
+/** 台词去掉包在整句外面的那对引号:模型有时把 text 写成「……」,玩家看到的字幕、配音的文本都会带上这对引号 */
+export function bareLine(text: string): string {
+  const t = text.trim();
+  const m = t.match(/^「([^「」]+)」$/) ?? t.match(/^“([^“”]+)”$/) ?? t.match(/^"([^"]+)"$/);
+  return m ? m[1]!.trim() : t;
+}
+
 /** 语义拍 → DSL Beat(补 id/durationMs/词表映射;@引用粘连纠错) */
 function toBeat(shotSlug: string, b: { description: string; shotSize?: string; cameraMove?: string; lighting?: string; dialogue?: { speaker: string; text: string }[]; sfx?: string }, j: number, fix: ReturnType<typeof makeMentionFixer>): Beat {
   return Beat.parse({
@@ -110,7 +119,7 @@ function toBeat(shotSlug: string, b: { description: string; shotSize?: string; c
     shotSize: mapShotSize(b.shotSize),
     cameraMove: mapCameraMove(b.cameraMove),
     lighting: fix.fixText(b.lighting ?? ""),
-    dialogue: (b.dialogue ?? []).map((d) => ({ id: newContentId("line"), speaker: fix.fixSpeaker(d.speaker), text: fix.fixText(d.text) })),
+    dialogue: (b.dialogue ?? []).map((d) => ({ id: newContentId("line"), speaker: fix.fixSpeaker(d.speaker), text: fix.fixText(bareLine(d.text)) })),
     sfx: b.sfx ?? "",
   });
 }
@@ -224,6 +233,30 @@ export function computeLayout(): Record<string, { x: number; y: number }> {
   return pos;
 }
 
+const ENTITY_TYPE_LABEL = { character: "人物", scene: "场景", item: "道具" } as const;
+
+/**
+ * 给故事两段读的设定名单:一行一张,名字、类型和设定(截 120 字)。
+ * 只给名字时,模型写对白只能猜人物的身份、口吻和关系,写出来的人和设定集对不上。
+ */
+export function entityRoster(design: Pick<WizardDesign, "entities">): string {
+  return design.entities.map((e) => `- ${e.name}(${ENTITY_TYPE_LABEL[e.type]}):${[...e.profile.trim()].slice(0, 120).join("")}`).join("\n");
+}
+
+/**
+ * 前段写成给结局段读的梗概:每镜的标题、导演意图、各拍的情节和对白,选择卡标在它挂的那一镜。
+ * 只给标题时,结局不知道前五镜演了什么,会重演已经演过的情节,或者和第 5 镜留的悬念对不上。
+ */
+export function storyDigest(story: Pick<WizardStoryShots, "shots" | "choice">): string {
+  return story.shots
+    .map((s, i) => {
+      const beats = s.beats.map((b) => [b.description.trim(), ...b.dialogue.map((d) => `${d.speaker}:${bareLine(d.text)}`)].join(" ")).join(" / ");
+      const head = `第 ${i + 1} 镜「${s.title}」${s.intent?.trim() ? `(${s.intent.trim()})` : ""}`;
+      return `${head}:${beats}${i === story.choice.atShotIndex ? "\n  (玩家在这一镜的末尾做选择)" : ""}`;
+    })
+    .join("\n");
+}
+
 @Injectable()
 export class WizardService {
   constructor(private readonly llm: LlmService) {}
@@ -258,7 +291,7 @@ export class WizardService {
       )
     ).data;
 
-    const entities = design.entities.map((e) => `${e.name}(${e.type === "character" ? "人物" : e.type === "scene" ? "场景" : "道具"})`).join("、");
+    const entities = entityRoster(design);
     const variableDesc = `${design.variable.name}(key=${design.variable.key},数值 ${design.variable.min}~${design.variable.max},初始 ${design.variable.initial};正向选择增加、负向减少,结局按其高低分流)`;
 
     signal?.throwIfAborted();
@@ -273,7 +306,7 @@ export class WizardService {
 
     signal?.throwIfAborted();
     write({ type: "stage", stage: "endings", label: "写双结局(正向收束/负向落点)…" });
-    const shotsSummary = shots.shots.map((s, i) => `${i + 1}.${s.title}`).join(" → ");
+    const shotsSummary = storyDigest(shots);
     const choiceSummary = `${shots.choice.narration}(选项:${shots.choice.options.map((o) => `${o.label} ${o.effect > 0 ? "+" : ""}${o.effect}`).join(" / ")})`;
     const endings = (
       await this.llm.runSkillOnce(

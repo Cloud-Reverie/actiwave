@@ -53,7 +53,33 @@ describe("写提示词的两个 skill(视频提示词、画面提示词)", () =>
     expect(vars.style).toContain("未配置项目画风");
     expect(vars.tone).toContain("不是结局镜");
     expect(vars.draft).toContain("没有");
+    expect(vars.note).toBe("(没有)");
     expect(image.variables({}).moment).toBe("这一拍开始时的画面");
+  });
+
+  it("视频提示词按这一拍会带的图来写:参考图使用规则只在带参考图时写,首帧尾帧不算参考图;不知道时按三类都可能带", () => {
+    const sys = messageText(buildMessages(video, null, {})[0]!.content);
+    expect(sys).toContain("首帧图和尾帧图不是参考图");
+    expect(sys).toContain("一张图都不带时");
+    expect(sys).toContain("画面中不出现字幕、文字和水印");
+    expect(video.variables({}).sentImages).toContain("不知道");
+    const user = messageText(buildMessages(video, null, { sentImages: "首帧图(视频从这张图开始)" })[1]!.content);
+    expect(user).toContain("随提示词发送的图:首帧图(视频从这张图开始)");
+    // 变量不能叫 images:那是给模型看的附图,不带视觉的模型会被清空(buildMessages 之前就换成了空数组)
+    expect(video.vars).not.toContain("images");
+    // 出图不分首帧尾帧:画面提示词不读这一项
+    expect(image.variables({ sentImages: "首帧图" })).not.toHaveProperty("sentImages");
+    expect(messageText(buildMessages(image, null, {})[1]!.content)).not.toContain("随提示词发送的图");
+  });
+
+  it("写法要求单独一栏(小秘书带来的),不混进草稿;设定摘要里的设定不进画面,@ 记号不写进提示词", () => {
+    for (const def of [video, image]) {
+      const user = messageText(buildMessages(def, null, { draft: "", note: "节奏再慢一点" })[1]!.content);
+      expect(user).toContain("创作者的草稿:(没有,按上面的分镜信息写)");
+      expect(user).toContain("创作者对写法的要求:节奏再慢一点");
+      expect(def.systemForbidden).toContain("不写 @ 记号");
+      expect(def.systemForbidden).toContain("画不出来的话不写进提示词");
+    }
   });
 
   it("输出就是提示词原文(text 格式);视频的是时间轴文档,画面的是定格描述", () => {
@@ -110,6 +136,22 @@ describe("wizard.* skills(ADR-038 新建向导)", () => {
     expect(SKILLS["wizard.story.shots"]!.systemForbidden).toContain("英文双引号");
     expect(SKILLS["wizard.story.endings"]!.systemForbidden).toContain("英文双引号");
   });
+
+  it("design:外观描述只写固定的长相与穿着(参考图是纯色背景上的单个主体),不写姿势、地点、光线和画风", () => {
+    const design = SKILLS["wizard.design"]!;
+    const entities = design.jsonFields!.find((f) => f.name === "entities")!.desc;
+    expect(entities).toContain("不写姿势、动作、所在的地点和光线");
+    expect(design.systemForbidden).toContain("visualPrompt 不写画风用语");
+  });
+
+  it("story:选项要有正有负(两个结局都走得到),按钮文字不加引号;结局接在第 5 镜之后,不重演前段", () => {
+    const choice = SKILLS["wizard.story.shots"]!.jsonFields!.find((f) => f.name === "choice")!.desc;
+    expect(choice).toContain("至少一个选项的 effect 为正、至少一个为负");
+    expect(choice).toContain("不加引号");
+    const endings = SKILLS["wizard.story.endings"]!;
+    expect(endings.jsonFields![0]!.desc).toContain("从第 5 镜结束的那一刻接着往下写");
+    expect(endings.systemForbidden).toContain("不重演前段已经演过的情节");
+  });
 });
 
 describe("起草 skill(ADR-063 C4)", () => {
@@ -129,6 +171,8 @@ describe("起草 skill(ADR-063 C4)", () => {
     expect(def.variables({ type: "未知" }).typeLabel).toBe("词条");
     expect(def.variables({}).snippets).toContain("还没有出场");
     expect(def.systemForbidden).toContain("不剧透结局");
+    expect(def.systemForbidden).toContain("〔后段〕〔结局〕");
+    expect(def.userTemplate).toContain("〔前段〕〔中段〕〔后段〕〔结局〕");
     expect(def.systemForbidden).toContain("英文双引号");
   });
 
@@ -164,6 +208,23 @@ describe("起草 skill(ADR-063 C4)", () => {
 
   it("chapter.recap 预算给足:路由到 M3 推理模型时思考段也计 token,4000 会截断(线上 finish=length)", () => {
     expect(SKILLS["chapter.recap"]!.maxTokens).toBeGreaterThanOrEqual(12000);
+  });
+
+  it("走模型的文本技能输出上限都不低于 8000:推理模型的思考段也计 token,正文短的技能一样会被思考段挤掉(P-60)", () => {
+    const short = Object.values(SKILLS).filter((d) => d.maxTokens > 0 && d.maxTokens < 8000).map((d) => d.key);
+    expect(short).toEqual([]);
+  });
+
+  it("输出 JSON 的技能都交代了字符串里不写直双引号:模型在说明文字里引用词语时顺手写的直引号会让整段解析失败", () => {
+    const json = Object.values(SKILLS).filter((d) => d.format === "json");
+    expect(json.length).toBeGreaterThan(8);
+    for (const d of json) expect(d.systemForbidden, d.key).toMatch(/直双引号|英文双引号/);
+  });
+
+  it("同步请求的技能输出上限不超过 12000:M3 每秒出 75~150 token,再大会超过 Cloudflare 的 100 秒上限,截断变成超时(P-93)", () => {
+    // 新建向导的三段走 SSE(有心跳),不受这个限制
+    const sync = ["shot.beat.videoprompt", "shot.beat.imageprompt", "codex.bio", "work.codexLabels", "ending.hint", "ending.echoes", "chapter.recap", "wizard.polish", "work.theme", "work.translate"];
+    for (const key of sync) expect(SKILLS[key]!.maxTokens, key).toBeLessThanOrEqual(12000);
   });
 });
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildProjectSkeleton, computeLayout, stripTitleWrappers } from "./wizard.service";
+import { bareLine, buildProjectSkeleton, computeLayout, entityRoster, storyDigest, stripTitleWrappers } from "./wizard.service";
 import { validateProject } from "@actiwave/dsl";
 import { wizardInput } from "./wizard.fixture";
 
@@ -134,5 +134,39 @@ describe("stripTitleWrappers 标题剥包裹符(线上实测:AI 建议带《》)
     tainted.title = "《雾起江城》";
     const s = buildProjectSkeleton({ ...tainted, title: stripTitleWrappers(tainted.title) });
     expect(s.meta.title).toBe("雾起江城");
+  });
+});
+
+describe("wizard 三段之间传的内容", () => {
+  const { design, story } = input.template;
+
+  it("设定名单:一行一张,带类型和设定(故事两段靠它写对人物的身份和口吻);设定过长截到 120 字", () => {
+    const roster = entityRoster(design).split("\n");
+    expect(roster).toHaveLength(4);
+    expect(roster[0]).toBe("- 沈雾(人物):深夜电台主持人,声音冷静,心里压着旧案。");
+    expect(roster[2]).toBe("- 直播间(场景):午夜电台直播间,只有一盏台灯和闪着的电平表。");
+    expect(roster[3]).toContain("- 求救磁带(道具):");
+    const long = entityRoster({ entities: [{ ...design.entities[0]!, profile: "雾".repeat(300) }] });
+    expect(long).toBe(`- 沈雾(人物):${"雾".repeat(120)}`);
+  });
+
+  it("前段梗概:每镜的标题、导演意图、各拍的情节和对白都给结局段;选择卡标在它挂的那一镜", () => {
+    const digest = storyDigest(story).split("\n");
+    expect(digest[0]).toContain("第 1 镜「深夜来电」(钩子:求救电话打进直播间):@直播间 午夜,电平表跳动");
+    expect(digest[0]).toContain("旁白:");
+    expect(digest[1]).toBe("第 2 镜「旧磁带」:@沈雾 翻出 @求救磁带,磁带里是七年前的自己。");
+    expect(digest[2]).toBe("  (玩家在这一镜的末尾做选择)");
+    expect(digest[5]).toBe("第 5 镜「雾散」:@直播间 天亮,雾散,热线再度响起。");
+    expect(digest).toHaveLength(6);
+  });
+
+  it("台词外面包着的整对引号去掉(M3 实测会把 text 写成「……」);句子里面的引用不动", () => {
+    expect(bareLine("「爹,是你吗?」")).toBe("爹,是你吗?");
+    expect(bareLine(" “回家吧。” ")).toBe("回家吧。");
+    expect(bareLine("他说「别上塔」,我偏要上。")).toBe("他说「别上塔」,我偏要上。");
+    expect(bareLine("「别上塔」「为什么」")).toBe("「别上塔」「为什么」");
+    const quoted = { ...input, template: { ...input.template, story: { ...story, shots: story.shots.map((sh, i) => (i === 0 ? { ...sh, beats: sh.beats.map((b) => ({ ...b, dialogue: [{ speaker: "旁白", text: "「雾起来了。」" }] })) } : sh)) } } };
+    const first = buildProjectSkeleton(quoted).shots[0]!.beats[0]!;
+    expect(first.dialogue[0]!.text).toBe("雾起来了。");
   });
 });
