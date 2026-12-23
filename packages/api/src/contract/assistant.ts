@@ -303,12 +303,14 @@ export const AssistantThreadDetailSchema = z.object({
 });
 export type AssistantThreadDetail = z.infer<typeof AssistantThreadDetailSchema>;
 
+/** 不在作品里的对话(ADR-093):只回答平台怎么用 */
+export const ASSISTANT_OUTSIDE = "outside";
 /**
- * 对话列表:给了作品只看这部作品的(面板的历史),不给就是所有作品的(小秘书区);默认看进行中的。
+ * 对话列表:给了作品只看这部作品的(面板的历史),outside = 不在作品里的,不给就是全部(小秘书区);默认看进行中的。
  * q 搜标题和用户说过的话。
  */
 export const AssistantThreadListQuerySchema = z.object({
-  projectId: z.uuid().optional(),
+  projectId: z.union([z.uuid(), z.literal(ASSISTANT_OUTSIDE)]).optional(),
   status: AssistantThreadStatusSchema.default("active"),
   q: z.string().trim().max(100).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
@@ -334,7 +336,8 @@ export const AssistantThreadListSchema = z.object({
   counts: z.object({ active: z.number().int(), archived: z.number().int() }),
 });
 export type AssistantThreadList = z.infer<typeof AssistantThreadListSchema>;
-export const AssistantThreadCreateSchema = z.object({ projectId: z.uuid() });
+/** projectId 为 null = 不在作品里的对话 */
+export const AssistantThreadCreateSchema = z.object({ projectId: z.uuid().nullable() });
 /** 改标题、归档或取消归档;切换这个对话用哪边的模型(null = 回到默认设置) */
 export const AssistantThreadPatchSchema = z.object({
   title: z.string().trim().min(1).max(60).optional(),

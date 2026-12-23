@@ -32,7 +32,7 @@ export const WIKI_INDEX: readonly WikiMeta[] = [
   {
     slug: "first-work", category: "start", title: "从一个灵感到一部能玩的作品", updated: D,
     summary: "写一句灵感，AI 配好人物、分镜和两个结局，再跟着「下一步」把画面补上、发布出去。",
-    keywords: "新手 入门 怎么开始 第一部作品 从哪里开始 教程 流程 向导 空白作品 写好的故事 小说 导入 剧本 Word TXT",
+    keywords: "新手 入门 示例作品 样例 怎么开始 第一部作品 从哪里开始 教程 流程 向导 空白作品 写好的故事 小说 导入 剧本 Word TXT",
   },
   {
     slug: "character-looks", category: "start", title: "给人物定长相", updated: D,

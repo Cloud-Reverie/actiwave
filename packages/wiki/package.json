@@ -14,6 +14,11 @@
       "types": "./dist/meta.d.ts",
       "import": "./dist/meta.js",
       "require": "./dist/meta.cjs"
+    },
+    "./facts": {
+      "types": "./dist/facts.d.ts",
+      "import": "./dist/facts.js",
+      "require": "./dist/facts.cjs"
     }
   },
   "files": [

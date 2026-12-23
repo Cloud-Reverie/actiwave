@@ -6,6 +6,8 @@ import { getOrnament } from "@actiwave/theme";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { createTestApp } from "./app";
 import { truncateUsers, uniqueUsername, saveShot } from "./helpers";
+import { CasbinService } from "../src/common/casbin/casbin.service";
+import { UsersRepository } from "../src/modules/users/users.repository";
 
 /**
  * 发布与消费域 e2e(ADR-028):剧情流/选角卡管理 → playdata 校验 → publish 版本快照 →
@@ -294,6 +296,40 @@ describe("发布与消费域(e2e,ADR-028)", () => {
     expect((await app.inject({ method: "GET", url: `/api/works/${projectId}` })).json().remixable).toBe(true);
     const list = (await app.inject({ method: "GET", url: "/api/works?limit=50" })).json();
     expect(list.items.find((w: { id: string }) => w.id === projectId).remixable).toBe(true);
+  });
+
+  it("新手示例:管理员选一部,新人打开就得到自己的一份,再打开还是那一份;不能复制了就看不到(ADR-093)", async () => {
+    const boss = await app.inject({ method: "POST", url: "/api/auth/register", payload: { username: uniqueUsername("boss"), password: "password123" } });
+    await app.get(UsersRepository).grantRole(boss.json().user.id, "admin");
+    await app.get(CasbinService).reload();
+    const admin = { authorization: `Bearer ${boss.json().accessToken}` };
+    const newbie = { authorization: `Bearer ${await registerAndBecomeCreator(uniqueUsername("newbie"))}` };
+    const view = async () => (await app.inject({ method: "GET", url: "/api/creator/sample", headers: newbie })).json();
+    const open = () => app.inject({ method: "POST", url: "/api/creator/sample/open", headers: newbie });
+    const pick = (id: string | null, headers = admin) => app.inject({ method: "PUT", url: "/api/admin/sample", headers, payload: { projectId: id } });
+
+    expect(await view()).toEqual({ work: null });
+    expect((await open()).statusCode).toBe(404);
+    expect((await pick(projectId, newbie)).statusCode).toBe(403);
+    const set = await pick(projectId);
+    expect(set.statusCode, set.body).toBe(200);
+    expect(set.json().work).toMatchObject({ id: projectId, usable: true });
+    expect((await view()).work).toMatchObject({ id: projectId, title: "双视角测试", copyId: null });
+
+    const copy = await open();
+    expect(copy.statusCode, copy.body).toBe(200);
+    expect((await open()).json()).toEqual(copy.json());
+    expect((await view()).work.copyId).toBe(copy.json().projectId);
+    expect((await pg`select title, status, sample from c_projects where id = ${copy.json().projectId}`)[0]).toEqual({ title: "双视角测试·示例", status: "draft", sample: false });
+
+    // 自己的那一份是没公开的草稿,不能当示例;选错了,原来选的还在
+    expect((await pick(copy.json().projectId)).statusCode).toBe(409);
+    expect((await app.inject({ method: "GET", url: "/api/admin/sample", headers: admin })).json().work.id).toBe(projectId);
+    await pg`update c_projects set allow_remix = false where id = ${projectId}`;
+    expect(await view()).toEqual({ work: null });
+    expect((await app.inject({ method: "GET", url: "/api/admin/sample", headers: admin })).json().work).toMatchObject({ usable: false });
+    await pg`update c_projects set allow_remix = true where id = ${projectId}`;
+    expect((await pick(null)).json()).toEqual({ work: null });
   });
 
   it("导出产物 done → works 列表/详情带 downloads(下载弹层数据源)", async () => {

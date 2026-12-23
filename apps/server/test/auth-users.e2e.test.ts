@@ -3,6 +3,7 @@ import postgres from "postgres";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { CasbinService } from "../src/common/casbin/casbin.service";
 import { UsersRepository } from "../src/modules/users/users.repository";
+import { creatorJoinMode } from "../src/modules/users/creator-join";
 import { UsersService } from "../src/modules/users/users.service";
 import { createTestApp } from "./app";
 import { truncateUsers, uniqueUsername } from "./helpers";
@@ -227,8 +228,8 @@ describe("注册 / 登录 / me 全流程(e2e)", () => {
     const join = await app.inject({ method: "GET", url: "/api/users/me/become-creator", headers: { authorization: `Bearer ${token}` } });
     expect(join.json()).toEqual({ mode: "open" }); // 测试环境没有配置邀请码
     const users = app.get(UsersService);
-    expect(users.creatorJoin(["ABCD"])).toEqual({ mode: "code" });
-    expect(users.creatorJoin([])).toEqual({ mode: "closed" });
+    expect(creatorJoinMode(["ABCD"])).toBe("code");
+    expect(creatorJoinMode([])).toBe("closed");
     const reader = await app.inject({ method: "POST", url: "/api/auth/register", payload: { username: "reader_join", password: "password123" } });
     const readerId = reader.json().user.id as string;
     await expect(users.becomeCreator(readerId, undefined, ["ABCD"])).rejects.toThrow("先填上邀请码");

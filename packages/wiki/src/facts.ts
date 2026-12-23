@@ -64,7 +64,7 @@ function budget(facts: WikiFacts): LiveView {
   const day = (mpt: number) => {
     if (daily <= 0) return "";
     if (mpt <= daily) return "一天发的点数就够。";
-    return `按你每天 ${formatPoints(daily)} 算，要分 ${Math.ceil(mpt / daily)} 天做。`;
+    return `按你每天 ${formatPoints(daily)}算，要分 ${Math.ceil(mpt / daily)} 天做。`;
   };
   const cards = [{ label: `${BUDGET_BEATS} 拍全部出首帧`, value: formatPoints(frames), note: `能带着画面试玩。${day(frames)}` }];
   const cheapest = [...facts.videos].sort((a, b) => a.mpt - b.mpt)[0];

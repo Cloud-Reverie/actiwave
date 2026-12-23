@@ -3,7 +3,8 @@
  * 都只读创作者自己的;不提供清空全部对话(Cynthia 2026-12-20)。
  */
 import { Injectable, NotFoundException } from "@nestjs/common";
-import { and, count, desc, eq, gte, ilike, inArray, isNotNull, lt, or, sql, type SQL } from "drizzle-orm";
+import { and, count, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, or, sql, type SQL } from "drizzle-orm";
+import { ASSISTANT_OUTSIDE } from "@actiwave/api";
 import type { AssistantChangeList, AssistantChangeRow, AssistantMemoView, AssistantThreadItem, AssistantThreadList, AssistantUsageView } from "@actiwave/api";
 import { memoLines, readActionRecord, readSettings, turnLimits } from "@actiwave/assistant";
 import { cAiUserPlans, cAssistantChangesets, cAssistantControl, cAssistantMemos, cAssistantMessages, cAssistantRuns, cAssistantThreads, cProjects } from "@actiwave/db";
@@ -54,7 +55,8 @@ export class AssistantHomeService {
 
   async threads(user: AuthUser, query: { projectId?: string; status: "active" | "archived"; q?: string; limit: number }): Promise<AssistantThreadList> {
     const where: SQL[] = [eq(cAssistantThreads.userId, user.id)];
-    if (query.projectId) where.push(eq(cAssistantThreads.projectId, query.projectId));
+    if (query.projectId === ASSISTANT_OUTSIDE) where.push(isNull(cAssistantThreads.projectId));
+    else if (query.projectId) where.push(eq(cAssistantThreads.projectId, query.projectId));
     if (query.q) {
       const like = `%${escapeLike(query.q)}%`;
       where.push(or(

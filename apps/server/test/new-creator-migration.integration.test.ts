@@ -137,8 +137,8 @@ describe('0058 上手记录和 Wiki 没答上的问题', () => {
       for (const [id, name] of [[user, 'guide'], [asker, 'asker']] as const) await pg`insert into users (id, username, password_hash, nickname) values (${id}, ${name}, 'not-for-login', ${name})`;
       await pg`insert into c_projects (id, owner_id, title) values (${randomUUID()}, ${user}, 'guide')`;
       await migrateUpTo(pg, idx);
-      expect((await pg`select guide::text as g from c_projects`)[0]!.g).toBe('{}');
-      await pg`insert into c_wiki_questions (id, user_id, question, source) values (${randomUUID()}, ${asker}, '怎么退点数', 'search')`;
+      expect((await pg`select guide::text as g, sample from c_projects`)[0]).toMatchObject({ g: '{}', sample: false });
+      await pg`insert into c_wiki_questions (id, user_id, question) values (${randomUUID()}, ${asker}, '怎么退点数')`;
       await pg`delete from users where id = ${asker}`;
       expect((await pg`select user_id, question, handled_at from c_wiki_questions`)[0]).toMatchObject({ user_id: null, question: '怎么退点数', handled_at: null });
       await pg.unsafe(rollback);

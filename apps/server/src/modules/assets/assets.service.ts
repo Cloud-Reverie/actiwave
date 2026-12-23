@@ -80,7 +80,7 @@ export type AssetTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type FolderRow = typeof cAssetFolders.$inferSelect;
 
 /** 上传白名单单源(图片、H.264 视频、BGM 音频;契约 summary/extraErrors 文案同步) */
-const UPLOAD_RULES: Record<string, { ext: string; maxBytes: number; kind: "image" | "video" | "audio" }> = {
+export const UPLOAD_RULES: Record<string, { ext: string; maxBytes: number; kind: "image" | "video" | "audio" }> = {
   "image/png": { ext: "png", maxBytes: 10 * 1024 * 1024, kind: "image" },
   "image/jpeg": { ext: "jpg", maxBytes: 10 * 1024 * 1024, kind: "image" },
   "image/webp": { ext: "webp", maxBytes: 10 * 1024 * 1024, kind: "image" },

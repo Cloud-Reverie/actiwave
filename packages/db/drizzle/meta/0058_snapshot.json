@@ -6610,6 +6610,13 @@
           "notNull": true,
           "default": "'{}'::jsonb"
         },
+        "sample": {
+          "name": "sample",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -6625,7 +6632,24 @@
           "default": "now()"
         }
       },
-      "indexes": {},
+      "indexes": {
+        "c_projects_sample": {
+          "name": "c_projects_sample",
+          "columns": [
+            {
+              "expression": "sample",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"c_projects\".\"sample\"",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "c_projects_owner_id_users_id_fk": {
           "name": "c_projects_owner_id_users_id_fk",
@@ -7485,12 +7509,6 @@
         },
         "question": {
           "name": "question",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "source": {
-          "name": "source",
           "type": "text",
           "primaryKey": false,
           "notNull": true

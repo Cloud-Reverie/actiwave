@@ -7,6 +7,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import type { StorylineBackdrop } from "@actiwave/dsl";
+import { ASSISTANT_OUTSIDE } from "./contract/assistant";
 import { api } from "./client";
 import type {
   UsageReportQuery, LedgerQuery, ReconcileInput, ChannelMonthInput, MyUsageQuery,
@@ -37,6 +38,7 @@ import type {
   CodexLinkStatus,
   AssistantSettingsPatch,
   AssistantAuditQuery,
+  WikiQuestionQuery,
   AssistantChangeListQuery,
   AssistantPersonaSave,
   AssistantThreadListQuery,
@@ -93,12 +95,17 @@ export function useLogin() {
   });
 }
 
-/** 自助开通创作者,成功后更新 me 缓存 */
+/** Wiki 里会变的数字(价格、套餐、开通方式);signedIn 变了要重读,enabled = 已经知道登录了没有 */
+export function useWikiFacts(signedIn: boolean, enabled = true) {
+  return useQuery({ queryKey: ["wiki-facts", signedIn], queryFn: () => api.wikiFacts(), enabled, staleTime: 60_000 });
+}
+
 /** 「开始创作」的开通页:要不要邀请码 */
 export function useCreatorJoin() {
   return useQuery({ queryKey: ["creator-join"], queryFn: () => api.creatorJoin(), staleTime: 60_000 });
 }
 
+/** 自助开通创作者,成功后更新 me 缓存 */
 export function useBecomeCreator() {
   const qc = useQueryClient();
   return useMutation({
@@ -274,8 +281,9 @@ export function useAdminDeleteRoleRule() {
 
 export const creatorProjectsQueryRoot = ["creator", "projects"] as const;
 
-export function useCreatorProjects(page: number, pageSize: number, filters:Pick<ProjectListQuery,"q"|"status"|"visibility"> = {}) {
+export function useCreatorProjects(page: number, pageSize: number, filters:Pick<ProjectListQuery,"q"|"status"|"visibility"> = {}, options: { enabled?: boolean } = {}) {
   return useQuery({
+    enabled: options.enabled ?? true,
     queryKey: [...creatorProjectsQueryRoot, "list", page, pageSize, filters],
     queryFn: () => api.creatorProjects({ page, pageSize, ...filters }),
   });
@@ -475,6 +483,37 @@ export function useRemixWork() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: creatorProjectsQueryRoot });
       qc.invalidateQueries({ queryKey: ["works"] }); // 首页列表允许改编状态/新增改编品
+    },
+  });
+}
+
+/** 新手示例作品 */
+const sampleKey = ["creator", "sample"];
+export function useSampleWork(enabled = true) {
+  return useQuery({ queryKey: sampleKey, queryFn: () => api.sampleWork(), enabled, staleTime: 60_000 });
+}
+/** 打开示例作品(没有自己的一份就复制一份) */
+export function useOpenSampleWork() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.openSampleWork(),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: creatorProjectsQueryRoot });
+      qc.invalidateQueries({ queryKey: sampleKey });
+    },
+  });
+}
+const adminSampleKey = ["admin", "sample"];
+export function useAdminSampleWork() {
+  return useQuery({ queryKey: adminSampleKey, queryFn: () => api.adminSampleWork() });
+}
+export function useAdminSetSampleWork() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (projectId: string | null) => api.adminSetSampleWork(projectId),
+    onSuccess: (data) => {
+      qc.setQueryData(adminSampleKey, data);
+      qc.invalidateQueries({ queryKey: sampleKey });
     },
   });
 }
@@ -1008,10 +1047,10 @@ export function useAssistantPatchPrefs() {
     },
   });
 }
-/** 面板里这部作品的对话(进行中的) */
+/** 面板里的对话(进行中的):这部作品的;null = 不在作品里的 */
 export function useAssistantThreads(projectId: string | null) {
-  const q = { projectId: projectId ?? undefined };
-  return useQuery({ queryKey: assistantThreadsKey(q), queryFn: () => api.assistantThreads(q), enabled: !!projectId });
+  const q = { projectId: projectId ?? ASSISTANT_OUTSIDE };
+  return useQuery({ queryKey: assistantThreadsKey(q), queryFn: () => api.assistantThreads(q) });
 }
 /** 小秘书区:跨作品的对话列表 */
 export function useAssistantThreadList(q: AssistantThreadListQuery, enabled = true) {
@@ -1071,7 +1110,7 @@ export function useAssistantThread(id: string | null) {
 export function useAssistantCreateThread() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (projectId: string) => api.assistantCreateThread(projectId),
+    mutationFn: (projectId: string | null) => api.assistantCreateThread(projectId),
     onSuccess: () => qc.invalidateQueries({ queryKey: assistantThreadsRoot }),
   });
 }
@@ -1126,6 +1165,17 @@ export function useAdminAssistantRuns(q: AssistantAuditQuery) {
 }
 export function useAdminAssistantRun(id: string | null) {
   return useQuery({ queryKey: ["admin", "assistant", "run", id], queryFn: () => api.adminAssistantRun(id!), enabled: !!id });
+}
+/** 小秘书翻了 Wiki 没找到答案的问题 */
+export function useAdminWikiQuestions(q: WikiQuestionQuery) {
+  return useQuery({ queryKey: ["admin", "wiki", "questions", q], queryFn: () => api.adminWikiQuestions(q), placeholderData: keepPreviousData });
+}
+export function useAdminHandleWikiQuestion() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, handled }: { id: string; handled: boolean }) => api.adminHandleWikiQuestion(id, handled),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["admin", "wiki", "questions"] }),
+  });
 }
 export function useAdminAssistantSettings() {
   return useQuery({ queryKey: assistantAdminKey, queryFn: () => api.adminAssistantSettings(), refetchOnWindowFocus: false });

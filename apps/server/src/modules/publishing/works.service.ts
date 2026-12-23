@@ -131,7 +131,8 @@ export class WorksService {
     return { version: v, title, totalBytes: files.reduce((n, f) => n + (f.size ?? 0), 0), files, entitlement: { mode: "full" } };
   }
 
-  async remix(workId: string, user: AuthUser, sourceVersion: number): Promise<{ projectId: string }> {
+  /** mark 接在标题后面:别人的作品是「改编」,新手示例是「示例」 */
+  async remix(workId: string, user: AuthUser, sourceVersion: number, mark = '改编'): Promise<{ projectId: string }> {
     return repeatableRead(async tx => {
       const [src] = await tx.select().from(cProjects).where(eq(cProjects.id, workId)).for('share');
       if (!src || src.status !== 'published' || src.visibility !== 'public') throw new NotFoundException('作品不存在或未公开');
@@ -147,7 +148,7 @@ export class WorksService {
       const check = checkRemixSource(source, assets, transform);
       if (!check.ok) throw new ConflictException(check.reason);
       const { shots, project, checked } = check;
-      await tx.insert(cProjects).values({ id: projectId, ownerId: user.id, title: `${source.project.title.slice(0,96)}·改编`, synopsis: project.synopsis,
+      await tx.insert(cProjects).values({ id: projectId, ownerId: user.id, title: `${source.project.title.slice(0,96)}·${mark}`, synopsis: project.synopsis,
         premise: project.premise, stylePrompt: project.stylePrompt, variables: project.variables, selection: project.selection,
         coverAssetId: project.coverAssetId, titleImageAssetId: project.titleImageAssetId ?? null, status: 'draft', visibility: 'private', allowRemix: false, theme: remixTheme(source.project.theme),
         codexLabels: normalizeCodexLabels(source.project.codexLabels),

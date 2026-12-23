@@ -142,11 +142,6 @@ export class UsersService {
    * 自助开通创作者:授予 creator 角色(幂等),返回更新后的用户。
    * 创作者可调用付费生成,门槛由 CREATOR_INVITE_CODES 控制(null=开放,[]=关闭,否则校验邀请码)。
    */
-  /** 自助开通创作者现在怎么走(邀请码由环境变量配置,ADR-045) */
-  creatorJoin(allowedCodes: readonly string[] | null = env.CREATOR_INVITE_CODES): CreatorJoin {
-    return { mode: allowedCodes === null ? "open" : allowedCodes.length > 0 ? "code" : "closed" };
-  }
-
   async becomeCreator(
     id: string,
     inviteCode?: string,

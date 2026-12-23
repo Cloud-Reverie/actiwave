@@ -4,7 +4,7 @@
  */
 import type { AssistantAuditMessage, AssistantMessage, AssistantRun, AssistantThread, AssistantToolCall, AssistantUsage } from "@actiwave/api";
 import {
-  askUserSpec, AskUserInput, assetListSpec, BOARD_TOOLS, EDIT_TOOLS, L10N_EDIT_TOOLS, L10N_READ_TOOLS, l10nTranslateSpec, mediaGenerateSpec, memoSaveSpec, proposalOf, readActionRecord, READ_TOOLS, skillDraftSpec, STRUCTURE_TOOLS, voiceOfRun,
+  askUserSpec, AskUserInput, assetListSpec, BOARD_TOOLS, EDIT_TOOLS, L10N_EDIT_TOOLS, L10N_READ_TOOLS, l10nTranslateSpec, mediaGenerateSpec, memoSaveSpec, proposalOf, readActionRecord, READ_TOOLS, skillDraftSpec, STRUCTURE_TOOLS, voiceOfRun, wikiMissSpec, wikiSearchSpec,
   type ActionProposal,
 } from "@actiwave/assistant";
 import type { CAssistantMessageRow, CAssistantRunRow, CAssistantThreadRow } from "@actiwave/db";
@@ -18,6 +18,8 @@ LABELS.set(mediaGenerateSpec.name, mediaGenerateSpec.label);
 LABELS.set(skillDraftSpec.name, skillDraftSpec.label);
 LABELS.set(memoSaveSpec.name, memoSaveSpec.label);
 LABELS.set(assetListSpec.name, assetListSpec.label);
+LABELS.set(wikiSearchSpec.name, wikiSearchSpec.label);
+LABELS.set(wikiMissSpec.name, wikiMissSpec.label);
 for (const t of BOARD_TOOLS) LABELS.set(t.spec.name, t.spec.label);
 /** 工具给人看的名字;不认识的(以后删掉的工具)用原名 */
 export const toolLabel = (name: string) => LABELS.get(name) ?? name;

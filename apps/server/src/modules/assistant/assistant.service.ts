@@ -209,10 +209,13 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
     return row;
   }
 
-  async createThread(user: AuthUser, projectId: string): Promise<AssistantThread> {
+  /** projectId 为 null:不在作品里的对话,只回答平台怎么用(ADR-093) */
+  async createThread(user: AuthUser, projectId: string | null): Promise<AssistantThread> {
     await this.requireEnabled();
-    const [project] = await db.select({ id: cProjects.id }).from(cProjects).where(and(eq(cProjects.id, projectId), eq(cProjects.ownerId, user.id)));
-    if (!project) throw new NotFoundException("作品不存在(或不属于你)");
+    if (projectId) {
+      const [project] = await db.select({ id: cProjects.id }).from(cProjects).where(and(eq(cProjects.id, projectId), eq(cProjects.ownerId, user.id)));
+      if (!project) throw new NotFoundException("作品不存在(或不属于你)");
+    }
     // 备忘按作品存一份(0055),新对话不用抄;第一句开头带上那时的备忘
     const [row] = await db.insert(cAssistantThreads).values({ userId: user.id, projectId }).returning();
     return threadView(row!);
@@ -248,14 +251,16 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
     const settings = await this.requireEnabled();
     const thread = await this.ownedThread(user, threadId);
     if (thread.status === "archived") throw new ConflictException("这个对话已归档,新开一个吧");
-    if (!thread.projectId) throw new ConflictException("这个对话没有关联作品");
     const projectId = thread.projectId;
 
     let content: string | null = null;
     let context: { mode: string; tokens: number } | null = null;
     let memoSeen: string | null = null;
     const voice = await this.personas.voiceOf(user.id);
-    if (body.text) {
+    if (body.text && !projectId) {
+      // 不在作品里:没有作品上下文、备忘和改动,只带当前页面
+      content = composeUserMessage({ cue: body.cue, text: body.text });
+    } else if (body.text && projectId) {
       const [{ n }] = await db.select({ n: count() }).from(cAssistantMessages).where(eq(cAssistantMessages.threadId, threadId)) as [{ n: number }];
       let workContext: string | undefined;
       const pending = n === 0 ? null : await this.changesets.pendingOf(threadId);

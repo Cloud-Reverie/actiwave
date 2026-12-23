@@ -210,6 +210,10 @@ import {
   type WorkManifest,
   worksRemixEndpoint,
   WorksRemixResponseSchema,
+  SampleWorkViewSchema,
+  type SampleWorkView,
+  AdminSampleWorkSchema,
+  type AdminSampleWork,
   StorylinesViewSchema,
   StorylineSummarySchema,
   WorksListItemSchema,
@@ -233,6 +237,14 @@ import {
   becomeCreatorEndpoint,
   creatorJoinEndpoint,
   CreatorJoinSchema,
+  wikiFactsEndpoint,
+  WikiFactsSchema,
+  WikiQuestionPageSchema,
+  WikiQuestionSchema,
+  type WikiFactsDto,
+  type WikiQuestion,
+  type WikiQuestionPage,
+  type WikiQuestionQuery,
   type CreatorJoin,
   changePasswordEndpoint,
   meEndpoint,
@@ -614,6 +626,8 @@ export const api = {
     request("POST", authLoginEndpoint.path, input).then((d) => AuthResultSchema.parse(d)),
   me: (): Promise<PublicUser> => request("GET", meEndpoint.path),
   /** 自助开通创作者现在怎么走:要不要邀请码 */
+  /** Wiki 里会变的数字;没登录也能读 */
+  wikiFacts: (): Promise<WikiFactsDto> => request("GET", wikiFactsEndpoint.path).then((d) => WikiFactsSchema.parse(d)),
   creatorJoin: (): Promise<CreatorJoin> => request("GET", creatorJoinEndpoint.path).then((d) => CreatorJoinSchema.parse(d)),
   /** 自助开通创作者(幂等) */
   becomeCreator: (input: BecomeCreatorInput = {}): Promise<PublicUser> =>
@@ -956,6 +970,12 @@ export const api = {
   /** 我要改编:复制公开作品到自己的作品库(需创作者) */
   worksRemix: (id: string, sourceVersion: number): Promise<WorksRemixResponse> =>
     request("POST", fillPath(worksRemixEndpoint.path, { id }), { sourceVersion }).then((d) => WorksRemixResponseSchema.parse(d)),
+  /** 新手示例作品 */
+  sampleWork: (): Promise<SampleWorkView> => request("GET", "/api/creator/sample").then((d) => SampleWorkViewSchema.parse(d)),
+  openSampleWork: (): Promise<WorksRemixResponse> => request("POST", "/api/creator/sample/open").then((d) => WorksRemixResponseSchema.parse(d)),
+  adminSampleWork: (): Promise<AdminSampleWork> => request("GET", "/api/admin/sample").then((d) => AdminSampleWorkSchema.parse(d)),
+  adminSetSampleWork: (projectId: string | null): Promise<AdminSampleWork> =>
+    request("PUT", "/api/admin/sample", { projectId }).then((d) => AdminSampleWorkSchema.parse(d)),
 
   adminUsers: (query: { page: number; pageSize: number }): Promise<AdminUserPage> =>
     request(
@@ -1365,7 +1385,7 @@ export const api = {
   /** 试一句:按填的人设生成一句示例汇报(花一点点数) */
   assistantPreviewPersona: (body: CustomPersonaInput): Promise<AssistantPersonaPreview> =>
     request("POST", "/api/creator/assistant/personas/preview", body).then((d) => AssistantPersonaPreviewSchema.parse(d)),
-  assistantCreateThread: (projectId: string): Promise<AssistantThread> =>
+  assistantCreateThread: (projectId: string | null): Promise<AssistantThread> =>
     request("POST", "/api/creator/assistant/threads", { projectId }).then((d) => AssistantThreadSchema.parse(d)),
   assistantThread: (id: string): Promise<AssistantThreadDetail> =>
     request("GET", `/api/creator/assistant/threads/${encodeURIComponent(id)}`).then((d) => AssistantThreadDetailSchema.parse(d)),
@@ -1439,6 +1459,11 @@ export const api = {
     request("GET", `/api/admin/assistant/runs?${searchOf(q)}`).then((d) => AssistantAuditPageSchema.parse(d)),
   adminAssistantRun: (id: string): Promise<AssistantAuditRunDetail> =>
     request("GET", `/api/admin/assistant/runs/${encodeURIComponent(id)}`).then((d) => AssistantAuditRunDetailSchema.parse(d)),
+
+  adminWikiQuestions: (q: WikiQuestionQuery): Promise<WikiQuestionPage> =>
+    request("GET", `/api/admin/wiki/questions?${searchOf(q)}`).then((d) => WikiQuestionPageSchema.parse(d)),
+  adminHandleWikiQuestion: (id: string, handled: boolean): Promise<WikiQuestion> =>
+    request("PATCH", `/api/admin/wiki/questions/${encodeURIComponent(id)}`, { handled }).then((d) => WikiQuestionSchema.parse(d)),
 
   // ---------- 角色路径规则 ----------
   adminRoleRules: (key: string): Promise<RoleRulesView> =>
