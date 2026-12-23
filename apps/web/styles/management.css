@@ -1783,6 +1783,17 @@
   font-size: 13px;
   line-height: 1.6;
 }
+/* 保存预览表:数字很大时「改前 → 改后」在箭头处折行,再宽就在表内横滚,不撑出弹窗 */
+.plan-diff {
+  min-width: 0;
+  overflow-x: auto;
+}
+.plan-diff span:has(> .nowrap) {
+  white-space: normal;
+}
+.plan-diff .nowrap {
+  white-space: nowrap;
+}
 .plan-rules {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
