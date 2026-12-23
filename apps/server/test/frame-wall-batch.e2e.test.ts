@@ -290,4 +290,21 @@ describe("首帧墙与批量生成 e2e(第 2A 期)", () => {
       join c_generation_executions e on e.id = l.call_id where e.asset_id = ${assetIds[0]}::uuid`)) as Array<{ origin: string; origin_ref: string }>;
     expect(ledger).toEqual([{ origin: "assistant", origin_ref: runId }]);
   });
+
+  it("按剧情顺序排(ADR-093):后建的分镜接在前面就排在前面,结局在分镜后面,没接上的放最后", async () => {
+    const shot = async (title: string) => {
+      const id = (await app.inject({ method: "POST", url: `/api/creator/projects/${projectId}/shots`, headers: creator, payload: { title } })).json().id as string;
+      const beats = [{ id: `beat_${id.slice(-6)}`, description: title, durationMs: 6000, dialogue: [] }];
+      expect((await saveShot(app, { url: `/api/creator/projects/${projectId}/shots/${id}`, headers: creator, payload: { beats } })).statusCode).toBe(200);
+      return id;
+    };
+    const [loose, ending, opening] = [await shot("没接上"), await shot("结局"), await shot("开场")];
+    const graph = {
+      nodes: [{ id: "start", kind: "start" }, { id: "n_end", kind: "ending", shot: ending }, { id: "n_nautilus", kind: "shot", shot: shotId }, { id: "n_open", kind: "shot", shot: opening }],
+      edges: [{ from: "start", to: "n_open" }, { from: "n_open", to: "n_end" }, { from: "n_open", to: "n_nautilus" }],
+    };
+    expect((await app.inject({ method: "PUT", url: `/api/creator/projects/${projectId}/graph`, headers: creator, payload: { graph, baseVersion: 0 } })).statusCode).toBe(200);
+    const order = [...new Set(((await wall()) as unknown as Array<{ shotId: string }>).map((i) => i.shotId))];
+    expect(order).toEqual([opening, shotId, ending, loose]);
+  });
 });

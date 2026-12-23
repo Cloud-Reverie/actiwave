@@ -106,6 +106,76 @@
     font-size: 24px;
   }
 }
+/* 「开始创作」的开通页(ADR-093):左边一幅画面,右边填邀请码 */
+.site-content > .auth-page.join-page {
+  grid-template-columns: minmax(0, 560px) minmax(0, 460px);
+  gap: 56px;
+  justify-content: center;
+}
+.join-art {
+  position: relative;
+  margin: 0;
+  aspect-ratio: 4 / 3;
+  border-radius: 18px;
+  overflow: hidden;
+  color: var(--on-media);
+}
+.join-art img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+}
+.join-art figcaption {
+  position: absolute;
+  inset: auto 0 0;
+  padding: 60px 28px 26px;
+  background: linear-gradient(transparent, color-mix(in srgb, var(--scrim-deep) 86%, transparent));
+}
+.join-art b {
+  display: block;
+  font-size: 22px;
+}
+.join-art span {
+  display: block;
+  margin-top: 6px;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--night-ink-soft);
+}
+.join-page > .auth-card {
+  padding: 32px;
+  box-shadow: var(--shadow-pop);
+}
+.join-page .auth-card h1 {
+  margin: 0;
+  font-size: 24px;
+}
+.join-page .auth-card > p {
+  margin: 8px 0 22px;
+}
+.join-page .field-error {
+  margin: -8px 0 0;
+}
+.join-page input[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+.join-page .join-later {
+  display: block;
+  margin-top: 16px;
+  text-align: center;
+  font-size: 14px;
+}
+@media (max-width: 1000px) {
+  .site-content > .auth-page.join-page {
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+  }
+  .join-art {
+    display: none;
+  }
+}
 .account-page h1 {
   font-size: 30px;
   margin: 0;

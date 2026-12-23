@@ -20,6 +20,9 @@ import { readGenDefaults } from "@actiwave/api";
 import { readChapters } from "./chapters";
 import { blankGraph, readLanguages } from "@actiwave/dsl";
 
+/** 剧情线的固定顺序:作品自带的主线在前,后来加的按新建先后(slug 里带着新建时刻) */
+export const storylineOrder = [sql`(${cStoryboardMaps.storylineSlug} <> 'main')`, asc(cStoryboardMaps.storylineSlug)];
+
 /**
  * 创作端作品仓库:单表 CRUD + owner 归属过滤(资源级隔离与列级过滤同一处)。
  * 内容子资源(codex/shots/storyline 图)按 projectId CASCADE 挂靠;剧情流一线一行(ADR-028)。
@@ -175,7 +178,7 @@ export class ProjectsRepository {
 
   // ---------- 剧情流(ADR-028):一线一行 (project_id, storyline_slug) ----------
 
-  /** 剧情流行全量(storylineSlug 升序 = 稳定排序;按 updatedAt 会随改名/保存漂移致画布跳线) */
+  /** 剧情流行全量(固定顺序 storylineOrder;按 updatedAt 会随改名/保存漂移致画布跳线) */
   async listStorylineRows(projectId: string): Promise<
     { storylineSlug: string; title: string; doc: unknown; layout: unknown; backdrop: StorylineBackdropRef | null; version: number }[]
   > {
@@ -190,7 +193,7 @@ export class ProjectsRepository {
       })
       .from(cStoryboardMaps)
       .where(eq(cStoryboardMaps.projectId, projectId))
-      .orderBy(asc(cStoryboardMaps.storylineSlug));
+      .orderBy(...storylineOrder);
   }
 
   /** 单条剧情流行(未建返回 undefined) */

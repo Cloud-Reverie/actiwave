@@ -12,7 +12,8 @@ import {
 } from "@actiwave/api";
 import type { AuthUser } from "../../common/decorators/current-user.decorator";
 import { LlmService } from "../llm/llm.service";
-import { cCodexEntities, cProjects, cShots, cStoryboardMaps } from "@actiwave/db";
+import { cAiLedger, cCodexEntities, cProjects, cShots, cStoryboardMaps } from "@actiwave/db";
+import { and, eq, gte, isNull, like, sql } from "drizzle-orm";
 import { db } from "../../infra/db/client";
 import {
   CameraMove,
@@ -323,6 +324,9 @@ export class WizardService {
         doc: line.graph,
         layout: computeLayout(),
       });
+      // 润色和生成时作品还不存在,花费没有归属:这一天里还没归到作品上的向导调用记到这部作品,「AI 花费」才对得上(ADR-093)
+      await tx.update(cAiLedger).set({ projectId, updatedAt: new Date() })
+        .where(and(eq(cAiLedger.payerId, user.id), isNull(cAiLedger.projectId), like(cAiLedger.skill, "wizard.%"), gte(cAiLedger.acceptedAt, sql`now() - interval '24 hours'`)));
       return { id: projectId };
     });
   }

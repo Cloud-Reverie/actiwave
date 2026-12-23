@@ -10,7 +10,7 @@ import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { PasswordField } from "@/components/password-field";
 import { tokenStore, useToken } from "@/lib/token";
-import { readNext } from "@/lib/login-redirect";
+import { readNext, registerHref } from "@/lib/login-redirect";
 import { AuthStory } from "@/components/auth-story";
 import { Loading } from "@/components/loading";
 
@@ -84,7 +84,7 @@ export default function LoginPage() {
         </form>
         <p className="hint">
           还没有账号？
-          <Link href="/register">注册</Link>
+          <Link href={registerHref(next)}>注册</Link>
         </p>
       </div>
     </main>

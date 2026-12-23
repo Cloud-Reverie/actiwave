@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Project, blankGraph, deadEnds, graphSaveIssues, playProblems, problemText, validateGraph, validateProject, type Project as ProjectT } from "./index";
+import { Project, blankGraph, deadEnds, graphSaveIssues, lineShotOrder, storyShotOrder, playProblems, problemText, validateGraph, validateProject, type Project as ProjectT } from "./index";
 
 const beat = (id: string, description = "雨落在站台上。") => ({ id, durationMs: 4000, description, shotSize: "中景", dialogue: [] });
 const choice = (id: string, options: object[]) => ({ id, anchorBeat: "b1", narration: "", options: options.map((o, i) => ({ id: `${id}_${i}`, label: `选项${i + 1}`, effects: [], ...o })) });
@@ -95,5 +95,21 @@ describe("没写完的剧情图存得下", () => {
     expect(graphSaveIssues({ nodes: [{ id: "n", kind: "shot", shot: "a" }], edges: [] }, ctx)).toEqual([]);
     expect(graphSaveIssues({ nodes: [{ id: "s1", kind: "start" }, { id: "s2", kind: "start" }], edges: [] }, ctx)).toHaveLength(1);
     expect(graphSaveIssues({ ...blankGraph(), edges: [{ from: "start", to: "gone" }] }, ctx)).toHaveLength(1);
+  });
+});
+
+describe("分镜的剧情顺序", () => {
+  const shot = (id: string) => ({ id, kind: "shot" as const, shot: id });
+  const graph = {
+    nodes: [shot("lost"), { id: "end", kind: "ending" as const, shot: "end" }, shot("b"), shot("a"), shot("c"), { id: "start", kind: "start" as const }],
+    edges: [{ from: "start", to: "a" }, { from: "a", to: "end" }, { from: "a", to: "b" }],
+  };
+  it("从开始往后走,选项跳到的也算;结局在分镜后面,走不到的放最后", () => {
+    expect(lineShotOrder(graph, (id) => (id === "b" ? ["c"] : []))).toEqual(["a", "b", "c", "end", "lost"]);
+    expect(lineShotOrder(graph)).toEqual(["a", "b", "end", "lost", "c"]);
+  });
+  it("几条线依次排,共用的只算一次,不在线上的放最后,已经删掉的不出现", () => {
+    const side = { nodes: [{ id: "start", kind: "start" as const }, shot("d"), shot("a"), shot("gone")], edges: [{ from: "start", to: "d" }, { from: "d", to: "a" }] };
+    expect(storyShotOrder([graph, side], ["x", "a", "b", "c", "d", "end", "lost"])).toEqual(["a", "b", "end", "lost", "c", "d", "x"]);
   });
 });

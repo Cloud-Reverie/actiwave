@@ -231,6 +231,9 @@ import {
   authLoginEndpoint,
   authRegisterEndpoint,
   becomeCreatorEndpoint,
+  creatorJoinEndpoint,
+  CreatorJoinSchema,
+  type CreatorJoin,
   changePasswordEndpoint,
   meEndpoint,
   roleCreateEndpoint,
@@ -612,6 +615,8 @@ export const api = {
   login: (input: LoginInput): Promise<AuthResult> =>
     request("POST", authLoginEndpoint.path, input).then((d) => AuthResultSchema.parse(d)),
   me: (): Promise<PublicUser> => request("GET", meEndpoint.path),
+  /** 自助开通创作者现在怎么走:要不要邀请码 */
+  creatorJoin: (): Promise<CreatorJoin> => request("GET", creatorJoinEndpoint.path).then((d) => CreatorJoinSchema.parse(d)),
   /** 自助开通创作者(幂等) */
   becomeCreator: (input: BecomeCreatorInput = {}): Promise<PublicUser> =>
     request("POST", becomeCreatorEndpoint.path, input).then((d) => PublicUserSchema.parse(d)),

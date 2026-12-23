@@ -1,6 +1,6 @@
 import { BadRequestException, ForbiddenException, HttpException, Injectable, NotFoundException } from "@nestjs/common";
 import { hash, verify } from "@node-rs/argon2";
-import type { Gender, PublicUser, UpdateMeInput } from "@actiwave/api";
+import type { CreatorJoin, Gender, PublicUser, UpdateMeInput } from "@actiwave/api";
 import { env } from "../../config";
 import { log } from "../../common/log";
 import type { AuthUser } from "../../common/decorators/current-user.decorator";
@@ -142,6 +142,11 @@ export class UsersService {
    * 自助开通创作者:授予 creator 角色(幂等),返回更新后的用户。
    * 创作者可调用付费生成,门槛由 CREATOR_INVITE_CODES 控制(null=开放,[]=关闭,否则校验邀请码)。
    */
+  /** 自助开通创作者现在怎么走(邀请码由环境变量配置,ADR-045) */
+  creatorJoin(allowedCodes: readonly string[] | null = env.CREATOR_INVITE_CODES): CreatorJoin {
+    return { mode: allowedCodes === null ? "open" : allowedCodes.length > 0 ? "code" : "closed" };
+  }
+
   async becomeCreator(
     id: string,
     inviteCode?: string,
@@ -153,11 +158,11 @@ export class UsersService {
     if (roles.includes("creator")) return toPublicUser(user, roles); // 幂等:已开通不再校验
     if (allowedCodes !== null) {
       if (allowedCodes.length === 0) {
-        throw new ForbiddenException("暂未开放自助开通创作者,请联系管理员");
+        throw new ForbiddenException("现在还没有开放自助开通，请联系管理员");
       }
       if (!inviteCode || !allowedCodes.includes(inviteCode)) {
         log.warn(`开通创作者邀请码无效`, { userId: user.id, username: user.username });
-        throw new ForbiddenException("邀请码无效");
+        throw new ForbiddenException(inviteCode ? "这个邀请码用不了，检查一下有没有输错。" : "先填上邀请码，再开通。");
       }
     }
     const roleKeys = await this.repo.grantRole(id, "creator");

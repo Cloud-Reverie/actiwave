@@ -145,7 +145,7 @@ body {
   font-size: 14px;
 }
 
-.site-nav a:hover {
+.site-nav a:not(.btn):hover {
   color: var(--wave-bright);
 }
 

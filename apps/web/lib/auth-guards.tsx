@@ -1,10 +1,10 @@
 "use client";
 
 import { useCan } from "@actiwave/api/react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
+import { JoinCreator } from "@/components/join-creator";
 import { Loading } from "@/components/loading";
 import { useToken } from "@/lib/token";
 import { currentPath, loginHref } from "@/lib/login-redirect";
@@ -45,7 +45,7 @@ export function RequireAccess({
   /** 区域根路径(如 /admin、/create);实际按当前 pathname 查询 */
   area: string;
   areaName: string;
-  /** 无权限时展示的操作引导(如自助开通创作者链接) */
+  /** 无权限时展示的操作引导;创作端固定显示开通页 */
   hint?: ReactNode;
   children: ReactNode;
 }) {
@@ -65,6 +65,8 @@ export function RequireAccess({
     return <p className="form-error">权限校验失败，请刷新重试</p>;
   }
   if (!can.data.allowed) {
+    // 不是创作者点了「开始创作」:当场开通,开通后就是要去的那一页(ADR-093)
+    if (area === "/create") return <JoinCreator />;
     return (
       <div className="auth-card">
         <h1>{areaName}</h1>
@@ -72,9 +74,6 @@ export function RequireAccess({
           {hint ?? (
             <>
               当前账号未被授予此区域的访问权限。
-              {area === "/create" && (
-                <>需要「创作者」身份，可在<Link href="/account">我的账号</Link>页自助开通。</>
-              )}
             </>
           )}
         </p>

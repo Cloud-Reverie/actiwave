@@ -403,6 +403,37 @@ export function reachableShots(graph: Graph, gotosOf: (shotId: string) => Iterab
   return shots;
 }
 
+/**
+ * 一条剧情线里分镜的先后:从「开始」沿连线(和 gotosOf 给出的选项跳转)广度优先,结局排在分镜后面,走不到的放最后。
+ */
+export function lineShotOrder(graph: Graph, gotosOf: (shotId: string) => Iterable<string> = () => []): string[] {
+  const byId = new Map(graph.nodes.map((n) => [n.id, n]));
+  const nodeOfShot = new Map(graph.nodes.flatMap((n) => (n.kind === "start" ? [] : [[n.shot, n.id] as const])));
+  const start = graph.nodes.find((n) => n.kind === "start");
+  const order = start ? [start.id] : [];
+  const seen = new Set(order);
+  const visit = (id: string | undefined) => {
+    if (id === undefined || seen.has(id)) return;
+    seen.add(id);
+    order.push(id);
+  };
+  for (let i = 0; i < order.length; i++) {
+    for (const e of graph.edges) if (e.from === order[i]) visit(e.to);
+    const node = byId.get(order[i]!);
+    if (node?.kind === "shot") for (const goto of gotosOf(node.shot)) visit(nodeOfShot.get(goto));
+  }
+  const reached = order.flatMap((id) => byId.get(id) ?? []);
+  const loose = graph.nodes.filter((n) => !seen.has(n.id));
+  const kinds = [reached, loose].flatMap((nodes) => [nodes.filter((n) => n.kind === "shot"), nodes.filter((n) => n.kind === "ending")]).flat();
+  return [...new Set(kinds.map((n) => n.shot))];
+}
+
+/** 全作品分镜的先后:各条线依次按 lineShotOrder,同一个分镜只算第一次;不在任何线上的按传入顺序放最后 */
+export function storyShotOrder(graphs: readonly Graph[], shotIds: readonly string[], gotosOf?: (shotId: string) => Iterable<string>): string[] {
+  const known = new Set(shotIds);
+  return [...new Set([...graphs.flatMap((g) => lineShotOrder(g, gotosOf)).filter((id) => known.has(id)), ...shotIds])];
+}
+
 /** 分支图结构校验:start 唯一/ending 至少一/shot 引用存在且每图内唯一/ending 无出边/边端点存在/自环/守卫变量引用/兜底边顺序。
  *  shotIds = 本图可达的分镜集(每线各自调用;跨线共享分镜=镜象,合法) */
 function checkGraph(

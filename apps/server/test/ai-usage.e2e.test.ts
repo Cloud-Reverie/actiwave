@@ -4,7 +4,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { and, eq, isNull, like } from 'drizzle-orm';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { createDb } from '@actiwave/db/node';
 import { cAiChannelBills, cAiChannelMonths, cAiLedger, cAiPools, cAssets, cGenerationExecutions } from '@actiwave/db';
@@ -14,6 +14,7 @@ import { createTestApp } from './app';
 import { truncateUsers } from './helpers';
 import { cost, createChannel, createModel } from './ai-fixtures';
 import { poolTypeId } from './credit-fixtures';
+import { wizardInput } from '../src/modules/projects/wizard.fixture';
 import { UsersRepository } from '../src/modules/users/users.repository';
 import { CasbinService } from '../src/common/casbin/casbin.service';
 import { UsageService } from '../src/modules/llm/usage.service';
@@ -200,4 +201,22 @@ describe('创作端', () => {
     const spend = await app.get(UsageService).taskSpend([exec!.assetId!]);
     expect(spend.get(exec!.assetId!)).toMatchObject({ pool: '创作池' });
   });
+});
+
+it('向导建作品:这一天里润色和生成的花费归到新作品上,别人的、更早的、已经归过的不动(ADR-093)', async () => {
+  const wizard = { projectId: null, skill: 'wizard.design', kind: 'chat' as const, modelKey: chatModel, upstream: 'u-chat', costMilli: 30, costMicro: 30_000 };
+  await ledger([
+    { ...wizard, skill: 'wizard.polish' },
+    wizard,
+    { ...wizard, payerId: otherId, initiatorId: otherId },
+    { ...wizard, acceptedAt: new Date(Date.now() - 2 * 86400_000) },
+  ]);
+  const created = await app.inject({ method: 'POST', url: '/api/creator/projects/wizard', headers: creator, payload: wizardInput });
+  expect(created.statusCode).toBe(201);
+  const spend = WorkSpendSchema.parse((await app.inject({ method: 'GET', url: `/api/creator/projects/${created.json().id}/ai-spend`, headers: creator })).json());
+  expect(spend).toMatchObject({ calls: 2, usedMpt: 600 });
+  expect(spend.bySkill.map((r) => r.skill).sort()).toEqual(['wizard.design', 'wizard.polish']);
+  expect(await db.select({ id: cAiLedger.id }).from(cAiLedger).where(and(isNull(cAiLedger.projectId), like(cAiLedger.skill, 'wizard.%')))).toHaveLength(2);
+  const second = await app.inject({ method: 'POST', url: '/api/creator/projects/wizard', headers: creator, payload: wizardInput });
+  expect(WorkSpendSchema.parse((await app.inject({ method: 'GET', url: `/api/creator/projects/${second.json().id}/ai-spend`, headers: creator })).json()).calls).toBe(0);
 });

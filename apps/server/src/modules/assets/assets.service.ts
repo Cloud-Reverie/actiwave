@@ -33,7 +33,7 @@ import { eq, and, desc, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { cAssetFolders, cAssets, cCodexEntities, cExportJobs, cProjects, cGenerationExecutions, cShots, cStoryboardMaps } from "@actiwave/db";
 import { BackdropGenerateSchema, type BackdropGenerateInput, type BackdropGenerateResult, EchoVoiceBatchSchema, RecapVoiceBatchSchema, VoiceBatchSchema, VoicePreviewSchema, type EchoVoiceBatchInput, type RecapVoiceBatchInput, type VoiceBatchInput, type AssetTask, type FrameWallAsset, type FrameWallFirst, type FrameWallItem, type FrameWallUnreadable, type TaskQueueItem } from "@actiwave/api";
-import { BACKDROP_SIZE, EntityCard, Graph, VISUAL_SLOT_TEMPLATES, entityFactsLine, voicePreviewText, type AssetRef, type Shot } from "@actiwave/dsl";
+import { BACKDROP_SIZE, EntityCard, Graph, VISUAL_SLOT_TEMPLATES, entityFactsLine, lineShotOrder, storyShotOrder, voicePreviewText, type AssetRef, type Shot } from "@actiwave/dsl";
 import { firstImageOf, firstPortOf, type FirstPort } from "@actiwave/canvas-model";
 import { assetGenerateJob, assetVideoJob, type JobSpec } from "@actiwave/queue";
 import { parseVoiceRef } from "@actiwave/generation";
@@ -64,7 +64,8 @@ function refersToAsset(value: unknown, assetId: string): boolean {
   const object = value as Record<string, unknown>;
   return object.assetId === assetId || Object.values(object).some((v) => refersToAsset(v, assetId));
 }
-import { backdropPrompt, chapterContext, lineContext, lineShotOrder, type BackdropPromptInput } from "./backdrop-prompt";
+import { storylineOrder } from "../projects/projects.repository";
+import { backdropPrompt, chapterContext, lineContext, type BackdropPromptInput } from "./backdrop-prompt";
 
 /** 画卷背景的生成技能(路由启动时从首帧 shot.beat.frame 复制) */
 export const BACKDROP_SKILL = "storyline.backdrop";
@@ -327,16 +328,20 @@ export class AssetsService implements OnModuleInit {
   }
 
   /**
-   * 首帧墙(整改计划 1.2;第 2A 期改成画布板口径):全部分镜的拍(按分镜创建顺序),
+   * 首帧墙(整改计划 1.2;第 2A 期改成画布板口径):全部分镜的拍(按剧情顺序,ADR-093),
    * 每拍带首帧口上的节点和图、那个 AI 图片节点最新一轮的候选、最新视频任务。墙上挑图、重出都是对那个节点操作。
    */
   async frameWall(user: AuthUser, projectId: string): Promise<{ items: FrameWallItem[]; unreadable: FrameWallUnreadable[] }> {
     await this.assertOwnedProject(user, projectId);
     const reads = (
       await db.select({ slug: cShots.slug, title: cShots.title, doc: cShots.doc, board: cShots.board }).from(cShots)
-        .where(eq(cShots.projectId, projectId)).orderBy(cShots.createdAt)
+        .where(eq(cShots.projectId, projectId)).orderBy(cShots.createdAt, cShots.slug)
     ).map((r) => readWallDoc(r));
-    const shots = reads.flatMap((r) => (r.ok ? [r.wall] : []));
+    const wallOf = new Map(reads.flatMap((r) => (r.ok ? [[r.wall.slug, r.wall] as const] : [])));
+    const graphs = (await db.select({ doc: cStoryboardMaps.doc }).from(cStoryboardMaps).where(eq(cStoryboardMaps.projectId, projectId)).orderBy(...storylineOrder))
+      .flatMap((r) => { const g = Graph.safeParse(r.doc); return g.success ? [g.data] : []; });
+    const gotosOf = (id: string) => (wallOf.get(id)?.doc.choices ?? []).flatMap((c) => c.options.flatMap((o) => (o.goto ? [o.goto] : [])));
+    const shots = storyShotOrder(graphs, [...wallOf.keys()], gotosOf).map((id) => wallOf.get(id)!);
     // 读不过校验的分镜不改、不跳过不提:列出来,墙上显示,创作者能看到哪一镜有问题
     const unreadable = reads.flatMap((r) => (r.ok ? [] : [{ shotId: r.slug, shotTitle: r.title, at: r.at }]));
     const codex = (await db.select({ doc: cCodexEntities.doc }).from(cCodexEntities).where(eq(cCodexEntities.projectId, projectId)))
@@ -694,7 +699,7 @@ export class AssetsService implements OnModuleInit {
     const index = chapters.findIndex((c) => c.id === chapterId);
     const chapter = chapters[index];
     if (!project || !chapter) throw new NotFoundException("章节不存在(先保存章节)");
-    const graphs = (await db.select({ doc: cStoryboardMaps.doc }).from(cStoryboardMaps).where(eq(cStoryboardMaps.projectId, projectId)).orderBy(cStoryboardMaps.storylineSlug))
+    const graphs = (await db.select({ doc: cStoryboardMaps.doc }).from(cStoryboardMaps).where(eq(cStoryboardMaps.projectId, projectId)).orderBy(...storylineOrder))
       .flatMap((r) => { const g = Graph.safeParse(r.doc); return g.success ? [g.data] : []; });
     const shots = await this.backdropShots(and(eq(cShots.projectId, projectId), sql`${cShots.doc}->>'chapter' = ${chapterId}`)!);
     return this.createBackdropTask(user, projectId, input, {

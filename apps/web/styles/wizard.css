@@ -41,7 +41,7 @@
 }
 .wz-steps li.done .wz-step-dot {
   background: var(--wave-deep);
-  color: var(--ink);
+  color: var(--on-wave);
 }
 .wz-step-dot {
   width: 20px;

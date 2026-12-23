@@ -222,6 +222,23 @@ export const BecomeCreatorSchema = z
   .default({});
 export type BecomeCreatorInput = z.infer<typeof BecomeCreatorSchema>;
 
+/**
+ * 自助开通创作者现在怎么走(ADR-093,「开始创作」的开通页按它显示):
+ * code = 要填邀请码;open = 不用邀请码;closed = 没有开放,只能由管理员开通
+ */
+export const CreatorJoinSchema = z.object({ mode: z.enum(["code", "open", "closed"]) });
+export type CreatorJoin = z.infer<typeof CreatorJoinSchema>;
+
+export const creatorJoinEndpoint = defineEndpoint({
+  method: "GET",
+  path: "/api/users/me/become-creator",
+  summary: "自助开通创作者现在怎么走",
+  tag: "用户",
+  auth: true,
+  response: CreatorJoinSchema,
+  successStatus: 200,
+});
+
 export const becomeCreatorEndpoint = defineEndpoint({
   method: "POST",
   path: "/api/users/me/become-creator",
@@ -354,6 +371,7 @@ export const userEndpoints: EndpointDef[] = [
   authLoginEndpoint,
   meEndpoint,
   updateMeEndpoint,
+  creatorJoinEndpoint,
   becomeCreatorEndpoint,
   changePasswordEndpoint,
   authCanEndpoint,

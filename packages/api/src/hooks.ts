@@ -93,11 +93,19 @@ export function useLogin() {
 }
 
 /** 自助开通创作者,成功后更新 me 缓存 */
+/** 「开始创作」的开通页:要不要邀请码 */
+export function useCreatorJoin() {
+  return useQuery({ queryKey: ["creator-join"], queryFn: () => api.creatorJoin(), staleTime: 60_000 });
+}
+
 export function useBecomeCreator() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (input?: BecomeCreatorInput) => api.becomeCreator(input),
-    onSuccess: (user) => qc.setQueryData(meQueryKey, user),
+    onSuccess: async (user) => {
+      qc.setQueryData(meQueryKey, user);
+      await qc.invalidateQueries({ queryKey: ["can"] }); // 角色变了,页面权限重新查
+    },
   });
 }
 
