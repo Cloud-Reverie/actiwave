@@ -3,7 +3,6 @@
 import { GENDER_VALUES, type Gender } from "@actiwave/api";
 import { ApiError } from "@actiwave/api/client";
 import {
-  useBecomeCreator,
   useChangePassword,
   useMe,
   useUpdateMe,
@@ -33,9 +32,7 @@ function AccountCard() {
   const token = useToken();
   const { data: me, isLoading, isError } = useMe(!!token);
   const updateMe = useUpdateMe();
-  const becomeCreator = useBecomeCreator();
   const [formError, setFormError] = useState<string | null>(null);
-  const [inviteCode, setInviteCode] = useState("");
   const [saved, setSaved] = useState(false);
   const [form, setForm] = useState<{ nickname: string; gender: Gender } | null>(
     null,
@@ -124,35 +121,10 @@ function AccountCard() {
         )}
 
         {!me.roles.includes("creator") && (
-          <>
-            <label>
-              <span>创作者邀请码</span>
-              <input
-                value={inviteCode}
-                onChange={(e) => setInviteCode(e.target.value)}
-                placeholder="没有邀请码可留空"
-                maxLength={64}
-                autoComplete="off"
-              />
-            </label>
-            <button
-              className="ghost"
-              disabled={becomeCreator.isPending}
-              onClick={async () => {
-                setFormError(null);
-                try {
-                  const code = inviteCode.trim();
-                  await becomeCreator.mutateAsync(code ? { inviteCode: code } : {});
-                } catch (err) {
-                  setFormError(
-                    err instanceof ApiError ? err.message : "开通失败，请重试",
-                  );
-                }
-              }}
-            >
-              {becomeCreator.isPending ? "开通中…" : "成为创作者"}
-            </button>
-          </>
+          <p className="hint">
+            想写自己的作品？
+            <Link href="/create/new">开通创作</Link>
+          </p>
         )}
         {me.roles.includes("creator") && (
           <p className="hint">

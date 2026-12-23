@@ -15,6 +15,11 @@ export function loginHref(next?: string | null): string {
   return target && target !== "/" ? `/login?next=${encodeURIComponent(target)}` : "/login";
 }
 
+/** 注册页地址:和登录页一样带着要去的页面,注册完接着去(ADR-094) */
+export function registerHref(next?: string | null): string {
+  return loginHref(next).replace("/login", "/register");
+}
+
 /** 当前页面(路径 + 查询串),只在浏览器里调用 */
 export function currentPath(): string {
   return window.location.pathname + window.location.search;

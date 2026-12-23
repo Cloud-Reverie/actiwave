@@ -10,7 +10,7 @@ type ContentNode = Extract<GraphNode, { kind: "shot" | "ending" }>;
 const NO_LINES: Array<{ fromShot: string; toShot: string }> = [];
 
 /**
- * 剧情分支的大纲视图(ADR-052):手机竖屏的默认视图,其它档位可切换。
+ * 剧情的大纲视图(ADR-052):手机竖屏的默认视图,其它档位可切换。
  * 与画布共用同一份编辑副本与保存协议——这里只读 graph,改动全部回调给分支图页面。
  * 顺序:从「开始」按连线与选项跳转(选择线)广度优先;都连不到的节点放在最后「未接入」。
  */
@@ -58,7 +58,7 @@ export function OutlineView({
     const outs = outgoing(n.id);
     const isEnding = n.kind === "ending";
     return (
-      <article key={n.id} className={`outline-node${isEnding ? " ending" : ""}`}>
+      <article key={n.id} id={`outline-${n.id}`} className={`outline-node${isEnding ? " ending" : ""}`}>
         <header>
           {index !== null && <span className="outline-index">{String(index + 1).padStart(2, "0")}</span>}
           <div className="outline-title">
@@ -157,7 +157,7 @@ export function OutlineView({
         <p className="outline-start">
           <span aria-hidden>▶</span> 开始
           {outgoing(start.id).length > 0 && ` → ${outgoing(start.id).map(({ e }) => nodeTitle(e.to)).join("、")}`}
-          {outgoing(start.id).length === 0 && (
+          {outgoing(start.id).length === 0 && targets.length > 0 && (
             <button type="button" className="outline-add-edge" onClick={() => setAdding(start.id)}>
               ＋ 连到第一个分镜
             </button>
@@ -190,7 +190,7 @@ export function OutlineView({
         </>
       )}
       {graph.nodes.length <= 1 && (
-        <p className="hint">还没有分镜。点上方「＋ 分镜」开始搭建。</p>
+        <p className="hint">还没有分镜。点下方「添加」加第一个分镜，它会自动接在「开始」后面。</p>
       )}
     </div>
   );

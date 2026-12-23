@@ -61,7 +61,7 @@ export function readShotDoc(slug: string, raw: { doc: unknown; board: unknown })
 type AssetRow = ImageRowLike & { id: string };
 
 /**
- * 素材在这个位置能不能用:拍的视频和待机片段要已就绪、已采纳的视频;配音要已就绪的音频;配乐要已就绪、已采纳的音频(早期作品有用视频封装音频的);
+ * 素材在这个位置能不能用:拍的视频和待机片段要已就绪、在素材库里的视频(拍的视频生成好就在,ADR-094);配音要已就绪的音频;配乐要已就绪、已采纳的音频(早期作品有用视频封装音频的);
  * 画布板上的图和生成时取图同一条规则(已就绪的单张图或已采纳的图组,见 usable-image.ts);画布板上的视频要已就绪的视频
  */
 export function usable(row: AssetRow | undefined, use: AssetUse): boolean {
@@ -76,9 +76,9 @@ export function usable(row: AssetRow | undefined, use: AssetUse): boolean {
 }
 
 const USE_LABEL: Record<AssetUse, string> = {
-  video: "需要本作品已就绪、已采纳的视频",
+  video: "需要本作品素材库里已就绪的视频",
   voice: "需要本作品已就绪的配音",
-  bgm: "需要本作品已就绪、已采纳的音频",
+  bgm: "需要本作品素材库里已就绪的音频",
   image: "需要本作品已就绪的图片",
   boardVideo: "需要本作品已就绪的视频",
 };

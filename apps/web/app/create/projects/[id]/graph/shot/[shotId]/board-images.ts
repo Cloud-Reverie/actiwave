@@ -2,8 +2,8 @@
 
 /**
  * 画布板上的图从哪来、地址是什么(第 2A 期):
- * - 文件图片节点指向素材库里的一张(上传或采纳过的 AI 图):从全项目可引用图片里找;
- * - AI 图片节点挑中的那张和各轮候选:从这一镜的「各轮候选」里找(有候选在生成时自己刷新);
+ * - 文件图片节点指向素材库里的一张(上传的,或存进素材库的 AI 图):从全项目可引用图片里找;
+ * - AI 图片节点正在用的那张和各轮候选:从这一镜的「各轮候选」里找(有候选在生成时自己刷新);
  * - 设定图:设定轻表里带着定妆照和各槽位的地址。
  * 设定轻表还要换成 canvas-model 认识的设定卡形状(算自动接上的人物参考要看外观)。
  */
@@ -38,13 +38,15 @@ export function entityHasImage(e: CodexEntityInfo): boolean {
 /** 设定的小头像:先用定妆照,没有再用设定图 */
 export const entityThumbUrl = (e: CodexEntityInfo): string | null => e.media.anchor?.url ?? mainImageOf(e);
 
-/** AI 图片节点现在的样子:还没出过图、在出图、出了没挑、挑了 */
-export type AiNodeStatus = "empty" | "busy" | "pick" | "picked" | "failed";
+/** AI 图片节点现在的样子:还没出过图、在出图、有图了(先出好的那张自动用上,ADR-094)、没出来 */
+export type AiNodeStatus = "empty" | "busy" | "picked" | "failed";
 
 export interface AiNodeState {
   status: AiNodeStatus;
-  /** 挑中的那张(或者还没挑时最新一轮的第一张,只当预览) */
+  /** 正在用的那张 */
   url?: string;
+  /** 刚出好、平台已经写进画布,页面手上的内容还没跟上的那张:有它就重新拉一次分镜 */
+  arrived?: string;
   /** 最新一轮 */
   latest?: NodeRound;
   rounds: NodeRound[];
@@ -101,7 +103,7 @@ export function useBoardImages(projectId: string, shotId: string, doc: ShotDoc |
       if (latest?.candidates.some((c) => busy(c.status))) return { status: "busy", ...(pickedUrl ? { url: pickedUrl } : {}), latest, rounds: list };
       if (picked) return { status: "picked", ...(pickedUrl ? { url: pickedUrl } : {}), ...(latest ? { latest } : {}), rounds: list };
       const ready = latest?.candidates.find((c) => c.status === "ready" && c.url);
-      if (ready) return { status: "pick", url: ready.url ?? undefined, latest, rounds: list };
+      if (ready) return { status: "picked", url: ready.url ?? undefined, arrived: ready.id, latest, rounds: list };
       if (latest && latest.candidates.every((c) => c.status === "failed")) return { status: "failed", latest, rounds: list };
       return { status: "empty", rounds: list };
     };

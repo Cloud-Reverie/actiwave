@@ -159,6 +159,8 @@ describe("作品主题与剧情回廊 e2e(ADR-053)", () => {
     expect(play.skin).not.toHaveProperty("pack");
     expect(play.gallery).toEqual({ enabled: false, spoiler: "names" });
     expect(play.shots[shotId].thumbUrl).toBe(frameUrl);
+    // 没挑封面、也没有场景图:封面用故事里最先出现的画面(ADR-094)
+    expect(play.meta.coverUrl).toBe(frameUrl);
     expect(play.shots[endId]).not.toHaveProperty("thumbUrl");
     expect(play.storylines[0]).not.toHaveProperty("layout");
 

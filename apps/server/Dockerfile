@@ -42,6 +42,8 @@ COPY --from=build /repo/packages/generation/dist/ packages/generation/dist/
 # 小秘书(ADR-086):适配包的 dist 已经打进了 Pi 和 openai SDK,运行阶段不装 Pi(它只是适配包的开发依赖)
 COPY --from=build /repo/packages/assistant/dist/ packages/assistant/dist/
 COPY --from=build /repo/packages/assistant-kernel/dist/ packages/assistant-kernel/dist/
+# 凌波 Wiki(ADR-094):小秘书搜文章、文章里的数字块
+COPY --from=build /repo/packages/wiki/dist/ packages/wiki/dist/
 COPY --from=build /repo/apps/server/dist/ apps/server/dist/
 COPY --from=build /repo/apps/server/codex-link-pkg/ apps/server/codex-link-pkg/
 # 生产依赖按 lockfile 精确安装(workspace 依赖以 symlink 链入,自带 dist)

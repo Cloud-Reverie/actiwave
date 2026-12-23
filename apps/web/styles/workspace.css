@@ -609,18 +609,18 @@ a.admin-menu-item.active {
   background: color-mix(in srgb, var(--scrim-deep) 78%, transparent);
   backdrop-filter: blur(6px);
   border: 1px solid color-mix(in srgb, var(--dream-glint) 45%, transparent);
-  color: var(--dream);
+  color: var(--dream-glint-soft);
   font-size: 11px;
   letter-spacing: 0.3px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.proj-remix-badge a {
-  color: var(--dream);
+.proj-remix-link {
+  color: var(--dream-glint-soft);
   text-decoration: none;
 }
-.proj-remix-badge a:hover {
+.proj-remix-link:hover {
   text-decoration: underline;
   color: var(--dream-glint-soft);
 }

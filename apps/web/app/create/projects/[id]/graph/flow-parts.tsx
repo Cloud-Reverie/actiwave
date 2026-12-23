@@ -26,7 +26,7 @@ export function FitViewBridge({ fitViewRef }: { fitViewRef: React.RefObject<FitV
   return null;
 }
 
-/** 视口动作(剧情分支画布,ADR-065):默认视图、整图入屏都按算好的视口直接设,不走 fitView 的比例边距 */
+/** 视口动作(剧情画布,ADR-065):默认视图、整图入屏都按算好的视口直接设,不走 fitView 的比例边距 */
 export interface ViewportActions {
   set: (viewport: Viewport, opts?: { duration?: number }) => void;
   /** 画布容器(量控件占位用) */

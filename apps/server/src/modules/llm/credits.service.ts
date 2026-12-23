@@ -127,6 +127,18 @@ export class CreditsService {
     return db.transaction((tx) => this.credits(tx, userId));
   }
 
+  /** 用户的套餐每期发多少、哪一方能用(Wiki 的「每天发多少点」);没有套餐时为 null */
+  async myPlan(userId: string): Promise<{ name: string; pools: { name: string; pointsMpt: number; period: PoolPeriod; generate: boolean; assistant: boolean }[] } | null> {
+    const [plan, manual, assistant] = await Promise.all([userPlan(db, userId), pickOrder(db, "manual"), pickOrder(db, "assistant")]);
+    if (!plan) return null;
+    return {
+      name: plan.plan.name,
+      pools: plan.pools.map((p) => ({
+        name: p.type.name, pointsMpt: p.pointsMpt, period: p.period, generate: rankIn(manual, p.type) !== null, assistant: rankIn(assistant, p.type) !== null,
+      })),
+    };
+  }
+
   // ---------- 套餐 ----------
 
   private async planOr404(tx: Pick<Tx, "select">, id: string): Promise<CAiPlanRow> {

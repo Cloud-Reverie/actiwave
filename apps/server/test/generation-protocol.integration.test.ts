@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { and, asc, eq, sql } from 'drizzle-orm';
-import { cAiLedger, cAiChannels, cAiModels, cAssets, cGenerationExecutions, cProjects, users } from '@actiwave/db';
+import { cAiLedger, cAiChannels, cAiModels, cAssets, cGenerationExecutions, cProjects, cShots, users } from '@actiwave/db';
 import type { PriceTable } from '@actiwave/db/price';
 import { clearSkill, cost, writeSkillModels } from './ai-fixtures';
 import { createDb } from '@actiwave/db/node';
@@ -58,6 +58,33 @@ it('重复投递二十次只有一次真实图片调用和一次计费流水', a
   const usage = await db.select().from(cAiLedger).where(and(eq(cAiLedger.callId, f.execution.id), eq(cAiLedger.status, 'settled')));
   expect(usage).toHaveLength(1);
   expect(usage[0]!.costMilli).toBe(100);
+});
+
+it('AI 图片节点还没挑过图:先出好的一张自动用上,之后出的不替换;节点删了也不影响出图(ADR-094)', async () => {
+  const node = { shotId: 's1', nodeId: 'node_ai', beatId: 'b1', candidates: 2 };
+  const f = await fixture('image', { ...node, candidate: 1 });
+  const doc = { id: 's1', intent: '', beats: [], effects: [] };
+  const board = { nodes: [{ id: 'node_other', kind: 'imageAi' }, { id: 'node_ai', kind: 'imageAi', count: 2 }], beats: [] };
+  const [shot] = await db.insert(cShots).values({ projectId: f.project.id, slug: 's1', doc, board }).returning();
+  const second = await db.transaction(async tx => {
+    const [row] = await tx.insert(cAssets).values({ projectId: f.project.id, kind: 'image', provenance: { ...(f.asset.provenance as object), candidate: 2 } }).returning();
+    await ensureGenerationExecutions(tx, row!);
+    return row!;
+  });
+  const readShot = async () => (await db.select().from(cShots).where(eq(cShots.id, shot!.id)))[0]!;
+  const run = (id: string) => processImageJob(id, { ...deps, imageFactory: () => new MockImageGenerator() });
+
+  await run(second.id);
+  const picked = { ...board, nodes: [board.nodes[0], { ...board.nodes[1], picked: { assetId: second.id } }] };
+  // 平台自己写的这一下不动 updated_at:恢复点按人的改动间隔来留
+  expect(await readShot()).toMatchObject({ board: picked, revision: 2, updatedAt: shot!.updatedAt });
+  await run(f.asset.id);
+  expect((await readAsset(f.asset.id)).status).toBe('ready');
+  expect(await readShot()).toMatchObject({ board: picked, revision: 2 });
+
+  const gone = await fixture('image', { ...node, nodeId: 'node_gone' });
+  await run(gone.asset.id);
+  expect((await readAsset(gone.asset.id)).status).toBe('ready');
 });
 
 it('已计费返回但转存失败,重投只下载原产物,不重新生成或重复记账', async () => {

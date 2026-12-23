@@ -315,8 +315,10 @@ describe('计费改造的内容迁移:渠道与模型(ADR-082)、技能设置(AD
         ],
       };
       const [shot] = await pg<{ board: string; revision: number; content: string }[]>`select board::text as board, revision, content::text as content from c_shots where project_id = ${project}`;
-      expect(JSON.parse(shot!.board)).toEqual(expectedBoard);
-      expect(shot!.revision).toBe(2);
+      // 0058 把节点上出好的图直接用上(版本号加一),恢复点不动
+      const usedBoard = { ...expectedBoard, nodes: expectedBoard.nodes.map((n) => (n.id === 'node_b2_first' ? { ...n, picked: { assetId: assets.image } } : n)) };
+      expect(JSON.parse(shot!.board)).toEqual(usedBoard);
+      expect(shot!.revision).toBe(3);
       expect(Shot.parse(JSON.parse(shot!.content)).id).toBe('s1');
       const [point] = await pg<{ board: string }[]>`select board::text as board from c_shot_restore_points where project_id = ${project}`;
       expect(JSON.parse(point!.board)).toEqual(expectedBoard);

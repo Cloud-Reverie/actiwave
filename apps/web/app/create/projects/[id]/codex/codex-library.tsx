@@ -12,7 +12,8 @@ import { SideSheet } from "@/components/side-sheet";
 import { langName, shownText, unitsUnder } from "@/lib/localization";
 import type { TranslationDesk } from "@/lib/translation-desk";
 import { ProjectNavigation } from "@/components/project-navigation";
-import { WorkEyebrow } from "@/components/work-eyebrow";
+import { WorkPageHead } from "@/components/work-page-head";
+import { IconPlus } from "@/components/icons";
 import {
   CollectionControls,
   useCollectionPreferences,
@@ -20,6 +21,7 @@ import {
 import { ContentCard } from "@/components/content-card";
 import { slotLabel } from "@/lib/slot-label";
 import { Tabs } from "@/components/tabs";
+import { ANCHOR_SLOT } from "./anchor-section";
 const labels = {
   character: "人物",
   scene: "场景",
@@ -29,14 +31,17 @@ const labels = {
 function imageOf(e: CodexEntityInfo) {
   return (
     e.media.slots.find((s) => s.url && MAIN_IMAGE_SLOT_ORDER.includes(s.slot))
-      ?.url ?? e.media.slots.find((s) => s.url)?.url
+      ?.url ?? e.media.slots.find((s) => s.url)?.url ?? e.media.anchor?.url
   );
 }
-/** 角色栏每行名字下的两行:头衔/类别 + 一句介绍(图鉴资料);都没填时退回图片数 */
+/** 角色栏每行名字下的两行:头衔/类别 + 一句介绍(图鉴资料);都没填时退回图片数,一张图都没有的人物写有没有定长相 */
 function rosterLines(e: CodexEntityInfo): string[] {
   // 没填头衔时用结构化设定的第一项(人物身份、场景位置)
   const lines = [e.player?.title?.trim() || entityFacts(e)[0]?.value, e.player?.intro].map((v) => v?.trim()).filter((v): v is string => Boolean(v));
-  return lines.length ? lines : [`${e.media.slots.filter((s) => s.url).length} 张图片`];
+  if (lines.length) return lines;
+  const images = e.media.slots.filter((s) => s.url).length;
+  if (images || e.type !== "character") return [`${images} 张图片`];
+  return [e.media.anchor?.url ? "定好长相了" : "还没定长相"];
 }
 export function CodexLibrary({
   id,
@@ -87,34 +92,49 @@ export function CodexLibrary({
         ...selected.media.slots.map((s) => s.slot),
       ].filter((s, i, a) => a.indexOf(s) === i)
     : [];
+  // 一张图都没有的人物:主按钮就是定长相,不让人在「换图」「管理图组」里找
+  const needsLook = !tr && selected?.type === "character" && !imageOf(selected);
   return (
     <div className="codex-library">
-      <div className="editor-page-heading">
-        <div>
-          <WorkEyebrow projectId={id} />
-          <h1>人物与场景</h1>
-          <p>给故事中的每一次相遇，留下清晰的轮廓。</p>
-        </div>
-        <div className="editor-heading-actions">
-          {editSwitch}
-          {tr ? (
-            <button className="btn btn-secondary btn-sm" type="button" onClick={() => setLabelsOpen(true)} title="图鉴名称与分类名的译文">
-              图鉴名称
-            </button>
-          ) : (
-            <>
-              <CodexLabelsButton projectId={id} className="btn btn-secondary btn-sm" />
-              <button
-                className="btn btn-primary btn-sm"
-                type="button"
-                onClick={onCreate}
-              >
-                ＋ 添加设定
+      <WorkPageHead
+        projectId={id}
+        title="人物与场景"
+        tabs={
+          <Tabs
+            label="设定分类"
+            value={activeType}
+            items={Object.entries(labels).map(([t, l]) => ({ value: t, label: l, count: entities.filter((e) => e.type === t).length, href: url(t) }))}
+          />
+        }
+        actions={
+          <>
+            <input className="codex-search" type="search" aria-label="搜索当前分类设定" placeholder={`搜索${labels[activeType]}…`} value={q} onChange={(e) => setQ(e.target.value)} />
+            <Tabs
+              label="设定视图"
+              value={mode}
+              onChange={setMode}
+              items={[
+                { value: "detail", label: "详情" },
+                { value: "cards", label: "卡片" },
+              ]}
+            />
+            {mode === "cards" && <CollectionControls view={view} onChange={updateView} allowList={false} />}
+            {editSwitch}
+            {tr ? (
+              <button className="btn btn-secondary" type="button" onClick={() => setLabelsOpen(true)} title="图鉴名称与分类名的译文">
+                图鉴名称
               </button>
-            </>
-          )}
-        </div>
-      </div>
+            ) : (
+              <>
+                <CodexLabelsButton projectId={id} className="btn btn-secondary" />
+                <button className="btn btn-primary" type="button" onClick={onCreate}>
+                  <IconPlus size={16} /> 添加设定
+                </button>
+              </>
+            )}
+          </>
+        }
+      />
       <ProjectNavigation id={id} active="codex" />
       {tr ? <DeskStatus desk={tr} /> : null}
       {tr ? (
@@ -122,39 +142,6 @@ export function CodexLibrary({
           <TranslationRows desk={tr} units={unitsUnder(units, l10nPrefix.codexLabels)} empty={<p className="hint">图鉴名称都用播放器的默认名，没有要译的（默认名有各语言的版本）。</p>} />
         </SideSheet>
       ) : null}
-      <div className="codex-toolbar">
-        <Tabs
-          className="card-size-switch"
-          label="设定分类"
-          size="sm"
-          value={activeType}
-          items={Object.entries(labels).map(([t, l]) => ({ value: t, label: l, count: entities.filter((e) => e.type === t).length, href: url(t) }))}
-        />
-        <input
-          aria-label="搜索当前分类设定"
-          placeholder={`搜索${labels[activeType]}…`}
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-        />
-        <Tabs
-          className="card-size-switch"
-          label="设定视图"
-          size="sm"
-          value={mode}
-          onChange={setMode}
-          items={[
-            { value: "detail", label: "详情" },
-            { value: "cards", label: "卡片" },
-          ]}
-        />
-        {mode === "cards" && (
-          <CollectionControls
-            view={view}
-            onChange={updateView}
-            allowList={false}
-          />
-        )}
-      </div>
       {!items.length ? (
         <div className="list-state">
           <h2>
@@ -264,9 +251,14 @@ export function CodexLibrary({
                     <div className="entity-portrait-empty">
                       <span>{selected.name.slice(0, 1)}</span>
                       <p>形象，正待描绘。</p>
+                      {needsLook && (
+                        <button type="button" className="btn btn-primary" onClick={() => onEdit(selected.slug, ANCHOR_SLOT)}>
+                          定长相
+                        </button>
+                      )}
                     </div>
                   )}
-                  {tr ? null : (
+                  {tr || needsLook ? null : (
                     <button
                       type="button"
                       className="btn btn-secondary btn-sm entity-hero-swap"

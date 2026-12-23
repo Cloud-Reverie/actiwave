@@ -920,7 +920,7 @@ function GotoSheet({ card, option, onClose }: { card: ChoiceCard; option: Choice
             看看现在去的这一镜
           </button>
         )}
-        <Opt on={!option.goto} title={option.revisit ? "不跳走" : "顺序继续"} note={option.revisit ? "问完回到这张卡" : "接着播下一拍，或者走剧情分支里的线"} onClick={() => set(undefined)} />
+        <Opt on={!option.goto} title={option.revisit ? "不跳走" : "顺序继续"} note={option.revisit ? "问完回到这张卡" : "接着播下一拍，或者走剧情里的线"} onClick={() => set(undefined)} />
         {env.shots
           .filter((s) => s.id !== env.shot.id)
           .map((s) => (

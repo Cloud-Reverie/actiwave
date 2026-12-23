@@ -195,7 +195,7 @@ export function connectionsOf(ref: NodeRef, shot: Shot, canvas: ShotCanvas, ctx:
       const refs = edges.filter((e) => touches(e, ref, "to", "mention")).map((e) => row(e, "from"));
       if (refs.length) groups.push({ key: "mention", title: "设定 · 这一拍 @ 到的", rows: refs });
       if (index === shot.beats.length - 1) {
-        const exits = edges.filter((e) => e.style === "judgment" && touches(e, { kind: "shot", id: shot.id }, "from")).map((e) => row(e, "to", "剧情分支里改"));
+        const exits = edges.filter((e) => e.style === "judgment" && touches(e, { kind: "shot", id: shot.id }, "from")).map((e) => row(e, "to", "剧情里改"));
         if (exits.length) groups.push({ key: "out", title: "播完去向", rows: exits });
       }
       return groups;

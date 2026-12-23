@@ -12,12 +12,14 @@ import { ApiError } from "@actiwave/api/client";
 import { useRegister } from "@actiwave/api/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { PasswordField } from "@/components/password-field";
 import { Select } from "@/components/select";
-import { tokenStore } from "@/lib/token";
+import { loginHref, readNext } from "@/lib/login-redirect";
+import { tokenStore, useToken } from "@/lib/token";
 import { AuthStory } from "@/components/auth-story";
+import { Loading } from "@/components/loading";
 
 const GENDER_LABELS: Record<Gender, string> = {
   male: "男",
@@ -30,6 +32,13 @@ export default function RegisterPage() {
   const router = useRouter();
   const registerMutation = useRegister();
   const [formError, setFormError] = useState<string | null>(null);
+  const token = useToken();
+  // ?next= 只在浏览器里读(页面是静态预渲染的);注册完、或已经登录,直接去要去的页面
+  const [next, setNext] = useState<string | null>(null);
+  useEffect(() => setNext(readNext()), []);
+  useEffect(() => {
+    if (typeof token === "string") router.replace(readNext() ?? "/");
+  }, [token, router]);
   const {
     register,
     handleSubmit,
@@ -46,7 +55,6 @@ export default function RegisterPage() {
     try {
       const result = await registerMutation.mutateAsync(values);
       tokenStore.set(result.accessToken);
-      router.replace("/account");
     } catch (err) {
       if (err instanceof ApiError && err.issues.length > 0) {
         setFormError(err.issues.map((i) => i.message).join("; "));
@@ -58,11 +66,14 @@ export default function RegisterPage() {
     }
   });
 
+  if (typeof token === "string") return <Loading />;
+
   return (
     <main className="auth-page">
       <AuthStory />
       <div className="auth-card">
         <h1>注册凌波</h1>
+        {next && <p className="hint auth-next-hint">注册后会自动回到刚才的页面。</p>}
         <form method="post" onSubmit={onSubmit} noValidate>
           <label>
             用户名
@@ -115,7 +126,7 @@ export default function RegisterPage() {
         </form>
         <p className="hint">
           已有账号？
-          <Link href="/login">登录</Link>
+          <Link href={loginHref(next)}>登录</Link>
         </p>
       </div>
     </main>

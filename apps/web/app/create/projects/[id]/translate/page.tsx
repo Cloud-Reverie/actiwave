@@ -9,12 +9,12 @@ import { use, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, useCreatorProject } from "@actiwave/api/react";
+import { api, creatorProjectsQueryRoot, useCreatorProject } from "@actiwave/api/react";
 import type { LocalizationView, ProjectDetail } from "@actiwave/api";
 import { CONTENT_LANGS } from "@actiwave/dsl";
 import { Loading } from "@/components/loading";
 import { ProjectNavigation } from "@/components/project-navigation";
-import { WorkEyebrow } from "@/components/work-eyebrow";
+import { WorkPageHead } from "@/components/work-page-head";
 import {
   aiTodoCount,
   downloadText,
@@ -34,7 +34,9 @@ import { UnitRow } from "@/components/translation-unit-row";
 import { MediaSection } from "./media-section";
 import { VoiceSection } from "./voice-section";
 import { Tabs } from "@/components/tabs";
+import { IconPlay } from "@/components/icons";
 
+type Languages = NonNullable<ProjectDetail["languages"]>;
 type Filter = "all" | RowState | "issues" | "novoice";
 
 const FILTERS: Array<[Filter, string]> = [
@@ -58,31 +60,26 @@ export default function TranslatePage({ params }: { params: Promise<{ id: string
   const [picked, setPicked] = useState<string | null>(useSearchParams().get("lang"));
   const lang = picked && targets.some((t) => t.lang === picked) ? picked : (targets[0]?.lang ?? null);
 
-  const heading = (
-    <div className="page-heading">
-      <div>
-        <WorkEyebrow projectId={id} />
-        <h1>翻译</h1>
-        <p>左边原文，右边译文。AI 译的先标「AI 未校对」，看过没问题点「确认」；原文改过的会标出改了哪里。</p>
-      </div>
-      <Link className="btn btn-secondary" href={`/create/projects/${id}/play`}>
-        ▷ 试玩（顶部可切语言）
-      </Link>
-    </div>
-  );
-
   if (isLoading || !project) return <Loading />;
   return (
     <main className="page translate-page">
-      {heading}
-      <ProjectNavigation id={id} active="translate" />
+      <WorkPageHead
+        projectId={id}
+        title="翻译"
+        tabs={
+          lang && targets.length > 1 ? (
+            <Tabs label="语言" value={lang} onChange={setPicked} items={targets.map((t) => ({ value: t.lang, label: langName(t.lang) }))} />
+          ) : null
+        }
+        actions={
+          <Link className="btn btn-secondary" href={`/create/projects/${id}/play`} title="试玩时可以在顶部换语言">
+            <IconPlay size={16} /> 试玩
+          </Link>
+        }
+      />
+      <ProjectNavigation id={id} active="publish" />
       {lang ? (
-        <>
-          {targets.length > 1 ? (
-            <Tabs className="tr-langs" label="语言" value={lang} onChange={setPicked} items={targets.map((t) => ({ value: t.lang, label: langName(t.lang) }))} />
-          ) : null}
-          <LanguageBoard key={lang} id={id} project={project} lang={lang} />
-        </>
+        <LanguageBoard key={lang} id={id} project={project} lang={lang} />
       ) : (
         <NoLanguage project={project} onAdded={() => void refetch()} />
       )}
@@ -111,7 +108,7 @@ function NoLanguage({ project, onAdded }: { project: ProjectDetail; onAdded: () 
   return (
     <div className="list-state">
       <h2>这部作品还只有{langName(source)}</h2>
-      <p>加上一种语言后，这里会列出全部要翻译的文字和素材。加上不会马上给玩家看，发布页里「对玩家开放」打开后才会。</p>
+      <p>加上一种语言后，这里会列出全部要翻译的文字和素材。加上不会马上给玩家看，译好以后打开「对玩家开放」，再发布一次才会。</p>
       {options.map((l) => (
         <button key={l} type="button" className="btn btn-primary" disabled={busy} onClick={() => void add(l)}>
           加上{langName(l)}版
@@ -129,6 +126,7 @@ function LanguageBoard({ id, project, lang }: { id: string; project: ProjectDeta
   const label = `${langName(lang)}版`;
   const [filter, setFilter] = useState<Filter>("all");
   const [q, setQ] = useState("");
+  const [langBusy, setLangBusy] = useState(false);
   const fileInput = useRef<HTMLInputElement | null>(null);
   const list = useRef<HTMLDivElement | null>(null);
 
@@ -236,6 +234,20 @@ function LanguageBoard({ id, project, lang }: { id: string; project: ProjectDeta
   if (error || !view) return <p className="form-error">{error?.message ?? "读不到译文"}</p>;
   const todo = aiTodoCount(view);
   const live = view.languages.targets.find((t) => t.lang === lang)?.live;
+  /** 对玩家开放、去掉这种语言都改作品的语言设置;去掉不删译文,再加回来还在 */
+  const setTargets = async (next: (targets: Languages["targets"]) => Languages["targets"], done: string) => {
+    const langs = project.languages ?? view.languages;
+    setLangBusy(true);
+    try {
+      await api.creatorUpdateProject(id, { languages: { ...langs, targets: next(langs.targets) }, baseRevision: project.revision });
+      await Promise.all([qc.invalidateQueries({ queryKey: [...creatorProjectsQueryRoot, id] }), refresh()]);
+      setNotice({ text: done });
+    } catch (err) {
+      setNotice({ text: (err as Error).message || "没有存上，刷新后再试", error: true });
+    } finally {
+      setLangBusy(false);
+    }
+  };
   const aiInView = filter === "ai" ? shown.filter((u) => rowState(u) === "ai").length : 0;
 
   return (
@@ -251,9 +263,27 @@ function LanguageBoard({ id, project, lang }: { id: string; project: ProjectDeta
               配音 {view.units.filter((u) => voiceState(u) === "ready").length} / {view.units.filter((u) => u.speaker).length}
             </a>
           ) : null}
-          <span className="dim">· {live ? `${label}已对玩家开放` : `${label}还没对玩家开放（在发布页打开）`}</span>
         </div>
         <div className="paths-actions">
+          <span className="tr-live">
+            对玩家开放
+            <button
+              type="button"
+              role="switch"
+              aria-checked={Boolean(live)}
+              aria-label={`对玩家开放${label}`}
+              className="ai-switch"
+              disabled={langBusy}
+              onClick={() =>
+                void setTargets(
+                  (targets) => targets.map((t) => (t.lang === lang ? { ...t, live: !live } : t)),
+                  live ? `${label}不再对玩家开放，下次发布后生效。` : `${label}对玩家开放了，下次发布后生效。${view.counts.missing ? `还有 ${view.counts.missing} 条没译，译完才能发布。` : ""}`,
+                )
+              }
+            >
+              <span />
+            </button>
+          </span>
           {ai.running ? (
             <button type="button" className="btn btn-secondary btn-sm" onClick={ai.stop}>
               停下
@@ -284,7 +314,7 @@ function LanguageBoard({ id, project, lang }: { id: string; project: ProjectDeta
       </div>
       {ai.status ? <p className="graph-panel-hint tr-status">{ai.status}</p> : null}
       {notice ? (
-        <p className={notice.error ? "form-error tr-status" : "frame-wall-notice tr-status"} role="status">
+        <p className={notice.error ? "form-error tr-status" : "page-notice tr-status"} role="status">
           {notice.text}
         </p>
       ) : null}
@@ -303,10 +333,10 @@ function LanguageBoard({ id, project, lang }: { id: string; project: ProjectDeta
           </button>
         ) : null}
       </div>
-      <p className="tr-keys dim">⌘/Ctrl + Enter 保存（或确认）并跳到下一条；Esc 撤销没存的改动。</p>
+      <p className="tr-keys dim">{counts.ai ? "AI 译的先标「AI 未校对」，看过没问题点「确认」。" : ""}⌘/Ctrl + Enter 保存（或确认）并跳到下一条；Esc 撤销没存的改动。</p>
 
       <div className="tr-list" ref={list}>
-        {groups.length === 0 ? <p className="frame-wall-empty">{view.units.length ? "这个筛选下没有条目" : "作品里还没有要翻译的文字"}</p> : null}
+        {groups.length === 0 ? <p className="page-empty">{view.units.length ? "这个筛选下没有条目" : "作品里还没有要翻译的文字"}</p> : null}
         {groups.map((g) => (
           <section key={g.key} className="tr-group">
             <header className="tr-group-head">
@@ -360,6 +390,14 @@ function LanguageBoard({ id, project, lang }: { id: string; project: ProjectDeta
       <VoiceSection projectId={id} view={view} busy={busy} generating={voicing} onPickVoice={(who, v) => void pickVoice(who, v)} onGenerate={generateVoices} />
 
       <MediaSection projectId={id} view={view} langLabel={label} variantUrl={(a) => urlOf.get(a) ?? null} onPick={pickVariant} />
+
+      <p className="tr-remove">
+        不做{label}了？
+        <button type="button" className="text-link" disabled={langBusy} onClick={() => void setTargets((targets) => targets.filter((t) => t.lang !== lang), `${label}去掉了，译文都留着，再加回来还在。`)}>
+          去掉{label}
+        </button>
+        译文会留着，再加回来还在。
+      </p>
     </>
   );
 }

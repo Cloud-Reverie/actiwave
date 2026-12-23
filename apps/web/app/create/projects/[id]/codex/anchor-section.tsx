@@ -10,7 +10,11 @@ import { useEffect, useState } from "react";
 import { api } from "@actiwave/api/client";
 import { useCreatorCodexSetAnchor, useCreatorImageset } from "@actiwave/api/react";
 import type { AssetInfo, CodexEntityInfo } from "@actiwave/api";
+import { TermHint } from "@/components/term-hint";
 import { AssetPickerOverlay } from "./asset-picker";
+
+/** 打开编辑面板时直接滚到定妆照(和图组槽位用同一个参数) */
+export const ANCHOR_SLOT = "anchor";
 
 type Candidates = { assetId: string; status: string; items: AssetInfo["items"]; error: string | null };
 
@@ -19,6 +23,7 @@ export function AnchorSection({
   entity,
   revision,
   disabled,
+  focus,
   onChanged,
   onError,
 }: {
@@ -27,6 +32,8 @@ export function AnchorSection({
   /** 表单当前 revision(乐观锁) */
   revision: () => number;
   disabled: boolean;
+  /** 从「定长相」进来:标出这一块 */
+  focus: boolean;
   /** 卡被改过:传回新 revision(没有时由调用方重新拉取) */
   onChanged: (revision?: number) => Promise<void> | void;
   onError: (message: string | null) => void;
@@ -115,9 +122,12 @@ export function AnchorSection({
     : [];
 
   return (
-    <section className="entity-anchor" aria-label="定妆照">
+    <section id={`entity-slot-row-${ANCHOR_SLOT}`} className={`entity-anchor${focus ? " focus" : ""}`} aria-label="定妆照">
       <header className="entity-slot-header">
-        <span className="entity-slot-title">定妆照（全片引用这个人物时的唯一参考）</span>
+        <span className="entity-slot-title">
+          <TermHint word="定妆照" />
+          （全片引用这个人物时的唯一参考）
+        </span>
       </header>
       <div className="entity-anchor-body">
         {anchor?.url ? (
@@ -131,7 +141,7 @@ export function AnchorSection({
         <div className="entity-anchor-actions">
           <button
             type="button"
-            className="graph-btn"
+            className={`graph-btn${anchor || ready.length ? "" : " primary"}`}
             disabled={disabled || busy}
             title="生成 2 张腰部以上的正面肖像，挑一张作定妆照"
             onClick={() => void generate()}

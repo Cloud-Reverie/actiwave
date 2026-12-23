@@ -350,7 +350,7 @@ function LineRow({
               type="button"
               className="shc-link-btn"
               disabled={!canVoice || voice?.state === "running" || env.voice.submitting}
-              title={canVoice ? undefined : "这位还没有音色：人物在「人物与场景」里设，旁白在作品设置里设"}
+              title={canVoice ? undefined : "这位还没有音色：人物在「人物与场景」里设，旁白在「编辑设定」的作品信息里设"}
               onClick={() => void env.voice.generate([{ beatId, lineId: line.id }])}
             >
               {line.voice ? "重做" : "配音"}

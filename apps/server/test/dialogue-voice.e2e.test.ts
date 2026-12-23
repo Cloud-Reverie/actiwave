@@ -199,7 +199,7 @@ describe("回响配音(ADR-063 C7)", () => {
     // 内容没写完整不拦保存(第 2B 期起只走操作),试玩和发布时统一检查
     const cases: Array<[unknown, string]> = [
       [[{ speaker: hall, text: "……" }], "回响只能由人物来说"],
-      [[{ speaker: "ent_missing", text: "……" }], '回响的说话人 "ent_missing" 不在设定集中'],
+      [[{ speaker: "ent_missing", text: "……" }], '回响的说话人不在设定集中'],
       [[{ speaker: slug, text: "我在 @无名 那里" }], "无名"],
     ];
     for (const [echoes, message] of cases) {

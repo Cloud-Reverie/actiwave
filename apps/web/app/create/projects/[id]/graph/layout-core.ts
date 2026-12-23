@@ -256,6 +256,18 @@ export function genId(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 }
 
+/**
+ * 新加的分镜、结局自动接在哪里(ADR-094):「开始」还没有去向就接在开始后面;
+ * 否则全图恰好只有一个走到头的分镜(没有连线,也没有选项跳走)时接在它后面。拿不准就不接,留给创作者连。
+ */
+export function openEndOf(graph: Graph, choices: ReadonlyArray<{ from: string }>): string | undefined {
+  const leads = (nodeId: string) => graph.edges.some((e) => e.from === nodeId);
+  const start = graph.nodes.find((n) => n.kind === "start");
+  if (start && !leads(start.id)) return start.id;
+  const ends = graph.nodes.filter((n) => n.kind === "shot" && !leads(n.id) && !choices.some((c) => c.from === n.id));
+  return ends.length === 1 ? ends[0]!.id : undefined;
+}
+
 // ---------- 大纲视图 ----------
 
 type OutlineNode = Extract<GraphNode, { kind: "shot" | "ending" }>;

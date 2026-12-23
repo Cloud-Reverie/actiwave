@@ -5,6 +5,7 @@ import {
   useCreatorDeleteProject,
   useCreatorProjects,
   creatorProjectsQueryRoot,
+  useSampleWork,
 } from "@actiwave/api/react";
 import type { ProjectSummary, ProjectListQuery } from "@actiwave/api";
 import { ApiError } from "@actiwave/api/client";
@@ -12,13 +13,13 @@ import { useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { PublishModal } from "./[id]/publish-modal";
 import {
   CollectionControls,
   useCollectionPreferences,
 } from "@/components/collection-controls";
 import { FilterDisclosure } from "@/components/filter-disclosure";
 import { Select } from "@/components/select";
+import { FirstWork, StartWork } from "@/components/first-work";
 import { Modal } from "@/components/modal";
 import { ImportScriptButton } from "@/components/script-io";
 import { WORK_STATUS_LABELS, WORK_VISIBILITY_LABELS, visibilityText } from "@/lib/work-status";
@@ -44,11 +45,14 @@ export default function MyProjectsPage() {
   };
   const query = useCreatorProjects(page, view.pageSize, filters);
   const { data, isLoading, isError } = query;
+  const filtered = Boolean(filters.q || filters.status || filters.visibility);
+  // 新手(ADR-094):一部作品都没有时换成「用一句话写第一部作品」;只有示例的那一份时,这张卡放在列表上面
+  const few = Boolean(data) && !filtered && data!.total <= 1;
+  const sample = useSampleWork(few);
+  const sampleWork = sample.data?.work ?? null;
+  const onlySample = few && data!.total === 1 && Boolean(sampleWork) && data!.items[0]?.remixSource?.projectId === sampleWork!.id;
   const deleteProject = useCreatorDeleteProject();
   const [actionError, setActionError] = useState<string | null>(null);
-  const [publishTarget, setPublishTarget] = useState<ProjectSummary | null>(
-    null,
-  );
   const [deleteTarget, setDeleteTarget] = useState<ProjectSummary | null>(null);
   const [remixBusy, setRemixBusy] = useState<string | null>(null);
   useEffect(() => {
@@ -99,13 +103,9 @@ export default function MyProjectsPage() {
       <details className="card-more">
         <summary aria-label={`《${p.title}》的更多操作`}>•••</summary>
         <div className="card-more-menu">
-          <button
-            type="button"
-            className="row-action"
-            onClick={() => setPublishTarget(p)}
-          >
-            {p.status === "published" ? "发布新版" : "发布作品"}
-          </button>
+          <Link className="row-action" href={`/create/projects/${p.id}/publish`}>
+            {p.status === "published" ? "发布新版" : "发布"}
+          </Link>
           <button
             type="button"
             className="row-action"
@@ -141,7 +141,8 @@ export default function MyProjectsPage() {
         </Link>
       </>
     ),
-    banner: (
+    lead: onlySample && <StartWork />,
+    banner: !onlySample && (
       <div className="projects-filters">
         <p className="hint">每一个选择，都让故事走向新的可能。</p>
         <form
@@ -192,7 +193,7 @@ export default function MyProjectsPage() {
             })),
           ]}
         />
-        {(filters.q || filters.status || filters.visibility) && (
+        {filtered && (
           <button
             type="button"
             className="btn btn-ghost btn-sm"
@@ -216,13 +217,13 @@ export default function MyProjectsPage() {
         )}
       </div>
     ),
-    loading: isLoading,
+    loading: isLoading || (few && sample.isLoading),
     error:
       [isError ? "作品列表加载失败" : null, actionError]
         .filter(Boolean)
         .join("；") || null,
     emptyText:
-      filters.q || filters.status || filters.visibility ? (
+      filtered ? (
         "没有符合条件的作品，试试调整筛选。"
       ) : (
         <>
@@ -242,6 +243,7 @@ export default function MyProjectsPage() {
       updateView({ pageSize });
     },
   };
+  if (few && data!.total === 0 && !sample.isLoading && !deleteTarget) return <FirstWork sample={sampleWork} />;
   return (
     <>
       {view.mode === "cards" ? (
@@ -272,6 +274,7 @@ export default function MyProjectsPage() {
                     title={`改编自《${p.remixSource.title}》 · @${p.remixSource.authorNickname}`}
                   >
                     <a
+                      className="proj-remix-link"
                       href={`/works/${p.remixSource.projectId}/play`}
                       onClick={(e) => e.stopPropagation()}
                     >
@@ -340,14 +343,6 @@ export default function MyProjectsPage() {
             },
             { key: "actions", header: "操作", render: actions },
           ]}
-        />
-      )}
-      {publishTarget && (
-        <PublishModal
-          key={publishTarget.id}
-          open
-          onClose={() => setPublishTarget(null)}
-          id={publishTarget.id}
         />
       )}
       {deleteTarget && (

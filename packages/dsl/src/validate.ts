@@ -9,6 +9,10 @@ export interface ValidationIssue {
   /** 出错位置:表名/节点 id/边 from→to 等人话 */
   at: string;
   message: string;
+  /**
+   * 只是还没写完(没有开头、没有结局),不是写错了:保存一律放行,草稿试玩只拦没有开头的,发布全拦(ADR-094)。
+   */
+  incomplete?: "start" | "ending";
 }
 
 const OPS_NUMERIC = new Set(["gt", "gte", "lt", "lte"]);
@@ -399,6 +403,75 @@ export function reachableShots(graph: Graph, gotosOf: (shotId: string) => Iterab
   return shots;
 }
 
+/**
+ * 一条剧情线里分镜的先后:从「开始」沿连线(和 gotosOf 给出的选项跳转)广度优先,结局排在分镜后面,走不到的放最后。
+ */
+export function lineShotOrder(graph: Graph, gotosOf: (shotId: string) => Iterable<string> = () => []): string[] {
+  const byId = new Map(graph.nodes.map((n) => [n.id, n]));
+  const nodeOfShot = new Map(graph.nodes.flatMap((n) => (n.kind === "start" ? [] : [[n.shot, n.id] as const])));
+  const start = graph.nodes.find((n) => n.kind === "start");
+  const order = start ? [start.id] : [];
+  const seen = new Set(order);
+  const visit = (id: string | undefined) => {
+    if (id === undefined || seen.has(id)) return;
+    seen.add(id);
+    order.push(id);
+  };
+  for (let i = 0; i < order.length; i++) {
+    for (const e of graph.edges) if (e.from === order[i]) visit(e.to);
+    const node = byId.get(order[i]!);
+    if (node?.kind === "shot") for (const goto of gotosOf(node.shot)) visit(nodeOfShot.get(goto));
+  }
+  const reached = order.flatMap((id) => byId.get(id) ?? []);
+  const loose = graph.nodes.filter((n) => !seen.has(n.id));
+  const kinds = [reached, loose].flatMap((nodes) => [nodes.filter((n) => n.kind === "shot"), nodes.filter((n) => n.kind === "ending")]).flat();
+  return [...new Set(kinds.map((n) => n.shot))];
+}
+
+/** 全作品分镜的先后:各条线依次按 lineShotOrder,同一个分镜只算第一次;不在任何线上的按传入顺序放最后 */
+export function storyShotOrder(graphs: readonly Graph[], shotIds: readonly string[], gotosOf?: (shotId: string) => Iterable<string>): string[] {
+  const known = new Set(shotIds);
+  return [...new Set([...graphs.flatMap((g) => lineShotOrder(g, gotosOf)).filter((id) => known.has(id)), ...shotIds])];
+}
+
+/** 玩家从哪里走到这一镜:故事开头、顺着连线接在哪几镜后面、在哪一镜选了什么跳过来;ending = 这一镜是结局 */
+export interface ShotLead {
+  start: boolean;
+  ending: boolean;
+  after: string[];
+  choices: Array<{ from: string; label: string }>;
+}
+
+/** 各镜从哪里走来(「画面与视频」每一组的标题用);没有接进任何剧情线的镜不在结果里 */
+export function shotLeads(graphs: readonly Graph[], optionsOf: (shotId: string) => Iterable<{ label: string; goto?: string }>): Map<string, ShotLead> {
+  const out = new Map<string, ShotLead>();
+  for (const graph of graphs) {
+    const shotOf = new Map(graph.nodes.flatMap((n) => (n.kind === "start" ? [] : [[n.id, n.shot] as const])));
+    const starts = new Set(graph.nodes.filter((n) => n.kind === "start").map((n) => n.id));
+    for (const n of graph.nodes) {
+      if (n.kind === "start") continue;
+      const lead = out.get(n.shot) ?? { start: false, ending: false, after: [], choices: [] };
+      if (n.kind === "ending") lead.ending = true;
+      out.set(n.shot, lead);
+    }
+    for (const e of graph.edges) {
+      const lead = out.get(shotOf.get(e.to) ?? "");
+      if (!lead) continue;
+      const from = shotOf.get(e.from);
+      if (starts.has(e.from)) lead.start = true;
+      else if (from && !lead.after.includes(from)) lead.after.push(from);
+    }
+    for (const n of graph.nodes) {
+      if (n.kind !== "shot") continue;
+      for (const o of optionsOf(n.shot)) {
+        const lead = o.goto ? out.get(o.goto) : undefined;
+        if (lead && !lead.choices.some((c) => c.from === n.shot && c.label === o.label)) lead.choices.push({ from: n.shot, label: o.label });
+      }
+    }
+  }
+  return out;
+}
+
 /** 分支图结构校验:start 唯一/ending 至少一/shot 引用存在且每图内唯一/ending 无出边/边端点存在/自环/守卫变量引用/兜底边顺序。
  *  shotIds = 本图可达的分镜集(每线各自调用;跨线共享分镜=镜象,合法) */
 function checkGraph(
@@ -411,10 +484,10 @@ function checkGraph(
   const nodeIds = new Set(graph.nodes.map((n) => n.id));
   const starts = graph.nodes.filter((n) => n.kind === "start");
   if (starts.length !== 1) {
-    issues.push({ at: atPrefix, message: `必须有且仅有一个 start 节点(当前 ${starts.length} 个)` });
+    issues.push({ at: atPrefix, message: `必须有且仅有一个 start 节点(当前 ${starts.length} 个)`, ...(starts.length === 0 ? { incomplete: "start" as const } : {}) });
   }
   if (graph.nodes.length > 0 && !graph.nodes.some((n) => n.kind === "ending")) {
-    issues.push({ at: atPrefix, message: "至少需要一个 ending 节点" });
+    issues.push({ at: atPrefix, message: "至少需要一个 ending 节点", incomplete: "ending" });
   }
   // shot/ending 节点都引用分镜:存在性 + 唯一性(一个分镜在本图内只挂一个节点;跨图共享=镜象)
   const refBy = new Map<string, string>();
@@ -460,7 +533,8 @@ function checkGraph(
   }
 }
 
-/** 仅图结构校验(画布保存路径:一条剧情流的 graph + 变量声明集 + 本线分镜 id 集;空数组 = 合法) */
+/** 仅图结构校验(画布保存路径:一条剧情流的 graph + 变量声明集 + 本线分镜 id 集;空数组 = 合法)。
+ *  带 incomplete 的是还没写完,存得进去;拦保存的用 graphSaveIssues */
 export function validateGraph(
   graph: Graph,
   ctx: { variables: VariableDecl[]; shotIds: Set<string> },
@@ -469,6 +543,19 @@ export function validateGraph(
   const vars = new Map(ctx.variables.map((v) => [varKeyOf(v.entity, v.key), v]));
   checkGraph(graph, { vars, shotIds: ctx.shotIds }, issues);
   return issues;
+}
+
+/** 新剧情线的起步图:只有「开始」。新建的作品和新加的剧情线都从它起(ADR-094) */
+export function blankGraph(): Graph {
+  return { nodes: [{ id: "start", kind: "start" }], edges: [] };
+}
+
+/** 拦保存的图结构问题:还没写完(没有开头或结局)不算,写到一半也要存得下 */
+export function graphSaveIssues(
+  graph: Graph,
+  ctx: { variables: VariableDecl[]; shotIds: Set<string> },
+): ValidationIssue[] {
+  return validateGraph(graph, ctx).filter((i) => !i.incomplete);
 }
 
 /**

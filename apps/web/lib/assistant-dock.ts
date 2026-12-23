@@ -3,7 +3,8 @@ import { DEFAULT_FLOAT, readFloatPlacement, type FloatMode, type FloatPos, type 
 
 /**
  * 小秘书面板的开关(ADR-086,界面见设计稿):顶栏入口、⌘J / Ctrl+J、面板里的收起按钮共用一份状态,记在本机。
- * shown = 面板此刻真的显示着(只在作品里显示);侧边栏据此在窄桌面自动收成图标栏,资产栏据此让位。
+ * hosted = 这一页挂着小秘书(作品里、创作端其他页和 Wiki;小秘书没开放时为假),顶栏据此显示入口。
+ * shown = 面板此刻真的显示着;侧边栏据此在窄桌面自动收成图标栏,资产栏据此让位。
  * busy / waiting 给顶栏入口用:收起时她还在干活显示转圈,有结果等你看显示小圆点。
  * placement:图标固定在顶栏(面板在右侧一列)、吸附屏幕边缘或自由摆放(后两种浮在页面上,点图标在旁边展开浮层面板,不挤开页面);
  * 从顶栏把图标往下拖就变成浮动的(用 floatMode:最近一次选的浮法),拖回顶栏就放回去,位置记在本机。
@@ -20,6 +21,7 @@ export const PLACEMENTS: { id: AssistantPlacement; title: string; text: string }
 ];
 export interface AssistantDockState {
   open: boolean;
+  hosted: boolean;
   shown: boolean;
   busy: boolean;
   waiting: boolean;
@@ -34,7 +36,7 @@ const KEY = "actiwave.assistant.open";
 const PLACE_KEY = "actiwave.assistant.placement";
 export const DOCK_EVENT = "actiwave:assistant-dock";
 
-let state: AssistantDockState = { open: false, shown: false, busy: false, waiting: false, placement: "header", floatMode: "edge", float: DEFAULT_FLOAT, dragging: false };
+let state: AssistantDockState = { open: false, hosted: false, shown: false, busy: false, waiting: false, placement: "header", floatMode: "edge", float: DEFAULT_FLOAT, dragging: false };
 let loaded = false;
 const listeners = new Set<() => void>();
 
@@ -91,6 +93,7 @@ export const assistantDock = {
   },
   setOpen: (open: boolean) => set(open ? { open, waiting: false } : { open }),
   toggle: () => assistantDock.setOpen(!assistantDock.get().open),
+  setHosted: (hosted: boolean) => set({ hosted }),
   setShown: (shown: boolean) => set({ shown }),
   setActivity: (activity: { busy?: boolean; waiting?: boolean }) => set(activity),
   /** 图标放到顶栏,或按某种浮法浮到页面上的某个位置(不给位置就用上次的) */
@@ -99,7 +102,7 @@ export const assistantDock = {
   setDragging: (dragging: boolean) => set({ dragging }),
 };
 
-const SERVER: AssistantDockState = { open: false, shown: false, busy: false, waiting: false, placement: "header", floatMode: "edge", float: DEFAULT_FLOAT, dragging: false };
+const SERVER: AssistantDockState = { open: false, hosted: false, shown: false, busy: false, waiting: false, placement: "header", floatMode: "edge", float: DEFAULT_FLOAT, dragging: false };
 
 export function useAssistantDock(): AssistantDockState {
   return useSyncExternalStore(

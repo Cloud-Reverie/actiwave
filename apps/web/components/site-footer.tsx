@@ -15,6 +15,7 @@ export function SiteFooter() {
       <span>© 2026 ActiWave · 凌波</span>
       <span className="ft-slogan">凌波逐浪，梦起千章</span>
       <span className="spacer" />
+      <Link href="/wiki">帮助</Link>
       <Link href="/privacy">游玩数据说明</Link>
       <span className="ft-domain">actiwave.ai</span>
     </footer>

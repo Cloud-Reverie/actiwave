@@ -11,6 +11,7 @@
  * - 动作轮(ADR-088):用户确认了一张卡,这一轮不调模型,按卡执行(补翻),每批推一条 action 事件,花费记在生成那一项。
  * - skill_draft(ADR-088)调起草技能,稿子和写类工具一样暂存;起草的费用记在这一轮名下的生成那一项,和对话的费用一起算软上限。
  * - memo_save(ADR-088)当场改这个对话的创作备忘;用户开着直接应用时,这一轮正常结束后待应用的那一批全是文字修改就自动应用。
+ * - wiki_search 查凌波 Wiki、wiki_miss 记下没有答案的问题(ADR-094);不在作品里的对话只有这两样和 ask_user,没有工作副本。
  * - 对话涨到模型的压缩阈值时(一轮开始前,或者一步做完、还要接着调模型时)先压缩再续跑(ADR-093,compaction.ts):
  *   消息表不动,发给模型的历史由「消息 + 最近一次压缩」算出来。
  * 用户消息在发起时已经落库,内核总是从历史续跑。
@@ -19,9 +20,9 @@ import { Injectable } from "@nestjs/common";
 import { and, asc, eq, max, sql } from "drizzle-orm";
 import { addUsage, runKernel, ZERO_USAGE, type CallEnd, type KernelEvent, type KernelHooks, type KernelMessage, type KernelOutcome, type KernelTool, type KernelUsage } from "@actiwave/assistant-kernel";
 import {
-  applyMemo, askUserOutput, askUserSpec, assetListOutput, assetListSpec, boardAssetIds, buildSystemPrompt, contextTokens, estimateTokens, l10nTranslateSpec, mediaGenerateSpec, memoOutput, memoSaveSpec, messageTokens, proposalOf, readActionRecord, resolveAssetQuery, resolveDraft, shotBoardEditSpec, shouldCompact, skillDraftSpec, stageDraft, stagedForMedia, tokensSince, viewHistory,
-  BOARD_TOOLS, EDIT_TOOLS, L10N_EDIT_TOOLS, L10N_READ_TOOLS, STRUCTURE_TOOLS, parseInput, READ_TOOLS, rebuildWork, runEdit, toJsonSchema, toolError, ToolInputError, voiceOfRun,
-  type EditState, type GenModels, type ShotBoardEditInput, type StagedChange, type ToolOutput, type TurnLimits, type WorkCopy,
+  applyMemo, askUserOutput, askUserSpec, assetListOutput, assetListSpec, boardAssetIds, buildOutsidePrompt, buildSystemPrompt, contextTokens, estimateTokens, l10nTranslateSpec, mediaGenerateSpec, memoOutput, memoSaveSpec, messageTokens, proposalOf, readActionRecord, resolveAssetQuery, resolveDraft, shotBoardEditSpec, shouldCompact, skillDraftSpec, stageDraft, stagedForMedia, tokensSince, viewHistory,
+  BOARD_TOOLS, EDIT_TOOLS, L10N_EDIT_TOOLS, L10N_READ_TOOLS, STRUCTURE_TOOLS, parseInput, READ_TOOLS, rebuildWork, runEdit, toJsonSchema, toolError, ToolInputError, voiceOfRun, wikiMissOutput, wikiMissSpec, wikiSearchOutput, wikiSearchSpec,
+  type EditState, type GenModels, type ShotBoardEditInput, type StagedChange, type ToolOutput, type ToolSpec, type TurnLimits, type WorkCopy,
 } from "@actiwave/assistant";
 import { formatPoints } from "@actiwave/db/price";
 import { cAssistantMemos, cAssistantMessages, cAssistantPrefs, cAssistantRuns, cAssistantThreads, type CAiLedgerRow } from "@actiwave/db";
@@ -40,6 +41,7 @@ import { WorkSnapshots } from "./work";
 import { ActionService, actionStateOf } from "./actions";
 import { AssistantDrafts } from "./drafts";
 import { AssistantAssets } from "./assets";
+import { AssistantWiki } from "./wiki";
 
 const byteLength = (s: string) => Buffer.byteLength(s, "utf8");
 
@@ -48,6 +50,12 @@ interface EditBox {
   state: EditState;
   saving: Promise<void>;
 }
+
+/** 记一次工具结果:连续相同的错误要数着 */
+type Track = (name: string, args: unknown, out: ToolOutput) => void;
+const result = (out: ToolOutput, extra: Record<string, unknown> = {}) =>
+  ({ text: out.text, details: { summary: out.summary, ...extra }, ...(out.isError ? { isError: true } : {}) });
+const message = (err: unknown, what: string) => (err instanceof ToolInputError ? err.message : `${what}出错:${err instanceof Error ? err.message : String(err)}`);
 
 /** 本轮的累计:步数、用量、成本、点数,以及谁让本轮提前结束 */
 interface TurnState {
@@ -82,6 +90,7 @@ export class AssistantRunner {
     private readonly actions: ActionService,
     private readonly drafting: AssistantDrafts,
     private readonly assets: AssistantAssets,
+    private readonly wiki: AssistantWiki,
     private readonly codexLink: CodexLinkService,
     private readonly compactor: AssistantCompactor,
   ) {}
@@ -153,7 +162,6 @@ export class AssistantRunner {
         return await finish("completed", done.remaining ? "action_partial" : "action_done", null);
       }
 
-      if (!run.projectId) throw new Error("这个对话没有关联作品");
       // 用不用我的 Codex(ADR-092 第四期):对话选了我的 Codex 却用不了就停下来问,不换平台模型
       const [thread] = await db.select({ modelRoute: cAssistantThreads.modelRoute }).from(cAssistantThreads).where(eq(cAssistantThreads.id, run.threadId));
       const localRoute = await this.codexLink.assistantRoute(run.userId, ASSISTANT_SKILL, thread?.modelRoute ?? null);
@@ -161,10 +169,13 @@ export class AssistantRunner {
       const candidates = localRoute
         ? [await this.llm.localKernelCandidate(localRoute)]
         : await this.llm.kernelCandidates(ASSISTANT_SKILL, KERNEL_PROTOCOLS);
-      const edit = await this.editBox(run);
+      // 不在作品里的对话没有工作副本,只有查 Wiki 和提问(ADR-094)
+      const edit = run.projectId ? await this.editBox(run) : null;
       const voice = voiceOfRun(run);
-      const systemPrompt = buildSystemPrompt(voice.source, voice.traits);
-      const tools = this.tools(edit, limits, state, run, ctx);
+      const systemPrompt = edit ? buildSystemPrompt(voice.source, voice.traits) : buildOutsidePrompt(voice.source);
+      const track = this.tracker(limits, state);
+      const common = this.commonTools(track, state, run);
+      const tools = edit ? [...this.workTools(edit, track, state, run, ctx), ...common] : common;
       // 预占按整个请求估:消息之外还有系统提示和工具定义
       const toolsJson = JSON.stringify(tools.map((t) => [t.name, t.description, t.parameters]));
       const overheadBytes = byteLength(systemPrompt) + byteLength(toolsJson);
@@ -188,10 +199,10 @@ export class AssistantRunner {
           let compaction = await this.compactor.latest(run.threadId);
           const tokens = contextTokens(rows, compaction, overhead);
           if (force || state.endedBy === "compact" || shouldCompact(tokens, candidate.limits.compactThreshold, tokensSince(rows, compaction), !!compaction)) {
-            await edit.saving.catch(() => undefined);
+            await edit?.saving.catch(() => undefined);
             ctx.emit({ type: "compact", running: true, compaction: null });
             const done = await this.compactor.compact({
-              run, rows, current: compaction, tokens, overhead, candidate, local: !!localRoute, edit: edit.state, signal: local.signal,
+              run, rows, current: compaction, tokens, overhead, candidate, local: !!localRoute, edit: edit?.state ?? null, signal: local.signal,
               modelOf: (c, maxTokens) => kernelModel(c, maxTokens, ASSISTANT_UTIL_SKILL), charged: (row) => this.addCost(run.id, state, row),
             });
             ctx.emit({ type: "compact", running: false, compaction: done && done.summarySeq !== null ? { id: done.id, seq: done.seq } : null });
@@ -221,7 +232,7 @@ export class AssistantRunner {
         break;
       }
       const o = outcome!;
-      await edit.saving.catch(() => undefined);
+      await edit?.saving.catch(() => undefined);
       if (o.stop === "ended" && state.endedBy === "yield") return await requeue();
       switch (o.stop) {
         case "aborted": return await stopped();
@@ -298,12 +309,9 @@ export class AssistantRunner {
     await next;
   }
 
-  /**
-   * 工具 → 内核工具:参数再校验一次,出错的结果还给模型;同一个错误连续出现到上限就让本轮收尾。
-   * 读类工具读工作副本;写类工具在工作副本上试跑并暂存;ask_user 让这一轮停下等用户。
-   */
-  private tools(box: EditBox, limits: TurnLimits, state: TurnState, run: typeof cAssistantRuns.$inferSelect, ctx: RunContext): KernelTool[] {
-    const track = (name: string, args: unknown, out: ToolOutput) => {
+  /** 同一个错误连续出现到上限就让本轮收尾 */
+  private tracker(limits: TurnLimits, state: TurnState): Track {
+    return (name, args, out) => {
       if (out.isError) {
         const key = `${name}\n${JSON.stringify(args ?? {})}\n${out.text}`;
         state.lastError = state.lastError?.key === key ? { key, count: state.lastError.count + 1 } : { key, count: 1 };
@@ -312,10 +320,58 @@ export class AssistantRunner {
         state.lastError = null;
       }
     };
-    const result = (out: ToolOutput, extra: Record<string, unknown> = {}) =>
-      ({ text: out.text, details: { summary: out.summary, ...extra }, ...(out.isError ? { isError: true } : {}) });
-    const message = (err: unknown, what: string) => (err instanceof ToolInputError ? err.message : `${what}出错:${err instanceof Error ? err.message : String(err)}`);
+  }
 
+  /** 作品里外都有的工具:查 Wiki、记下 Wiki 没有的问题、提问(让这一轮停下等用户) */
+  private commonTools(track: Track, state: TurnState, run: typeof cAssistantRuns.$inferSelect): KernelTool[] {
+    const wiki = <I>(spec: ToolSpec<I>, what: string, exec: (input: I) => Promise<ToolOutput>): KernelTool => ({
+      name: spec.name,
+      label: spec.label,
+      description: spec.description,
+      parameters: toJsonSchema(spec.input),
+      execute: async (args) => {
+        let out: ToolOutput;
+        try {
+          out = await exec(parseInput(spec, args));
+        } catch (err) {
+          out = toolError(message(err, what));
+        }
+        track(spec.name, args, out);
+        return result(out);
+      },
+    });
+    const search = wiki(wikiSearchSpec, "查 Wiki ", async ({ query }) => wikiSearchOutput(query, await this.wiki.search(run.userId, query)));
+    const miss = wiki(wikiMissSpec, "记问题", async ({ question }) => {
+      await this.wiki.miss(run.userId, question);
+      return wikiMissOutput(question);
+    });
+    const ask: KernelTool = {
+      name: askUserSpec.name,
+      label: askUserSpec.label,
+      description: askUserSpec.description,
+      parameters: toJsonSchema(askUserSpec.input),
+      execute: async (args) => {
+        let out: ToolOutput;
+        try {
+          out = askUserOutput(parseInput(askUserSpec, args));
+        } catch (err) {
+          out = toolError(message(err, "提问"));
+        }
+        track(askUserSpec.name, args, out);
+        if (out.isError) return result(out);
+        // 和别的工具一起调用时内核不会自己停,这一步做完由 afterStep 收尾
+        state.endedBy = "ask_user";
+        return { ...result(out, (out.details as Record<string, unknown> | undefined) ?? {}), terminate: true };
+      },
+    };
+    return [search, miss, ask];
+  }
+
+  /**
+   * 作品里的工具:参数再校验一次,出错的结果还给模型。
+   * 读类工具读工作副本;写类工具在工作副本上试跑并暂存。
+   */
+  private workTools(box: EditBox, track: Track, state: TurnState, run: typeof cAssistantRuns.$inferSelect, ctx: RunContext): KernelTool[] {
     const read: KernelTool[] = [...READ_TOOLS, ...L10N_READ_TOOLS].map(({ spec, run: exec }) => ({
       name: spec.name,
       label: spec.label,
@@ -374,25 +430,6 @@ export class AssistantRunner {
         return result(out, (out.details as Record<string, unknown> | undefined) ?? {});
       },
     }));
-    const ask: KernelTool = {
-      name: askUserSpec.name,
-      label: askUserSpec.label,
-      description: askUserSpec.description,
-      parameters: toJsonSchema(askUserSpec.input),
-      execute: async (args) => {
-        let out: ToolOutput;
-        try {
-          out = askUserOutput(parseInput(askUserSpec, args));
-        } catch (err) {
-          out = toolError(message(err, "提问"));
-        }
-        track(askUserSpec.name, args, out);
-        if (out.isError) return result(out);
-        // 和别的工具一起调用时内核不会自己停,这一步做完由 afterStep 收尾
-        state.endedBy = "ask_user";
-        return { ...result(out, (out.details as Record<string, unknown> | undefined) ?? {}), terminate: true };
-      },
-    };
     const translate: KernelTool = {
       name: l10nTranslateSpec.name,
       label: l10nTranslateSpec.label,
@@ -502,7 +539,7 @@ export class AssistantRunner {
         return result(out, (out.details as Record<string, unknown> | undefined) ?? {});
       },
     };
-    return [...read, assetList, ...write, ask, translate, media, draft, memo];
+    return [...read, assetList, ...write, translate, media, draft, memo];
   }
 
   /** 起草费用重新从账本上算(每次起草后):写回运行记录,软上限按对话加起草算 */

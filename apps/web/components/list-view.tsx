@@ -106,6 +106,7 @@ export function ListShell({
   isEmpty,
   emptyText,
   children,
+  lead,
   below,
   pager,
 }: {
@@ -118,6 +119,8 @@ export function ListShell({
   emptyText: ReactNode;
   /** 滚动内容(表格或卡片栅格);loading/空态由壳统一处理 */
   children: ReactNode;
+  /** 列表上方、跟着列表一起滚动的内容 */
+  lead?: ReactNode;
   /** 内容区下方追加(行形态的 belowTable;空态也渲染,加载中不渲染) */
   below?: ReactNode;
   pager: ReactNode;
@@ -162,6 +165,7 @@ export function ListShell({
                 正在更新…
               </p>
             )}
+            {lead}
             {children}
             {below}
           </>
@@ -179,6 +183,8 @@ interface ListViewProps<T> extends PagerProps {
   toolbar?: ReactNode;
   /** 标题栏与表格之间的通栏区(返回链接、说明文字、内联表单等) */
   banner?: ReactNode;
+  /** 列表上方、跟着列表一起滚动的内容 */
+  lead?: ReactNode;
   columns: ListViewColumn<T>[];
   rows: readonly T[] | undefined;
   getRowKey: (row: T) => string;
@@ -198,6 +204,7 @@ export function ListView<T>({
   title,
   toolbar,
   banner,
+  lead,
   columns,
   rows,
   getRowKey,
@@ -223,6 +230,7 @@ export function ListView<T>({
       title={title}
       toolbar={toolbar}
       banner={banner}
+      lead={lead}
       error={error}
       loading={loading}
       isEmpty={isEmpty}
@@ -297,6 +305,8 @@ interface CardListViewProps<T> extends PagerProps {
   title: ReactNode;
   toolbar?: ReactNode;
   banner?: ReactNode;
+  /** 列表上方、跟着列表一起滚动的内容 */
+  lead?: ReactNode;
   /** 卡片内容(封面/标题/角标等;整卡外壳与点击由组件提供) */
   renderCard: (item: T) => ReactNode;
   items: readonly T[] | undefined;
@@ -316,6 +326,7 @@ export function CardListView<T>({
   title,
   toolbar,
   banner,
+  lead,
   renderCard,
   items,
   getItemKey,
@@ -339,6 +350,7 @@ export function CardListView<T>({
       title={title}
       toolbar={toolbar}
       banner={banner}
+      lead={lead}
       error={error}
       loading={loading}
       isEmpty={isEmpty}

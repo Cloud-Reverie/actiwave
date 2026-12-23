@@ -3,12 +3,15 @@
 /**
  * 小秘书区的公用小部件:页头、作品小封面、改动状态、作品筛选、去作品里接着对话的链接。
  */
-import type { AssistantChangeRow } from "@actiwave/api";
+import { ASSISTANT_OUTSIDE, type AssistantChangeRow } from "@actiwave/api";
 import { useAssistantMemos } from "@actiwave/api/react";
 import type { ReactNode } from "react";
 
-/** 去作品里、在面板中打开这段对话(作品页读到 ?assistant= 就打开面板并切到这段对话) */
-export const threadHref = (projectId: string, threadId: string) => `/create/projects/${projectId}?assistant=${threadId}`;
+/** 去作品里、在面板中打开这段对话(页面读到 ?assistant= 就打开面板并切到这段对话);不在作品里的对话在「我的作品」打开 */
+export const threadHref = (project: { id: string } | null, threadId: string) => `/create/projects${project ? `/${project.id}` : ""}?assistant=${threadId}`;
+
+/** 不属于任何作品的对话(ADR-094),作品名的位置写这个 */
+export const NO_WORK = "不在作品里";
 
 const TONES = ["mystery", "xianxia", "family", "history", "scifi"] as const;
 /** 作品没有封面色:按作品 id 稳定取一种题材色 */
@@ -84,13 +87,14 @@ export function when(iso: string, now = new Date()): string {
 }
 
 /** 作品筛选:自己的作品(取自创作备忘列表,它列出全部自己的作品) */
-export function WorkFilter({ value, onChange }: { value: string; onChange: (projectId: string) => void }) {
+export function WorkFilter({ value, onChange, outside }: { value: string; onChange: (projectId: string) => void; /** 能不能只看不在作品里的对话 */ outside?: boolean }) {
   const works = useAssistantMemos();
   const list = [...(works.data?.items ?? [])].map((m) => m.project).sort((a, b) => a.title.localeCompare(b.title, "zh-CN"));
   return (
     <span className="ah-select">
       <select aria-label="作品" value={value} onChange={(e) => onChange(e.target.value)}>
         <option value="">全部作品</option>
+        {outside && <option value={ASSISTANT_OUTSIDE}>{NO_WORK}</option>}
         {list.map((p) => (
           <option key={p.id} value={p.id}>
             {p.title}

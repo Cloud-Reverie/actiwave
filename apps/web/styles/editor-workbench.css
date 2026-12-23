@@ -1,25 +1,3 @@
-.editor-page-heading {
-  display: flex;
-  gap: 18px;
-  justify-content: space-between;
-  align-items: flex-start;
-  padding: var(--page-y) var(--page-x) 0;
-  flex: none;
-}
-.editor-page-heading h1 {
-  font-size: 27px;
-  margin: 0;
-}
-.editor-page-heading p {
-  margin: 7px 0 0;
-  color: var(--ink-dim);
-  font-size: 13px;
-}
-.editor-heading-actions {
-  display: flex;
-  gap: 10px;
-  flex-wrap: wrap;
-}
 .codex-library {
   height: 100%;
   display: flex;
@@ -27,29 +5,22 @@
   min-height: 0;
   overflow: hidden;
 }
+.codex-library > .work-head {
+  flex: none;
+  margin: 0;
+  padding: var(--page-y) var(--page-x) 18px;
+}
 .codex-library > .project-tabs {
-  margin: 10px var(--page-x) 0;
+  margin: 0 var(--page-x) 12px;
+}
+.codex-search {
+  width: 160px;
+  height: 36px;
+  margin: 0;
+  font-size: 13px;
 }
 .codex-library-page {
   background: var(--bg-abyss);
-}
-.codex-toolbar {
-  display: flex;
-  flex: none;
-  gap: 12px;
-  align-items: center;
-  flex-wrap: wrap;
-  padding: 16px var(--page-x);
-}
-.codex-toolbar input {
-  width: 200px;
-  min-width: 100px;
-  margin: 0;
-  font-size: 12px;
-  height: 36px;
-}
-.codex-toolbar > .card-size-switch:first-child {
-  margin-right: auto;
 }
 .entity-workspace {
   display: grid;
@@ -492,23 +463,6 @@
   }
 }
 @media (max-width: 760px) {
-  .editor-page-heading {
-    flex-wrap: wrap;
-    gap: 12px;
-  }
-  .editor-page-heading h1 {
-    font-size: 23px;
-  }
-  .editor-page-heading p {
-    display: none;
-  }
-  .editor-page-heading .eyebrow {
-    display: none;
-  }
-  .codex-toolbar {
-    gap: 8px;
-    padding: 12px var(--page-x);
-  }
   /* 整页一层滚动:标题、分类与搜索随内容滚走。原先只有卡片区滚,竖屏只剩不到一半高 */
   .codex-library {
     overflow-x: hidden;
@@ -519,10 +473,6 @@
     bottom: 0;
     z-index: 2;
     margin-top: auto;
-  }
-  .codex-toolbar > .card-size-switch:first-child {
-    width: 100%;
-    overflow: auto;
   }
   .entity-workspace {
     display: flex;
@@ -598,6 +548,23 @@
   font-size: 8px;
   margin: 0;
 }
+/* 剧情页:作品名在上、标题在下,和别的页的页头一个顺序,只是压矮了 */
+.canvas-workspace-bar > .canvas-bar-title {
+  flex: none;
+  gap: 1px;
+}
+.canvas-bar-title .eyebrow {
+  max-width: 14em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  letter-spacing: 0;
+}
+.canvas-workspace-bar .canvas-bar-title strong {
+  font-size: 19px;
+  letter-spacing: -0.03em;
+}
 .canvas-workspace-bar .select-field {
   width: 180px;
   flex: none;
@@ -628,6 +595,13 @@
     flex-wrap: wrap;
     max-height: 35%;
     overflow: auto;
+  }
+  .codex-library > .work-head {
+    padding-bottom: 12px;
+  }
+  .codex-search {
+    flex: 1 1 120px;
+    width: auto;
   }
   .canvas-bar-actions {
     margin-left: 0;

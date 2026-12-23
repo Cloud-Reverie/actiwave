@@ -20,7 +20,7 @@ export function CreateShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const mainRef = useRef<HTMLDivElement>(null);
   const coarse = useCoarsePointer();
-  // 触屏长按 = 右键:设定集 / 作品结构 / 剧情分支画布的右键菜单统一由这里接上(ADR-052)
+  // 触屏长按 = 右键:设定集 / 作品结构 / 剧情画布的右键菜单统一由这里接上(ADR-052)
   const canvasRoute = isCanvasPath(pathname) && !isImmersivePath(pathname);
   useLongPressContextMenu(mainRef, coarse && canvasRoute);
   const workTheme = useWorkTheme(pathname);
@@ -28,14 +28,14 @@ export function CreateShell({ children }: { children: ReactNode }) {
   const transition = useContentTransition(mainRef, pathname, workTheme.pending);
   // 作品内切页面时内容直接用缓存画出来,不整块换成加载态(见 lib/project-prefetch.ts)
   useIdlePrefetchProject(projectIdFromPath(pathname));
-  // 作品概览「继续编辑」回到这里(只记编辑类页面,见 lib/last-edit.ts)
+  // 概览「继续编辑」回到这里(只记编辑类页面,见 lib/last-edit.ts)
   useEffect(() => {
     if (pathname) recordLastEdit(pathname, window.location.search);
   }, [pathname]);
   if (isImmersivePath(pathname)) return <>{children}</>;
   // 作品页跟主题明暗（ADR-053 修订）：深色主题的作品页用夜色表面
   const surface = workTheme.dark ? "player" : "workbench";
-  // 编辑器路由带右侧资产栏(ADR-051);作品概览页(/create/projects/{id})不带
+  // 编辑器路由带右侧资产栏(ADR-051);概览页(/create/projects/{id})不带
   const dockProject =
     isCanvasPath(pathname) && /\/(codex|graph)(\/|$)/.test(pathname) ? projectIdFromPath(pathname) : null;
   const projectId = projectIdFromPath(pathname);
@@ -61,8 +61,8 @@ export function CreateShell({ children }: { children: ReactNode }) {
       {/* 作品一级页面带底部标签栏(手机竖屏显示,ADR-052);分镜工作台是下一层,不带 */}
       {tabProject && <ProjectTabBar projectId={tabProject} />}
       {dockProject && <AssetDock key={dockProject} projectId={dockProject} surface={surface} />}
-      {/* 小秘书面板(ADR-086):作品里都有,桌面占右侧一列 */}
-      {projectId && projectId !== "new" && <AssistantHost projectId={projectId} />}
+      {/* 小秘书面板(ADR-086),桌面占右侧一列;不在作品里时只回答平台怎么用(ADR-094) */}
+      <AssistantHost projectId={projectId && projectId !== "new" ? projectId : null} />
     </div>
   );
 }

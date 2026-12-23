@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { shotInfoOps, shotInfoProblem } from "./shot-info-ops";
 
-describe("剧情分支页改分镜信息", () => {
+describe("剧情页改分镜信息", () => {
   const before = { title: "雨夜", intent: "压抑", chapter: "ch1" };
 
   it("只发改了的字段,带旧值", () => {

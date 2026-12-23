@@ -257,7 +257,7 @@ export function ImageAiEditor({ nodeId }: { nodeId: string }) {
                       className={`shc-candidate${picked ? " picked" : ""}`}
                       disabled={!ready || env.lockReason !== null}
                       aria-pressed={picked}
-                      aria-label={`第 ${i + 1} 张${picked ? "（已挑）" : ""}`}
+                      aria-label={`第 ${i + 1} 张${picked ? "（正在用）" : ""}`}
                       onClick={() => ready && !picked && pick(c.id)}
                     >
                       {ready ? (

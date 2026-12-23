@@ -96,7 +96,7 @@ describe("skill_draft:AI 图的画面提示词", () => {
     expect(JSON.parse(r.output.text).note).toMatch(/画面提示词由技能写成/);
     expect(r.state.work.boards.s1_shen!.nodes[0]).toMatchObject({ id: "node_ai1", prompt: value });
     const [item] = describeChanges(withBoard, r.state.work, r.state.staged);
-    expect(item).toMatchObject({ where: "画布板 · AI 图(第 1 拍开头,还没挑图)", before: "跟随剧本", after: "AI 写:雨夜巷口,沈砚背影" });
+    expect(item).toMatchObject({ where: "画布板 · AI 图(第 1 拍开头,还没有图)", before: "跟随剧本", after: "AI 写:雨夜巷口,沈砚背影" });
     expect(roundTrip(withBoard, r.state.staged).boards).toEqual(withBoard.boards);
   });
 });

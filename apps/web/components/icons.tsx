@@ -187,6 +187,60 @@ export const IconFolder = (p: IconProps) => (
   </Icon>
 );
 
+export const IconChevronRight = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="m9 6 6 6-6 6" />
+  </Icon>
+);
+
+export const IconChevronLeft = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="m15 6-6 6 6 6" />
+  </Icon>
+);
+
+export const IconSearch = (p: IconProps) => (
+  <Icon {...p}>
+    <circle cx="11" cy="11" r="6.5" />
+    <path d="m16 16 4 4" />
+  </Icon>
+);
+
+export const IconList = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01" />
+  </Icon>
+);
+
+export const IconExternal = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M8 16 17 7M9.5 7H17v7.5" />
+  </Icon>
+);
+
+/** 上手步骤 */
+export const IconFlag = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M6 20.5V4.5M6 5h11l-2 3.5 2 3.5H6" />
+  </Icon>
+);
+
+/** 平台规则 */
+export const IconShield = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M12 3.8 5.5 6v5.5c0 4 2.7 6.9 6.5 8.7 3.8-1.8 6.5-4.7 6.5-8.7V6L12 3.8Z" />
+    <path d="m9.2 12 2 2 3.6-3.8" />
+  </Icon>
+);
+
+/** 帮助、常见问题 */
+export const IconHelp = (p: IconProps) => (
+  <Icon {...p}>
+    <circle cx="12" cy="12" r="8.5" />
+    <path d="M9.6 9.5a2.4 2.4 0 1 1 3.5 2.2c-.7.4-1.1.8-1.1 1.6M12 16.4h.01" />
+  </Icon>
+);
+
 /**
  * 画布浮岛图标（ADR-071）：20 viewBox、描边 1.75、默认 18px，与浮岛按钮 36px 配套。
  * 浮岛里只用这一套，不混 emoji 或文字符号。
@@ -341,3 +395,38 @@ export function IslandIcon({ name, size = 18, ...rest }: SVGProps<SVGSVGElement>
     </svg>
   );
 }
+
+/** 语言和翻译 */
+export const IconLanguage = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="m5 8 6 6" />
+    <path d="m4 14 6-6 2-3" />
+    <path d="M2 5h12M7 2h1" />
+    <path d="m22 22-5-10-5 10M14 18h6" />
+  </Icon>
+);
+
+/** 标题图、标题文字 */
+export const IconTitle = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M5 7.5V5h14v2.5M12 5v14M9 19h6" />
+  </Icon>
+);
+
+/** 剧情回廊:走过的岔路 */
+export const IconGallery = (p: IconProps) => (
+  <Icon {...p}>
+    <circle cx="6" cy="6" r="2.5" />
+    <circle cx="18" cy="6" r="2.5" />
+    <circle cx="12" cy="18.5" r="2.5" />
+    <path d="M6 8.5c0 4 6 3 6 7.5M18 8.5c0 4-6 3-6 7.5" />
+  </Icon>
+);
+
+/** 提醒:不拦,但该知道 */
+export const IconInfo = (p: IconProps) => (
+  <Icon {...p}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M12 11v5M12 8h.01" />
+  </Icon>
+);

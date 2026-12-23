@@ -57,7 +57,7 @@ const register = async (role: "admin" | "creator") => {
 };
 const patchModel = (key: string, payload: Record<string, unknown>) => api("PATCH", `admin/ai/models/${key}`, admin, payload);
 const modelInfo = async (key: string) => AiModelInfoSchema.parse(((await api("GET", "admin/ai/models", admin)).json().items as Array<{ key: string }>).find((m) => m.key === key));
-const newThread = async () => (await api("POST", "creator/assistant/threads", creator, { projectId })).json().id as string;
+const newThread = async (inWork = true) => (await api("POST", "creator/assistant/threads", creator, { projectId: inWork ? projectId : null })).json().id as string;
 const events = async (runId: string): Promise<AssistantEvent[]> => {
   const r = await api("GET", `creator/assistant/runs/${runId}/events?after=0`);
   return r.body.split("\n\n").map((b) => b.trim()).filter((b) => b.startsWith("data: ")).map((b) => JSON.parse(b.slice(6))).filter((e) => e.type !== "ping").map((e) => AssistantEventSchema.parse(e));
@@ -75,8 +75,8 @@ const compactEvents = (evs: AssistantEvent[]) => evs.filter((e): e is Extract<As
 const textOf = (m: unknown) => JSON.stringify((m as { content: unknown }).content);
 
 /** 聊到阈值:三轮长回答,最后一轮报的用量到了阈值 */
-async function longThread(): Promise<string> {
-  const threadId = await newThread();
+async function longThread(inWork = true): Promise<string> {
+  const threadId = await newThread(inWork);
   const sizes = [25_000, 40_000, THRESHOLD];
   for (const [i, input] of sizes.entries()) {
     chat = () => ({ text: `第 ${i + 1} 次的回答:${"雾".repeat(9_000)}`, usage: { input, output: 100 } });
@@ -235,6 +235,18 @@ describe("第二层:压成摘要", () => {
     expect(await compactions(threadId)).toHaveLength(1);
     expect(JSON.stringify(chats[0]!.messages.slice(0, 1))).toBe(JSON.stringify(sent.slice(0, 1)));
     expect(textOf(chats[0]!.messages.at(-1))).not.toContain("备忘");
+  });
+
+  it("不在作品里的对话也会压:只留摘要和原话,没有作品上下文(ADR-094)", async () => {
+    const threadId = await longThread(false);
+    chat = () => ({ text: "接着说", usage: { input: 28_000, output: 100 } });
+    const { run } = await turn(threadId, "点数用完了怎么办");
+    expect(run).toMatchObject({ status: "completed", stopReason: "completed" });
+    expect(await compactions(threadId)).toHaveLength(1);
+    const head = textOf(chats[0]!.messages[0]);
+    for (const has of ["conversation_summary", "以后都用第二人称写"]) expect(head).toContain(has);
+    for (const no of ["work_context", "pending_changes", "备忘"]) expect(head).not.toContain(no);
+    expect(textOf(chats[0]!.messages.at(-1))).toContain("点数用完了怎么办");
   });
 
   it("一问里读得太多:中途压成摘要再接着读,读到的内容给写摘要的模型看", async () => {

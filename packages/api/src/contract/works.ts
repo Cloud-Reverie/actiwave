@@ -235,6 +235,46 @@ export const worksPlayEventsEndpoint = defineEndpoint({
   extraErrors: { 413: "请求体过大", 429: "上报过于频繁" },
 });
 
+/**
+ * 新手示例作品(ADR-094):管理员从公开、开放改编的作品里选一部,第一次进「我的作品」的人看得到。
+ * 点「打开看看」就复制成自己的一份,已经有一份时直接打开那一份。
+ */
+export const SampleWorkSchema = z.object({
+  id: z.uuid(),
+  title: z.string(),
+  synopsis: z.string().nullable(),
+  coverUrl: z.string().nullable(),
+  /** 我名下的那一份;还没打开过为空 */
+  copyId: z.uuid().nullable(),
+});
+export type SampleWork = z.infer<typeof SampleWorkSchema>;
+/** 没有选,或者选的那部现在不能复制(下架、不公开、关了改编)时 work 为空 */
+export const SampleWorkViewSchema = z.object({ work: SampleWorkSchema.nullable() });
+export type SampleWorkView = z.infer<typeof SampleWorkViewSchema>;
+/** 管理端看到的:选了哪部;usable = 新手现在看不看得到 */
+export const AdminSampleWorkSchema = z.object({ work: z.object({ id: z.uuid(), title: z.string(), author: z.string(), usable: z.boolean() }).nullable() });
+export type AdminSampleWork = z.infer<typeof AdminSampleWorkSchema>;
+export const AdminSampleWorkInputSchema = z.object({ projectId: z.uuid().nullable() });
+
+const sampleEndpoints: EndpointDef[] = [
+  defineEndpoint({
+    method: "GET", path: "/api/creator/sample", summary: "新手示例作品;没有时 work 为空", tag: "创作端", auth: true,
+    response: SampleWorkViewSchema, successStatus: 200,
+  }),
+  defineEndpoint({
+    method: "POST", path: "/api/creator/sample/open", summary: "打开示例作品:还没有自己的一份就复制一份", tag: "创作端", auth: true,
+    response: WorksRemixResponseSchema, successStatus: 200, extraErrors: { 404: "现在没有示例作品" },
+  }),
+  defineEndpoint({
+    method: "GET", path: "/api/admin/sample", summary: "现在选的新手示例作品", tag: "管理端", auth: true,
+    response: AdminSampleWorkSchema, successStatus: 200,
+  }),
+  defineEndpoint({
+    method: "PUT", path: "/api/admin/sample", summary: "换新手示例作品;projectId 为空 = 不放示例", tag: "管理端", auth: true,
+    body: AdminSampleWorkInputSchema, response: AdminSampleWorkSchema, successStatus: 200, extraErrors: { 409: "这部作品没有公开,或者没有开放改编" },
+  }),
+];
+
 export const worksEndpoints: EndpointDef[] = [
   worksListEndpoint,
   worksDetailEndpoint,
@@ -242,5 +282,6 @@ export const worksEndpoints: EndpointDef[] = [
   worksManifestEndpoint,
   worksRemixEndpoint,
   worksPlayEventsEndpoint,
+  ...sampleEndpoints,
 ];
 

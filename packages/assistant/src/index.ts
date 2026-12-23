@@ -30,3 +30,4 @@ export * from "./gen";
 export * from "./board-view";
 export * from "./board-tools";
 export * from "./asset-list";
+export * from "./wiki-tools";

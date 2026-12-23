@@ -143,7 +143,6 @@
   background: color-mix(in srgb, var(--action) 12%, transparent);
   color: var(--action);
 }
-.shc-chip.status-pick,
 .shc-chip.status-revoice {
   background: color-mix(in srgb, var(--warning) 14%, transparent);
   color: var(--warning);

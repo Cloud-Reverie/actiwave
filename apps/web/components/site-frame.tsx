@@ -23,14 +23,16 @@ export function SiteFrame({ children }: { children: ReactNode }) {
       </div>
     );
   const publicArea = path === "/" || path.startsWith("/creator/");
-  // 区域标记:非桌面档下创作端与后台不显示固定页脚(ADR-052)
+  // 区域标记:非桌面档下创作端与后台不显示固定页脚(ADR-052);手机上 Wiki 用自己的顶栏(ADR-094)
   const area = path.startsWith("/create")
     ? "create"
     : path.startsWith("/admin")
       ? "admin"
-      : publicArea
-        ? "public"
-        : "other";
+      : path === "/wiki" || path.startsWith("/wiki/")
+        ? "wiki"
+        : publicArea
+          ? "public"
+          : "other";
   return (
     <div className="site-frame" data-area={area}>
       <a href="#main-content" className="skip-link">

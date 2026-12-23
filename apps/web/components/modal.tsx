@@ -20,7 +20,7 @@ export function Modal({
   children: ReactNode;
   /** 内容卡宽度(px),缺省 420 */
   width?: number;
-  /** 标题附加类(如发布弹窗的渐变字 modal-title-brand,ADR-037 境四) */
+  /** 标题附加类(ADR-037 境四) */
   titleClassName?: string;
 }) {
   return (

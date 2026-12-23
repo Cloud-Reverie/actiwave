@@ -85,6 +85,7 @@ p {
   font-size: 13px;
 }
 .header-search button {
+  display: inline-flex;
   background: transparent;
   color: var(--ink-dim);
   padding: 4px;
@@ -252,6 +253,21 @@ p {
 }
 .admin-menu-item:hover {
   background: var(--bg-island-2);
+}
+/* 作品入口右边的进度（ADR-094） */
+.menu-progress {
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink-faint);
+  font-variant-numeric: tabular-nums;
+}
+.menu-progress.done {
+  display: inline-flex;
+  color: var(--success);
+}
+.admin-menu-item.active .menu-progress:not(.done) {
+  color: var(--action);
 }
 .sidebar-project-nav {
   border-top: 1px solid var(--line);

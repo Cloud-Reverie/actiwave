@@ -337,41 +337,6 @@
   color: transparent;
   letter-spacing: 0.06em;
 }
-.publish-celebrate {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin: 10px 0;
-  padding: 14px 16px;
-  border-radius: var(--r-md);
-  border: 1px solid color-mix(in srgb, var(--moon-glint) 35%, transparent);
-  background:
-    radial-gradient(
-      240px 90px at 50% 130%,
-      color-mix(in srgb, var(--wave-glint) 14%, transparent),
-      transparent 70%
-    ),
-    radial-gradient(
-      200px 80px at 50% -30%,
-      color-mix(in srgb, var(--dream-glint) 12%, transparent),
-      transparent 70%
-    ),
-    var(--bg-deep);
-}
-.publish-celebrate .celebrate-title {
-  font-size: 17px;
-  font-weight: 700;
-  letter-spacing: 0.2em;
-  background: var(--grad-brand);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-.publish-celebrate .celebrate-sub {
-  font-size: 12px;
-  color: var(--ink-dim);
-  line-height: 1.6;
-}
 
 /* ---------- 深色滚动条(ADR-037;UA 默认浅色在深色页上刺眼) ---------- */
 :root {
@@ -396,52 +361,3 @@
   background: transparent;
 }
 
-/* 发布 / 下线确认(发布页与「我的作品」里的发布弹窗共用) */
-.publish-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.publish-panel .publish-actions-main {
-  position: sticky;
-  bottom: 0;
-  padding: 10px 0;
-  background: var(--bg-island);
-}
-.publish-confirm {
-  margin: 10px 0;
-  padding: 14px 16px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r-md);
-  background: var(--bg-island-2);
-  font-size: 13px;
-  color: var(--ink);
-  line-height: 1.7;
-}
-.publish-confirm > strong {
-  display: block;
-  font-size: 15px;
-  margin-bottom: 6px;
-}
-.publish-confirm ul {
-  margin: 0 0 6px;
-  padding-left: 18px;
-}
-.publish-confirm .dim {
-  color: var(--ink-dim);
-}
-.publish-confirm .warn {
-  color: var(--warning);
-}
-.publish-confirm .warn a {
-  margin-left: 6px;
-}
-.publish-confirm p {
-  margin: 0 0 10px;
-}
-.publish-celebrate .celebrate-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 6px;
-}

@@ -23,7 +23,7 @@ describe("剧情回廊取景：缩放不低于看得清的下限，放不下就�
 const cur = { k: 1, x: 100, y: 50 };
 const px = { deltaMode: 0, ctrlKey: false };
 
-describe("剧情回廊滚轮：以指针为中心缩放（与剧情分支画布一致）", () => {
+describe("剧情回廊滚轮：以指针为中心缩放（与剧情画布一致）", () => {
   it("向下滚缩小、向上滚放大，指针下的那一点不动", () => {
     const at = { x: 400, y: 300 };
     const under = { x: (at.x - cur.x) / cur.k, y: (at.y - cur.y) / cur.k };

@@ -13,7 +13,7 @@ import { UsersRepository } from "../src/modules/users/users.repository";
 import { CasbinService } from "../src/common/casbin/casbin.service";
 
 /**
- * 首帧墙与批量生成(第 2A 期,画布板口径):首帧墙显示每拍首帧口上的节点,挑图是节点操作;
+ * 画面与视频与批量生成(第 2A 期,画布板口径):画面与视频显示每拍首帧口上的节点,挑图是节点操作;
  * 批量先给汇总(分类、估价、今日剩余额度),回答之后整批一个事务受理:空着的首帧口建 AI 图片节点接上,
  * 首尾帧和参考图二选一的答案记在拍上,额度不够整批不受理(节点也不建)。生成后端为 mock,不产生真实费用。
  */
@@ -28,6 +28,7 @@ let fileId: string;
 let fileUrl: string;
 let portraitId: string;
 let seedanceKey: string;
+let wallVideo: string;
 let beatIds: string[] = [];
 
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
@@ -64,12 +65,12 @@ beforeAll(async () => {
   const mock = await createChannel(app, admin, { protocol: "mock" });
   const aicloud = await createChannel(app, admin, { protocol: "aicloud" });
   await setSkillModels(app, admin, "shot.beat.frame", await createModel(app, admin, { channelId: mock, upstream: "wall-image", modality: "image", cost: cost.image(25) }));
-  const wallVideo = await createModel(app, admin, { channelId: mock, upstream: "wall-video", modality: "video", cost: cost.clip({ "6s": 2000, "10s": 4000 }) });
+  wallVideo = await createModel(app, admin, { channelId: mock, upstream: "wall-video", modality: "video", cost: cost.clip({ "6s": 2000, "10s": 4000 }) });
   seedanceKey = await createModel(app, admin, { channelId: aicloud, upstream: "doubao-seedance-2-5", modality: "video", cost: cost.clip({ "6s": 3000, "10s": 5000 }), scope: "creator" });
   // 创作者只能选技能「生成视频」模型顺序里的模型(ADR-083)
   await setSkillModels(app, admin, "video.beat", [wallVideo, seedanceKey]);
 
-  projectId = (await app.inject({ method: "POST", url: "/api/creator/projects", headers: creator, payload: { title: "首帧墙验收" } })).json().id;
+  projectId = (await app.inject({ method: "POST", url: "/api/creator/projects", headers: creator, payload: { title: "画面与视频验收" } })).json().id;
   shotId = (await app.inject({ method: "POST", url: `/api/creator/projects/${projectId}/shots`, headers: creator, payload: { title: "鹦鹉螺号" } })).json().id;
   const beats = [
     { id: "beat_wall01", description: "舷窗外的海", durationMs: 6000, dialogue: [] },
@@ -110,8 +111,8 @@ const ops = async (list: unknown[]) => {
 };
 const items = (ids: string[]) => ids.map((beatId) => ({ shotId, beatId }));
 
-describe("首帧墙与批量生成 e2e(第 2A 期)", () => {
-  it("首帧墙按首帧口列出全部拍;接了上传的图就显示那张图", async () => {
+describe("画面与视频与批量生成 e2e(第 2A 期)", () => {
+  it("画面与视频按首帧口列出全部拍;接了上传的图就显示那张图", async () => {
     let list = await wall();
     expect(list.map((i) => i.beatId)).toEqual(beatIds);
     expect(list[0]).toMatchObject({ beatIndex: 0, first: { kind: "none" }, frameUrl: null, candidates: [], video: null });
@@ -159,7 +160,7 @@ describe("首帧墙与批量生成 e2e(第 2A 期)", () => {
   it("点数不够:汇总写出还差多少;受理时整批回滚,任务不写、节点也不建", async () => {
     await resetControl(db, { mode: "enforce" });
     // 换到创作池每天只有 1 点的套餐:两拍各 2 张共 1.432 点,前两张放得下,后两张还差 0.716 点
-    const small = await app.inject({ method: "POST", url: "/api/admin/ai/plans", headers: admin, payload: { name: `首帧墙小套餐 ${Date.now()}`, discountPermille: 1000,
+    const small = await app.inject({ method: "POST", url: "/api/admin/ai/plans", headers: admin, payload: { name: `画面与视频小套餐 ${Date.now()}`, discountPermille: 1000,
       reason: "批量点数不够验收", pools: [{ poolTypeId: await poolTypeId(db, "创作池"), pointsMpt: 1000, period: "daily", discountPermille: 1000 }] } });
     const switchTo = (id: string) => app.inject({ method: "PUT", url: "/api/admin/ai/user-plans", headers: admin, payload: { userIds: [userId], planId: id, reason: "批量点数不够验收" } });
     expect((await switchTo(small.json().id)).statusCode).toBe(200);
@@ -289,5 +290,85 @@ describe("首帧墙与批量生成 e2e(第 2A 期)", () => {
     const ledger = Array.from(await db.execute(sql`select origin, origin_ref from c_ai_ledger l
       join c_generation_executions e on e.id = l.call_id where e.asset_id = ${assetIds[0]}::uuid`)) as Array<{ origin: string; origin_ref: string }>;
     expect(ledger).toEqual([{ origin: "assistant", origin_ref: runId }]);
+  });
+
+  it("整批换一个视频模型(ADR-094):点数不够时汇总给出够做完的最好一档,照它受理只影响这一批;够用时不提", async () => {
+    const [good, small] = [cost.clip({ "6s": 1000, "10s": 2000 }), cost.clip({ "6s": 100, "10s": 200 })];
+    const goodKey = await createModel(app, admin, { channelId: await createChannel(app, admin, { protocol: "mock" }), upstream: "wall-good", modality: "video", cost: good, scope: "creator" });
+    const smallKey = await createModel(app, admin, { channelId: await createChannel(app, admin, { protocol: "mock" }), upstream: "wall-small", modality: "video", cost: small, scope: "creator" });
+    await setSkillModels(app, admin, "video.beat", [wallVideo, seedanceKey, smallKey, goodKey]);
+    const two = items(beatIds.slice(0, 2));
+    const enough = await batch({ idempotencyKey: randomUUID(), kind: "video", preview: true, items: two });
+    expect(enough.json()).toMatchObject({ shortMpt: 0, cheaper: null });
+
+    // 换到创作池比今天已经用掉的只多 50 点的套餐:原来要 85.7 点,换成 good 要 42.9 点,small 只要 4.3 点
+    const used = 715_000 - enough.json().pools[0].balanceMpt;
+    await resetControl(db, { mode: "enforce" });
+    const plan = await app.inject({ method: "POST", url: "/api/admin/ai/plans", headers: admin, payload: { name: `换模型小套餐 ${Date.now()}`, discountPermille: 1000,
+      reason: "换便宜模型验收", pools: [{ poolTypeId: await poolTypeId(db, "创作池"), pointsMpt: used + 50_000, period: "daily", discountPermille: 1000 }] } });
+    const switchTo = (id: string) => app.inject({ method: "PUT", url: "/api/admin/ai/user-plans", headers: admin, payload: { userIds: [userId], planId: id, reason: "换便宜模型验收" } });
+    expect((await switchTo(plan.json().id)).statusCode).toBe(200);
+    const short = (await batch({ idempotencyKey: randomUUID(), kind: "video", preview: true, items: two })).json();
+    expect(short.shortMpt).toBeGreaterThan(0);
+    expect(short.cheaper).toMatchObject({ key: goodKey });
+    expect(short.cheaper.totalMpt).toBeLessThan(50_000);
+
+    const genOf = async () => (await board()).beats.map((e) => (e as { gen?: unknown }).gen ?? null);
+    const before = await genOf();
+    const res = await batch({ idempotencyKey: randomUUID(), kind: "video", items: two, answers: { noImage: "go" }, videoModel: { key: short.cheaper.key } });
+    expect(res.json(), res.body).toMatchObject({ status: "accepted", beats: 2 });
+    const rows = await db.select().from(cAssets).where(inArray(cAssets.id, res.json().assetIds));
+    expect(rows.map((r) => (r.provenance as { modelKey: string }).modelKey)).toEqual([goodKey, goodKey]);
+    expect(await genOf()).toEqual(before);
+    expect((await switchTo(await planId(db, "内测创作者"))).statusCode).toBe(200);
+    await resetControl(db);
+  });
+
+  it("一批最多 200 拍;出场人物按设定给", async () => {
+    const many = Array.from({ length: 201 }, (_, i) => ({ shotId, beatId: `b${i}` }));
+    expect((await batch({ idempotencyKey: randomUUID(), kind: "frame", preview: true, items: many })).statusCode).toBe(400);
+    const res = (await app.inject({ method: "GET", url: `/api/creator/projects/${projectId}/frame-wall`, headers: creator })).json();
+    expect(res.items.map((i: { characters: string[] }) => i.characters)).toEqual([[], ["nemo"], []]);
+  });
+
+  it("作品做到哪儿了(ADR-094):进度从内容里算,跳过的步骤和试玩时间记在作品上、不动版本号", async () => {
+    const url = `/api/creator/projects/${projectId}/progress`;
+    const read = async () => (await app.inject({ method: "GET", url, headers: creator })).json();
+    const revision = async () => (await app.inject({ method: "GET", url: `/api/creator/projects/${projectId}`, headers: creator })).json().revision;
+    const before = await revision();
+    const start = await read();
+    expect(start).toMatchObject({ characters: [{ slug: "nemo", name: "尼摩", ready: true }], skipped: [], playtest: "never", published: null });
+    expect(start.shots).toHaveLength(1);
+    expect(start.shots[0].beats.map((b: { beatId: string; canFrame: boolean; busy: string | null }) => [b.beatId, b.canFrame, b.busy])).toEqual([[beatIds[0], true, "video"], [beatIds[1], true, "video"], [beatIds[2], false, "video"]]);
+    expect(start.shots[0].beats[2].frameUrl).toBe(fileUrl);
+
+    const mark = (payload: unknown) => app.inject({ method: "POST", url, headers: creator, payload: payload as object });
+    expect((await mark({ action: "skip", step: "looks" })).json().skipped).toEqual(["looks"]);
+    expect((await mark({ action: "skip", step: "looks" })).json().skipped).toEqual(["looks"]);
+    expect((await mark({ action: "playtested" })).json()).toMatchObject({ skipped: ["looks"], playtest: "fresh" });
+    expect(await revision()).toBe(before);
+    expect((await mark({ action: "skip", step: "publish" })).statusCode).toBe(400);
+
+    // 改了剧本,上次的试玩就不算数了
+    const doc = (await app.inject({ method: "GET", url: `/api/creator/projects/${projectId}/shots/${shotId}`, headers: creator })).json();
+    expect((await saveShot(app, { url: `/api/creator/projects/${projectId}/shots/${shotId}`, headers: creator, payload: { title: `${doc.title ?? "鹦鹉螺号"}(改)` } })).statusCode).toBe(200);
+    expect((await read()).playtest).toBe("stale");
+  });
+
+  it("按剧情顺序排(ADR-094):后建的分镜接在前面就排在前面,结局在分镜后面,没接上的放最后", async () => {
+    const shot = async (title: string) => {
+      const id = (await app.inject({ method: "POST", url: `/api/creator/projects/${projectId}/shots`, headers: creator, payload: { title } })).json().id as string;
+      const beats = [{ id: `beat_${id.slice(-6)}`, description: title, durationMs: 6000, dialogue: [] }];
+      expect((await saveShot(app, { url: `/api/creator/projects/${projectId}/shots/${id}`, headers: creator, payload: { beats } })).statusCode).toBe(200);
+      return id;
+    };
+    const [loose, ending, opening] = [await shot("没接上"), await shot("结局"), await shot("开场")];
+    const graph = {
+      nodes: [{ id: "start", kind: "start" }, { id: "n_end", kind: "ending", shot: ending }, { id: "n_nautilus", kind: "shot", shot: shotId }, { id: "n_open", kind: "shot", shot: opening }],
+      edges: [{ from: "start", to: "n_open" }, { from: "n_open", to: "n_end" }, { from: "n_open", to: "n_nautilus" }],
+    };
+    expect((await app.inject({ method: "PUT", url: `/api/creator/projects/${projectId}/graph`, headers: creator, payload: { graph, baseVersion: 0 } })).statusCode).toBe(200);
+    const order = [...new Set(((await wall()) as unknown as Array<{ shotId: string }>).map((i) => i.shotId))];
+    expect(order).toEqual([opening, shotId, ending, loose]);
   });
 });

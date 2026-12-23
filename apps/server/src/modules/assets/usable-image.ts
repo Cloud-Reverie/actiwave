@@ -29,7 +29,7 @@ export function imageUsable(row: ImageRowLike, variant?: string): boolean {
 
 /**
  * 能用的图的文件位置(存储键):图组按 variant 找那一张,没指定时取第一张;单张图就是它自己。
- * 不能用(imageUsable 不过)时为 null。首帧墙显示首帧口上的图时用。
+ * 不能用(imageUsable 不过)时为 null。画面与视频显示首帧口上的图时用。
  */
 export function imageStorageKey(row: ImageRowLike, variant?: string): string | null {
   if (!imageUsable(row, variant) || !row.storageKey) return null;

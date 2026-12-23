@@ -1,13 +1,13 @@
 /**
  * 各层画布配置:每层是一份声明式配置。「＋ 添加」菜单、从端口拖出的新建菜单、能否松手连线都从这里读出来。
- * 一处编辑:每种数据只在一层可改,其它层显示折叠或引用形态(选择只在分镜层改,设定只在人物与场景页改,判定线只在剧情分支层改)。
+ * 一处编辑:每种数据只在一层可改,其它层显示折叠或引用形态(选择只在分镜层改,设定只在人物与场景页改,判定线只在剧情层改)。
  */
 import type { NodeKind } from "./kinds";
 
 export const LAYER_IDS = ["structure", "storyline", "shot"] as const;
 export type LayerId = (typeof LAYER_IDS)[number];
 
-/** full = 完整卡片;collapsed = 折叠(剧情分支里的选项点);bar = 底条;portal = 传送门(只读);ref = 引用(淡色、虚线、只读) */
+/** full = 完整卡片;collapsed = 折叠(剧情里的选项点);bar = 底条;portal = 传送门(只读);ref = 引用(淡色、虚线、只读) */
 export type NodeForm = "full" | "collapsed" | "bar" | "portal" | "ref";
 
 export interface LayerConfig {
@@ -23,7 +23,7 @@ export const LAYERS = {
     create: ["cast", "storyline", "variable"],
   },
   storyline: {
-    label: "剧情分支",
+    label: "剧情",
     show: { start: "full", shot: "full", ending: "full", choice: "collapsed" },
     create: ["shot", "ending"],
   },

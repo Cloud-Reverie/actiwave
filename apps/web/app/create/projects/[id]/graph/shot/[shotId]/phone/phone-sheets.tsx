@@ -237,7 +237,7 @@ function VideoSheet({ beatId, onClose }: { beatId: string; onClose: () => void }
       <Opt
         icon="play"
         title="从素材库选"
-        note="上传过的、采纳过的视频"
+        note="上传过的、生成过的视频"
         onClick={() => {
           onClose();
           phone.beatVideo(beatId, "library");
@@ -361,7 +361,7 @@ export function AddSheet({ onClose }: { onClose: () => void }) {
             onClose();
           }}
         />
-        <Opt icon="play" tone="g" title="从素材库选视频" note="上传过的、采纳过的视频" onClick={act(() => phone.pickVideo())} />
+        <Opt icon="play" tone="g" title="从素材库选视频" note="上传过的、生成过的视频" onClick={act(() => phone.pickVideo())} />
       </Sheet>
     );
   }

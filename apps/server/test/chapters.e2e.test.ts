@@ -186,7 +186,7 @@ describe("章节 e2e(ADR-064 E1)", () => {
 
     const blocked = await publish();
     expect(blocked.statusCode).toBe(400);
-    expect(blocked.json().message).toContain("还没分章");
+    expect(blocked.json().message).toContain("还没有分章");
 
     expect((await patchShot(shots[2]!, { chapter: "ch_feast", ending: { recap: false } })).statusCode).toBe(200);
     const pub = await publish();

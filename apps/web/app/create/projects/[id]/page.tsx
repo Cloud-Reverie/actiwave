@@ -79,6 +79,8 @@ interface Draft {
   status: string;
   title: string;
   synopsis: string;
+  /** 旁白用哪个音色配音;没选时旁白不能配音 */
+  narratorVoice: string | null;
   premise: string;
   stylePrompt: string;
   variables: VariableDecl[];
@@ -116,6 +118,7 @@ function draftOf(p: {
   status: string;
   title: string;
   synopsis: string | null;
+  narratorVoice?: string | null;
   premise: string;
   stylePrompt: string;
   variables: VariableDecl[];
@@ -124,6 +127,7 @@ function draftOf(p: {
     status: p.status,
     title: p.title,
     synopsis: p.synopsis ?? "",
+    narratorVoice: p.narratorVoice ?? null,
     premise: p.premise,
     stylePrompt: p.stylePrompt,
     variables: structuredClone(p.variables),
@@ -135,6 +139,7 @@ function sameContent(a: Draft, b: Draft): boolean {
     a.status === b.status &&
     a.title === b.title &&
     a.synopsis === b.synopsis &&
+    a.narratorVoice === b.narratorVoice &&
     a.premise === b.premise &&
     a.stylePrompt === b.stylePrompt &&
     a.variables.length === b.variables.length &&
@@ -366,8 +371,8 @@ export default function ProjectCanvasPage() {
     setDraft((d) => (d ? { ...d, stylePrompt: text } : d));
     setSidePanel(null);
   }, []);
-  const commitHub = useCallback((title: string, synopsis: string) => {
-    setDraft((d) => (d ? { ...d, title, synopsis } : d));
+  const commitHub = useCallback((title: string, synopsis: string, narratorVoice: string | null) => {
+    setDraft((d) => (d ? { ...d, title, synopsis, narratorVoice } : d));
     setSidePanel(null);
   }, []);
   const varIdOf = (v: VariableDecl) => `${v.entity ?? ""}.${v.key}`;
@@ -529,6 +534,7 @@ export default function ProjectCanvasPage() {
       };
       if (d.title !== saved.title) patch.title = d.title;
       if (d.synopsis !== saved.synopsis) patch.synopsis = d.synopsis || null;
+      if (d.narratorVoice !== saved.narratorVoice) patch.narratorVoice = d.narratorVoice;
       const res = await api.creatorUpdateProject(id, patch);
       revisionRef.current = res.revision;
       const next = draftOf(res);
@@ -634,7 +640,7 @@ export default function ProjectCanvasPage() {
         </div>
       </div>
       <div className="canvas-frame" {...islandFrameProps(theme)}>
-      {/* 航标岛:必须在画布容器之外(转场组独立于 canvas-stage,ADR-017/071);栈底的后退回作品概览 */}
+      {/* 航标岛:必须在画布容器之外(转场组独立于 canvas-stage,ADR-017/071);栈底的后退回概览 */}
       {!phone && stackNav(false)}
       {/* 作品主题全量档(ADR-053):没有主题按凌波渲染,与剧情长卷一致 */}
       <ScrollThemeScope theme={project.theme} className="graph-canvas scroll-stage structure-stage">
@@ -784,8 +790,10 @@ export default function ProjectCanvasPage() {
           >
             {sidePanel === "hub" && draft && (
               <HubControls
+                projectId={id}
                 title={draft.title}
                 synopsis={draft.synopsis}
+                narratorVoice={draft.narratorVoice}
                 busy={saving}
                 onCommit={commitHub}
               />

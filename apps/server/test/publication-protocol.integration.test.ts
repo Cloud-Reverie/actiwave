@@ -113,6 +113,8 @@ it('画布板已连线的部分随源快照进入改编:首帧口上的图当缩
  const [v1]=await db.select().from(cProjectVersions).where(eq(cProjectVersions.projectId,id));
  const thumb=(v1!.bundle as any).shots[shot].thumbUrl as string;expect(thumb).toMatch(/^\/api\/files\//);
  expect(JSON.stringify(v1!.bundle)).not.toContain('node_file');
+ // 没有视频的拍带上首帧,播放时整幅显示(ADR-094);说了不放视频的也一样
+ expect((v1!.bundle as any).shots[shot].beats[0].frameUrl).toBe(thumb);
  const snapShot=v1!.sourceSnapshot!.shots.find(s=>s.slug===shot)!;
  expect((snapShot.board as any).nodes.map((n:any)=>n.id)).toEqual(['node_file','node_ai']);
  expect((snapShot.board as any).nodes[1].picked).toBeUndefined();
@@ -135,6 +137,7 @@ it('画布板已连线的部分随源快照进入改编:首帧口上的图当缩
  expect(copy.beats).toEqual([{beatId:newBeat,first:{node:fileNode.id},refs:[{node:aiNode.id},{entity:newEntity!.slug}]}]);
  const play=await app.inject({method:'GET',url:`/api/creator/projects/${target}/playdata`,headers:other});expect(play.statusCode).toBe(200);
  expect(play.json().shots[newShot!.slug].thumbUrl).toBe(thumb);
+ expect(play.json().shots[newShot!.slug].beats[0].frameUrl).toBe(thumb);
 });
 it('文件目录回填保留源快照引用的画布板图;回填后照样能改编',async()=>{
  const frame=await upload('frame');
@@ -153,7 +156,7 @@ it('结局信息(ADR-063)进发布包;改编后关键选择分镜指向新分镜
  const key=(await request('POST','/shots',{title:'关键'})).json().id as string;
  expect((await request('PUT','/graph',{baseVersion:1,graph:{nodes:[{id:'start',kind:'start'},{id:'key',kind:'shot',shot:key},{id:'end',kind:'ending',shot}],edges:[{from:'start',to:'key'},{from:'key',to:'end'}]}})).statusCode).toBe(200);
  expect((await shotSave({ending:{tone:'bad',hintShot:'shot_missing'}})).statusCode).toBe(200);
- const missing=await publish();expect(missing.statusCode).toBe(400);expect(missing.json().message).toContain('关键选择所在分镜 "shot_missing" 不存在');
+ const missing=await publish();expect(missing.statusCode).toBe(400);expect(missing.json().message).toContain('关键选择所在分镜不存在');
  expect((await shotSave({ending:{tone:'bad',hint:'回到灯楼下再想想',hintShot:key}})).statusCode).toBe(200);
  expect((await publish()).statusCode).toBe(201);
  const [v1]=await db.select().from(cProjectVersions).where(eq(cProjectVersions.projectId,id));
@@ -186,7 +189,7 @@ it('图鉴资料(ADR-063)进发布包并补缺省;改编后相关条目指向新
 it('人名题卡(ADR-063 C6):只能用人物(发布时检查);进发布包;改编后指向新实体',async()=>{
  const jade=(await request('POST','/codex',{type:'item',name:'玉佩',profile:''})).json().slug as string;
  const beat=(card:unknown)=>({id:'beat_original',durationMs:2000,description:'@角色 发布时内容',card});
- for(const [card,message] of [[{entity:'ent_missing'},'人名题卡的人物 "ent_missing" 不在设定集中'],[{entity:jade},'人名题卡只能用人物']] as const){
+ for(const [card,message] of [[{entity:'ent_missing'},'人名题卡的人物不在设定集中'],[{entity:jade},'人名题卡只能用人物']] as const){
   expect((await shotSave({beats:[beat(card)]})).statusCode).toBe(200);
   const bad=await publish();expect(bad.statusCode).toBe(400);expect(bad.json().message).toContain(message);
  }

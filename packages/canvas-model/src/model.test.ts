@@ -32,7 +32,7 @@ describe("目录与登记", () => {
 });
 
 describe("各层配置", () => {
-  it("一处编辑:选择只在分镜层改,剧情分支里折叠;分镜在分镜层是只读传送门", () => {
+  it("一处编辑:选择只在分镜层改,剧情里折叠;分镜在分镜层是只读传送门", () => {
     expect(formIn("shot", "choice")).toBe("full");
     expect(formIn("storyline", "choice")).toBe("collapsed");
     expect(editableIn("storyline", "choice")).toBe(false);
@@ -125,7 +125,7 @@ describe("剧本 → 分镜层的节点与连线", () => {
     expect(c.nodes.find((n) => n.ref.kind === "shot" && n.ref.id === "s2")).toMatchObject({ label: "街口", readonly: true });
   });
 
-  it("没有选择时,出口来自剧情分支的判定线", () => {
+  it("没有选择时,出口来自剧情的判定线", () => {
     const { s0, s1, s2, line, variables } = project();
     const c = shotCanvas(s0, { shots: [s0, s1, s2], storylines: [line], codex, variables });
     expect(c.nodes.filter((n) => n.band === "exit").map((n) => n.ref.id)).toEqual(["s1"]);

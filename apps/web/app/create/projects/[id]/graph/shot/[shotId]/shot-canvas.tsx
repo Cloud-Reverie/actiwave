@@ -328,6 +328,12 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
   const media = useBeatMedia(projectId, shown);
   const images = useBoardImages(projectId, shotId, shown, s.entities);
   const videos = useBoardVideos(projectId);
+  // AI 图片出好时,平台把先出好的那张写进画布(ADR-094):手上的内容还没有它,就重新拉一次
+  const { catchUp } = s;
+  const arrived = (shown?.board.nodes ?? []).flatMap((n) => (n.kind === "imageAi" && !n.picked ? images.aiNode(n.id).arrived ?? [] : [])).join();
+  useEffect(() => {
+    if (arrived) void catchUp().catch(() => undefined);
+  }, [arrived, catchUp]);
   /** 文件图片节点在素材库里的名字(弹层标题、连接栏) */
   const imageName = useCallback(
     (nodeId: string) => {
@@ -946,7 +952,7 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
   const videoMenuItems: FloatItem[] = videoMenu && videoMenuBeat
     ? [
         { key: "upload", label: "上传视频", note: "MP4（H.264 编码），80MB 以内；传完就用它", onSelect: () => beatVideoAction(videoMenu.beat, "upload") },
-        { key: "library", label: "从素材库选", note: "上传过的、采纳过的视频", onSelect: () => beatVideoAction(videoMenu.beat, "library") },
+        { key: "library", label: "从素材库选", note: "上传过的、生成过的视频", onSelect: () => beatVideoAction(videoMenu.beat, "library") },
         { key: "none", label: "不放视频", disabled: videoMenuState === "none", onSelect: () => beatVideoAction(videoMenu.beat, "none") },
         { key: "generated", label: "恢复用生成的视频", note: "播这一拍最新生成好的视频", disabled: videoMenuState === "generated", onSelect: () => beatVideoAction(videoMenu.beat, "generated") },
       ]
@@ -1462,7 +1468,7 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
       const st = images.aiNode(editRef.id);
       const owner = node?.kind === "imageAi" && node.owner ? node.owner : undefined;
       const no = owner ? beatIndex(owner.beatId) + 1 : 0;
-      const AI_STATUS = { empty: "还没出图", busy: "出图中", pick: "出了图，还没挑", picked: "已挑一张", failed: "上一轮没出来" } as const;
+      const AI_STATUS = { empty: "还没出图", busy: "出图中", picked: "有图了", failed: "上一轮没出来" } as const;
       meta = `${no > 0 ? `跟随第 ${no} 拍 · ${owner!.when === "end" ? "结束时" : "开始时"}的画面` : "不跟随哪一拍"} · ${AI_STATUS[st.status]}`;
       const target: GenTarget = { kind: "node", nodeId: editRef.id };
       primary = {
@@ -1602,7 +1608,7 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
             videoPicker.replace
               ? "点一段就换成它。也可以把 MP4 直接拖进来上传。"
               : videoPicker.beat
-                ? "点一段，这一拍就直接播它。想用之前某一轮生成的，先在任务队列采纳它。也可以把 MP4 直接拖进来上传。"
+                ? "点一段，这一拍就直接播它。之前几轮生成的也在里面。也可以把 MP4 直接拖进来上传。"
                 : "点一段就放成草稿。也可以把 MP4 直接拖进来上传。"
           }
           onClose={() => setVideoPicker(null)}

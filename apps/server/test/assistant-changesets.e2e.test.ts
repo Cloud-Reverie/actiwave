@@ -374,7 +374,7 @@ describe("结构改动", () => {
     expect((await graphOf(projectId)).graph).toEqual(before.graph);
   });
 
-  it("应用前别人在剧情分支页存过图:改动在最新的图上重放,两边的修改都在", async () => {
+  it("应用前别人在剧情页存过图:改动在最新的图上重放,两边的修改都在", async () => {
     const { projectId, threadId } = await fresh();
     script = calling([{ name: "story_edit", args: { edits: [{ action: "set_edge", from: "夜里点灯", to: "天亮", label: "等到天亮" }] } }]);
     await turn(threadId, "点灯到天亮的连线写上「等到天亮」");

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { EntityCard, Shot, type Graph } from "@actiwave/dsl";
-import { BACKDROP_PROMPT_GUARD, BACKDROP_PROMPT_LIMIT, backdropPrompt, chapterContext, lineContext, lineShotOrder } from "./backdrop-prompt";
+import { BACKDROP_PROMPT_GUARD, BACKDROP_PROMPT_LIMIT, backdropPrompt, chapterContext, lineContext } from "./backdrop-prompt";
+import { lineShotOrder } from "@actiwave/dsl";
 
 const base = {
   orientation: "landscape" as const,

@@ -7,6 +7,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import type { StorylineBackdrop } from "@actiwave/dsl";
+import { ASSISTANT_OUTSIDE } from "./contract/assistant";
 import { api } from "./client";
 import type {
   UsageReportQuery, LedgerQuery, ReconcileInput, ChannelMonthInput, MyUsageQuery,
@@ -37,10 +38,12 @@ import type {
   CodexLinkStatus,
   AssistantSettingsPatch,
   AssistantAuditQuery,
+  WikiQuestionQuery,
   AssistantChangeListQuery,
   AssistantPersonaSave,
   AssistantThreadListQuery,
   AssistantUsageQuery,
+  WorkProgressMark,
 } from "./contract";
 
 export const meQueryKey = ["me"] as const;
@@ -92,12 +95,25 @@ export function useLogin() {
   });
 }
 
+/** Wiki 里会变的数字(价格、套餐、开通方式);signedIn 变了要重读,enabled = 已经知道登录了没有 */
+export function useWikiFacts(signedIn: boolean, enabled = true) {
+  return useQuery({ queryKey: ["wiki-facts", signedIn], queryFn: () => api.wikiFacts(), enabled, staleTime: 60_000 });
+}
+
+/** 「开始创作」的开通页:要不要邀请码 */
+export function useCreatorJoin() {
+  return useQuery({ queryKey: ["creator-join"], queryFn: () => api.creatorJoin(), staleTime: 60_000 });
+}
+
 /** 自助开通创作者,成功后更新 me 缓存 */
 export function useBecomeCreator() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (input?: BecomeCreatorInput) => api.becomeCreator(input),
-    onSuccess: (user) => qc.setQueryData(meQueryKey, user),
+    onSuccess: async (user) => {
+      qc.setQueryData(meQueryKey, user);
+      await qc.invalidateQueries({ queryKey: ["can"] }); // 角色变了,页面权限重新查
+    },
   });
 }
 
@@ -265,8 +281,9 @@ export function useAdminDeleteRoleRule() {
 
 export const creatorProjectsQueryRoot = ["creator", "projects"] as const;
 
-export function useCreatorProjects(page: number, pageSize: number, filters:Pick<ProjectListQuery,"q"|"status"|"visibility"> = {}) {
+export function useCreatorProjects(page: number, pageSize: number, filters:Pick<ProjectListQuery,"q"|"status"|"visibility"> = {}, options: { enabled?: boolean } = {}) {
   return useQuery({
+    enabled: options.enabled ?? true,
     queryKey: [...creatorProjectsQueryRoot, "list", page, pageSize, filters],
     queryFn: () => api.creatorProjects({ page, pageSize, ...filters }),
   });
@@ -281,6 +298,8 @@ export const creatorProjectQueries = {
     queryOptions({ queryKey: [...creatorProjectsQueryRoot, id], queryFn: () => api.creatorProject(id) }),
   overview: (id: string) =>
     queryOptions({ queryKey: [...creatorProjectsQueryRoot, id, "overview"], queryFn: () => api.creatorOverview(id) }),
+  progress: (id: string) =>
+    queryOptions({ queryKey: [...creatorProjectsQueryRoot, id, "progress"], queryFn: () => api.creatorWorkProgress(id) }),
   graph: (id: string, storyline?: string) =>
     queryOptions({
       queryKey: [...creatorProjectsQueryRoot, id, "graph", storyline ?? "main"],
@@ -303,6 +322,48 @@ export const creatorProjectQueries = {
   frameWall: (id: string) =>
     queryOptions({ queryKey: [...creatorProjectsQueryRoot, id, "frame-wall"], queryFn: () => api.creatorFrameWall(id) }),
 };
+
+/** 作品做到哪儿了(ADR-094):侧栏、概览、发布页共用一份缓存;有拍在出图、做视频时隔几秒刷新 */
+export function useWorkProgress(id: string) {
+  return useQuery({
+    ...creatorProjectQueries.progress(id),
+    enabled: id.length > 0,
+    refetchInterval: (q) => (q.state.data?.shots.some((s) => s.beats.some((b) => b.busy)) ? 8000 : false),
+  });
+}
+
+/** 跳过一步,或记下刚从头试玩过草稿 */
+export function useMarkProgress(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: WorkProgressMark) => api.creatorMarkProgress(id, input),
+    onSuccess: (data) => qc.setQueryData(creatorProjectQueries.progress(id).queryKey, data),
+  });
+}
+
+/**
+ * 这几拍要花多少点、分成哪几类(「约 57 点」和开始前的确认,ADR-094):拿批量生成的汇总来算,只看不受理;
+ * 各拍的内容或设置变了会重新算。opts 是这一批临时换的额度池、出图模型。
+ */
+export function useBatchEstimate(
+  projectId: string,
+  kind: "frame" | "video",
+  items: Array<{ shotId: string; beatId: string }>,
+  opts: Pick<BoardBatchInput, "poolTypeId" | "frameModel"> = {},
+) {
+  const key = items.map((i) => `${i.shotId}/${i.beatId}`).join(" ");
+  return useQuery({
+    queryKey: [...creatorProjectsQueryRoot, projectId, "batch-estimate", kind, key, opts.poolTypeId ?? null, opts.frameModel ?? null],
+    queryFn: async () => {
+      const res = await api.creatorBoardBatch(projectId, { idempotencyKey: `estimate-${kind}`, kind, preview: true, items, ...opts });
+      return res.status === "summary" ? res : null;
+    },
+    enabled: projectId.length > 0 && items.length > 0,
+    placeholderData: keepPreviousData,
+    refetchOnWindowFocus: false,
+    staleTime: 30_000,
+  });
+}
 
 export function useCreatorOverview(id:string) {
   return useQuery({ ...creatorProjectQueries.overview(id), enabled: Boolean(id) });
@@ -422,6 +483,37 @@ export function useRemixWork() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: creatorProjectsQueryRoot });
       qc.invalidateQueries({ queryKey: ["works"] }); // 首页列表允许改编状态/新增改编品
+    },
+  });
+}
+
+/** 新手示例作品 */
+const sampleKey = ["creator", "sample"];
+export function useSampleWork(enabled = true) {
+  return useQuery({ queryKey: sampleKey, queryFn: () => api.sampleWork(), enabled, staleTime: 60_000 });
+}
+/** 打开示例作品(没有自己的一份就复制一份) */
+export function useOpenSampleWork() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.openSampleWork(),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: creatorProjectsQueryRoot });
+      qc.invalidateQueries({ queryKey: sampleKey });
+    },
+  });
+}
+const adminSampleKey = ["admin", "sample"];
+export function useAdminSampleWork() {
+  return useQuery({ queryKey: adminSampleKey, queryFn: () => api.adminSampleWork() });
+}
+export function useAdminSetSampleWork() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (projectId: string | null) => api.adminSetSampleWork(projectId),
+    onSuccess: (data) => {
+      qc.setQueryData(adminSampleKey, data);
+      qc.invalidateQueries({ queryKey: sampleKey });
     },
   });
 }
@@ -546,7 +638,7 @@ export function useCreatorCodexSetAnchor() {
 
 // ---------- 资产库(ADR-025) ----------
 
-/** 首帧墙数据:有进行中的任务时 5s 刷新一次,全部终态后停止 */
+/** 画面与视频数据:有进行中的任务时 5s 刷新一次,全部终态后停止 */
 /** 这一镜各个 AI 图片节点出过的各轮候选(第 2A 期);有候选在生成时每 4 秒刷新 */
 export function useCreatorNodeRounds(projectId: string, slug: string, enabled = true) {
   return useQuery({
@@ -571,7 +663,9 @@ export function useCreatorFrameWall(projectId: string) {
     refetchInterval: (q) => {
       const items = q.state.data?.items ?? [];
       const busy = items.some((i) =>
-        [i.video?.status, ...i.candidates.map((c) => c.status)].some((st) => st === "pending" || st === "generating"),
+        [i.video?.status, ...i.candidates.map((c) => c.status)].some((st) => st === "pending" || st === "generating") ||
+        // 图刚出好、首帧口还没跟上(先出好的那张由平台自动用上,ADR-094):再拉一次就有
+        (i.first.kind === "ai" && !i.first.picked && i.candidates.some((c) => c.status === "ready")),
       );
       return busy ? 5000 : false;
     },
@@ -579,7 +673,7 @@ export function useCreatorFrameWall(projectId: string) {
 }
 
 /**
- * 批量出首帧或生成视频(第 2A 期):preview 时只给汇总;受理后刷新首帧墙、任务队列和作品(批量可能新建了节点、记了选择)
+ * 批量出首帧或生成视频(第 2A 期):preview 时只给汇总;受理后刷新画面与视频、任务队列和作品(批量可能新建了节点、记了选择)
  */
 export function useCreatorBoardBatch(projectId: string) {
   const qc = useQueryClient();
@@ -953,10 +1047,10 @@ export function useAssistantPatchPrefs() {
     },
   });
 }
-/** 面板里这部作品的对话(进行中的) */
+/** 面板里的对话(进行中的):这部作品的;null = 不在作品里的 */
 export function useAssistantThreads(projectId: string | null) {
-  const q = { projectId: projectId ?? undefined };
-  return useQuery({ queryKey: assistantThreadsKey(q), queryFn: () => api.assistantThreads(q), enabled: !!projectId });
+  const q = { projectId: projectId ?? ASSISTANT_OUTSIDE };
+  return useQuery({ queryKey: assistantThreadsKey(q), queryFn: () => api.assistantThreads(q) });
 }
 /** 小秘书区:跨作品的对话列表 */
 export function useAssistantThreadList(q: AssistantThreadListQuery, enabled = true) {
@@ -1016,7 +1110,7 @@ export function useAssistantThread(id: string | null) {
 export function useAssistantCreateThread() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (projectId: string) => api.assistantCreateThread(projectId),
+    mutationFn: (projectId: string | null) => api.assistantCreateThread(projectId),
     onSuccess: () => qc.invalidateQueries({ queryKey: assistantThreadsRoot }),
   });
 }
@@ -1071,6 +1165,17 @@ export function useAdminAssistantRuns(q: AssistantAuditQuery) {
 }
 export function useAdminAssistantRun(id: string | null) {
   return useQuery({ queryKey: ["admin", "assistant", "run", id], queryFn: () => api.adminAssistantRun(id!), enabled: !!id });
+}
+/** 小秘书翻了 Wiki 没找到答案的问题 */
+export function useAdminWikiQuestions(q: WikiQuestionQuery) {
+  return useQuery({ queryKey: ["admin", "wiki", "questions", q], queryFn: () => api.adminWikiQuestions(q), placeholderData: keepPreviousData });
+}
+export function useAdminHandleWikiQuestion() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, handled }: { id: string; handled: boolean }) => api.adminHandleWikiQuestion(id, handled),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["admin", "wiki", "questions"] }),
+  });
 }
 export function useAdminAssistantSettings() {
   return useQuery({ queryKey: assistantAdminKey, queryFn: () => api.adminAssistantSettings(), refetchOnWindowFocus: false });

@@ -55,6 +55,38 @@
   border-radius: var(--r-md);
   background: var(--bg-island);
 }
+.paths-issues > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 24px;
+}
+.paths-issues dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 22px;
+  margin: 0;
+  font-size: 14px;
+}
+.paths-issues dl > div {
+  display: flex;
+  gap: 7px;
+}
+.paths-issues dt {
+  color: var(--ink-dim);
+}
+.paths-issues dd {
+  margin: 0;
+  font-weight: 700;
+}
+.paths-issues .bad dd {
+  color: var(--danger);
+}
+.paths-issues > p {
+  margin: 0;
+  font-size: 13.5px;
+}
 .paths-issues h2,
 .paths-table-head h2 {
   font-size: 16px;
@@ -122,10 +154,10 @@
   border-bottom: 0;
 }
 /* 窄屏:「选法」给够宽度,整张表在框里横向滑动,不再挤成一字一行 */
-.paths-table td:nth-child(2) {
+.paths-table td:nth-child(1) {
   min-width: 240px;
 }
-.paths-table td:nth-child(3) {
+.paths-table td:nth-child(2) {
   white-space: nowrap;
 }
 

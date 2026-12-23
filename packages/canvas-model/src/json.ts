@@ -1,7 +1,7 @@
 /**
  * 操作里的值都是 JSON:取值、比较、复制都按 JSON 语义来。
  * 「没有这个字段」和「值为 undefined」等价(JSON 序列化后都是没有这个键),和 null 不等价:
- * 例如 Beat.video 为 null 表示明确不放视频,没有这个字段表示沿用最新采纳的视频。
+ * 例如 Beat.video 为 null 表示明确不放视频,没有这个字段表示沿用最新生成好的视频。
  */
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 

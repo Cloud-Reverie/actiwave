@@ -28,7 +28,7 @@ import type { CodexAppearances, VariableUsage, VariableUsageByLine } from "@acti
 import {
   EntityCard, Graph, Project as ProjectT, Shot, withContentIds,
   cleanEntityPlayer, cleanEntityText, entityFactsLine, collectConditionVars, displayVar, extractMentions,
-  chapterCoverageIssues, validateChapters, validateGraph, validateProject, validateVariables,
+  blankGraph, chapterCoverageIssues, describeIssue, graphSaveIssues, playProblems, problemText, storyShotOrder, validateChapters, validateProject, validateVariables,
   MAIN_IMAGE_SLOT_ORDER, ProjectSelection as ProjectSelectionT, boardImageRefs, wiredBoardOf, type AssetRef, type Beat,
   CONTENT_LANGS, LANG_NAMES, langFallbacks, readLanguages, type LocalizableWork,
 } from "@actiwave/dsl";
@@ -666,22 +666,23 @@ export class ProjectsService {
     return { usage, byLine };
   }
 
-  /** 整图快照保存(ADR-016):validateGraph 结构校验 → 乐观锁 upsert;版本过期 409。 */
+  /** 整图快照保存(ADR-016):graphSaveIssues 结构校验(没写完的存得进去) → 乐观锁 upsert;版本过期 409。 */
   async saveGraph(user: AuthUser, id: string, storyline: string, input: GraphSaveInput): Promise<ProjectGraph> {
     if (!this.repo.inTransaction) return this.repo.transaction(id, repo => new ProjectsService(repo, this.llm).saveGraph(user, id, storyline, input));
     const row = await this.repo.findOwned(id, user.id);
     if (!row) throw new NotFoundException("作品不存在(或不属于你)");
     const shots = await this.allShots(id);
-    const issues = validateGraph(input.graph, {
+    const issues = graphSaveIssues(input.graph, {
       variables: (row.variables as ProjectDetail["variables"]) ?? [],
       shotIds: new Set(shots.map((s) => s.id)),
     });
     if (issues.length > 0) {
-      throw new BadRequestException(issues.map((i) => `${i.at}: ${i.message}`).join("; "));
+      const project = { codex: [], storylines: [{ id: storyline, title: storyline, graph: input.graph }], shots };
+      throw new BadRequestException(problemText(issues.map((i) => describeIssue(i, project))));
     }
-    // 保存前把当前态存入历史(manual 源;首建图无可记,直接写)
+    // 保存前把当前态存入历史(manual 源;第一次保存前只有自带的「开始」,无可记,直接写)
     const current = await this.repo.findGraphRow(id, storyline);
-    if (current) {
+    if (current && current.version > 0) {
       await this.repo.appendHistory(id, storyline, current.doc, { source: "manual", createdBy: user.id });
     }
     const saved = await this.repo.saveGraph(id, storyline, input.graph, input.baseVersion);
@@ -904,7 +905,7 @@ export class ProjectsService {
     do {
       slug = `line_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
     } while (existing.has(slug));
-    await this.repo.createStoryline(id, { slug, title: input.title, doc: { nodes: [], edges: [] } });
+    await this.repo.createStoryline(id, { slug, title: input.title, doc: blankGraph() });
     return { slug, title: input.title, version: 1, shotCount: 0 };
   }
 
@@ -971,11 +972,16 @@ export class ProjectsService {
     if (!row) throw new NotFoundException('作品不存在');
     if (row.revision !== input.baseRevision) this.editConflict(row.revision);
     const cards = await this.repo.listCodex(id);
+    // 没指定剧情线的主角:先用还空着、没人用的线(新作品自带的主线),没有再新建一条
+    const taken = new Set(input.candidates.flatMap((c) => (c.storyline ? [c.storyline] : [])));
+    const idle = (await this.repo.listStorylineRows(id))
+      .filter((l) => !taken.has(l.storylineSlug) && !((l.doc as { nodes?: Array<{ kind?: string }> } | null)?.nodes ?? []).some((n) => n.kind !== "start"))
+      .map((l) => l.storylineSlug);
     const candidates = [];
     for (const candidate of input.candidates) {
       const card = cards.find(c => c.slug === candidate.character);
       if (!card || card.type !== 'character') throw new BadRequestException('编排人物不存在');
-      const storyline = candidate.storyline ?? (await this.createStoryline(user, id, { title: card.name })).slug;
+      const storyline = candidate.storyline ?? idle.shift() ?? (await this.createStoryline(user, id, { title: card.name })).slug;
       candidates.push({ ...candidate, storyline });
     }
     return this.saveSelection(user, id, { candidates, ...(input.prompt ? { prompt: input.prompt } : {}) }, input.baseRevision);
@@ -1060,7 +1066,7 @@ export class ProjectsService {
     projectId: string,
     shots: Array<Pick<ShotDoc, "id" | "beats" | "board">>,
     codex?: EntityCard[],
-  ): Promise<Map<string, { thumbUrl: string | null; thumbAsset?: string; beats: BeatMedia[] }>> {
+  ): Promise<Map<string, { thumbUrl: string | null; thumbAsset?: string; beats: BeatMedia[]; frameUrls: Array<string | null> }>> {
     const rows = await this.repo.conn
       .select({ id: cAssets.id, kind: cAssets.kind, status: cAssets.status, adopted: cAssets.adopted, provenance: cAssets.provenance, meta: cAssets.meta, createdAt: cAssets.createdAt })
       .from(cAssets)
@@ -1105,19 +1111,20 @@ export class ProjectsService {
       const whole = !ref!.variant && !Array.isArray((row!.provenance as { items?: unknown } | null)?.items);
       return { url: storage.publicUrl(storageKey), ...(whole ? { asset: ref!.assetId } : {}) };
     };
-    // 每拍实际放的视频:拍上显式引用优先,null=明确不放,缺省沿用该拍最新已采纳 AI 视频
+    // 每拍实际放的视频:拍上显式引用优先,null=明确不放,缺省沿用该拍最新生成好的 AI 视频(生成好即采纳,ADR-094)
     const videoOf = (shotId: string, b: Pick<Shot, "beats">["beats"][number]): string | null =>
       b.video === null ? null : (b.video?.assetId ?? aiVideoOf.get(`${shotId}/${b.id}`) ?? null);
     const videoIds = shots.flatMap((sh) => sh.beats.flatMap((b) => videoOf(sh.id, b) ?? []));
     const posters = await posterUrls(this.repo.conn, videoIds);
     schedulePosters([...new Set(videoIds)].filter((id) => !posters.has(id)));
-    const out = new Map<string, { thumbUrl: string | null; thumbAsset?: string; beats: BeatMedia[] }>();
+    const out = new Map<string, { thumbUrl: string | null; thumbAsset?: string; beats: BeatMedia[]; frameUrls: Array<string | null> }>();
     for (const shot of shots) {
       const beats = shot.beats.map<BeatMedia>((b) => {
         if (videoOf(shot.id, b)) return "video";
         return frameUrlOf(`${shot.id}/${b.id}`) ? "frame" : "none";
       });
-      const media: { thumbUrl: string | null; thumbAsset?: string; beats: BeatMedia[] } = { thumbUrl: null, beats };
+      const frameUrls = shot.beats.map((b) => frameUrlOf(`${shot.id}/${b.id}`)?.url ?? null);
+      const media: { thumbUrl: string | null; thumbAsset?: string; beats: BeatMedia[]; frameUrls: Array<string | null> } = { thumbUrl: null, beats, frameUrls };
       for (const b of shot.beats) {
         const video = videoOf(shot.id, b);
         const poster = video ? posters.get(video) : undefined;
@@ -1213,9 +1220,13 @@ export class ProjectsService {
       shots: shots.map(({ revision, ...shot }) => shot),
       ...(chapters ? { chapters } : {}),
     });
-    const issues = [...validateProject(skeleton), ...(opts.publish ? chapterCoverageIssues(skeleton) : [])];
+    // 草稿没写到结局也能试玩(玩到哪算哪),发布要有结局、章节要归齐
+    const issues = opts.publish
+      ? [...validateProject(skeleton), ...chapterCoverageIssues(skeleton)]
+      : validateProject(skeleton).filter((i) => i.incomplete !== "ending");
     if (issues.length > 0) {
-      throw new BadRequestException(issues.slice(0, 3).map((i) => `${i.at}: ${i.message}`).join("; "));
+      const problems = playProblems(issues, skeleton);
+      throw new BadRequestException({ message: problemText(problems), problems });
     }
 
     // 2) 资产 URL 解析(槽位图组 + 单文件:封面/BGM)
@@ -1234,6 +1245,12 @@ export class ProjectsService {
       for (const s of MAIN_IMAGE_SLOT_ORDER) {
         const u = slotUrl(c, s);
         if (u) { portraitUrl = u; break; }
+      }
+      // 只定了长相、没出图组的人物用定妆照:选角卡和身份卡不能只剩一个字
+      const anchor = c.visual.anchor;
+      if (!portraitUrl && anchor) {
+        const urls = urlOf.get(anchor.assetId);
+        portraitUrl = urls?.get(anchor.variant ?? null) ?? urls?.get(null) ?? undefined;
       }
       return {
         id: c.id,
@@ -1255,10 +1272,15 @@ export class ProjectsService {
     ]);
     const coverUrl = row.coverAssetId ? singleUrls.get(row.coverAssetId) : undefined;
     const titleImageUrl = row.titleImageAssetId ? singleUrls.get(row.titleImageAssetId) : undefined;
-    const finalCover = coverUrl ?? playEntities.find((e) => e.type === "scene")?.portraitUrl;
 
     const playShots: Record<string, PlayShot> = {};
     const media = await this.shotMedia(projectId, shotDocs, cards);
+    // 没挑封面:先用场景图,没有就用故事里最先出现的那张画面(新手常常只出首帧,不出场景图)
+    const finalCover =
+      coverUrl ??
+      playEntities.find((e) => e.type === "scene")?.portraitUrl ??
+      storyShotOrder(graphs.map((g) => g.graph), shots.map((s) => s.id)).map((shot) => media.get(shot)?.thumbUrl).find(Boolean) ??
+      undefined;
     const videoUrls = await this.resolveBeatVideoUrls(projectId);
     // 拍上显式引用的视频(ADR-050):优先于按 provenance 找的 AI 视频;null = 明确不放
     const beatVideoIds = shots.flatMap((s) => [
@@ -1295,10 +1317,12 @@ export class ProjectsService {
       playShots[s.id] = {
         id: s.id,
         title: s.title,
-        beats: s.beats.map((b) => {
+        beats: s.beats.map((b, i) => {
           const videoUrl = beatVideoOf(s.id, b);
+          // 没有视频就显示首帧(ADR-094);有视频的不带,免得发布包和导出多装一份图
+          const frameUrl = videoUrl ? null : media.get(s.id)?.frameUrls[i];
           const voices = voicesOf(b);
-          return { ...bundleBeat(b), ...(videoUrl ? { videoUrl } : {}), ...(voices ? { voices } : {}) };
+          return { ...bundleBeat(b), ...(videoUrl ? { videoUrl } : {}), ...(frameUrl ? { frameUrl } : {}), ...(voices ? { voices } : {}) };
         }),
         // 待机画面另放 idles(解析成地址);选择卡里不再带原始引用
         choices: (s.choices ?? []).map(({ idle: _idle, ...card }) => card),
@@ -1593,7 +1617,9 @@ export class ProjectsService {
     const codex = await this.repo.listCodex(id), shotRows = await this.repo.listShotRows(id), lines = await this.repo.listStorylineRows(id);
     // 画布板(第 2A 期):已连线的部分进源快照,它引用的图收进这个版本的文件清单和快照素材,只供改编复制,不进发布包。
     // 发布时不能用的图(没就绪、删了、还在生成)不拦发布,这条线不进快照;能不能用和生成时取图同一条规则,文件要已登记
-    const boardRefIds = [...new Set(shotRows.flatMap(s => boardImageRefs(readShotDoc(s.id, { doc: s.doc, board: s.board }).board).map(r => r.assetId)))].filter(x => ASSET_ID_RE.test(x));
+    // 封面和标题图也可以直接用出好的画面(ADR-094):不用先采纳
+    const pictureIds = [owned.coverAssetId, owned.titleImageAssetId].filter((x): x is string => Boolean(x));
+    const boardRefIds = [...new Set([...pictureIds, ...shotRows.flatMap(s => boardImageRefs(readShotDoc(s.id, { doc: s.doc, board: s.board }).board).map(r => r.assetId))])].filter(x => ASSET_ID_RE.test(x));
     const boardRows = boardRefIds.length ? await this.repo.conn.select().from(cAssets).where(and(eq(cAssets.projectId, id), inArray(cAssets.id, boardRefIds))) : [];
     const boardFiles = await assetFileRows(this.repo.conn, boardRows.map(a => a.id));
     const fileOf = <F extends { assetId: string; slot: string }>(files: F[], assetId: string, slot?: string): F | undefined => {
@@ -1607,7 +1633,7 @@ export class ProjectsService {
     const snapshotBoards = new Map(shotRows.map(s => [s.id, wiredBoardOf(readShotDoc(s.id, { doc: s.doc, board: s.board }).board, boardUsable)]));
     const boardRequests = [...snapshotBoards.values()].flatMap(b => boardImageRefs(b));
     const adoptedAssets = await this.repo.conn.select().from(cAssets).where(and(eq(cAssets.projectId, id), eq(cAssets.status, 'ready'), eq(cAssets.adopted, true)));
-    const allAssets = [...adoptedAssets, ...boardRows.filter(a => !adoptedAssets.some(x => x.id === a.id) && boardRequests.some(r => r.assetId === a.id))];
+    const allAssets = [...adoptedAssets, ...boardRows.filter(a => !adoptedAssets.some(x => x.id === a.id) && (boardRequests.some(r => r.assetId === a.id) || (pictureIds.includes(a.id) && imageUsable(a))))];
     const allReferences = await assetFileRows(this.repo.conn, allAssets.map(a => a.id));
     // 纹样包素材(B2c)不属于作品资产,不参与下面的引用核对,另行绑定
     const packUrls = new Set(Object.values(bundle.skin?.assets ?? {}).flatMap(a => Object.values(a ?? {})));

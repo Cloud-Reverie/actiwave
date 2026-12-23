@@ -89,7 +89,7 @@ export default function AssistantChanges() {
                     <Chip row={r} />
                   </td>
                   <td className="ah-nowrap ah-right">
-                    <Link className={`btn btn-sm ${r.status === "pending" ? "btn-primary" : "btn-ghost"}`} href={threadHref(r.project.id, r.threadId)}>
+                    <Link className={`btn btn-sm ${r.status === "pending" ? "btn-primary" : "btn-ghost"}`} href={threadHref(r.project, r.threadId)}>
                       {r.status === "pending" ? "处理" : "查看"}
                     </Link>
                   </td>

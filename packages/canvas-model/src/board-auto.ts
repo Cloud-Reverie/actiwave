@@ -46,6 +46,13 @@ export function firstCharacterWithRef(beat: Beat, codex: readonly CardLike[]): {
   return undefined;
 }
 
+/** 本拍出场的人物(情节、说话人、台词里 @ 到的;说话人直接写名字的也算),按出现顺序,返回设定 id */
+export function beatCharacters(beat: Beat, codex: readonly CardLike[]): string[] {
+  const byToken = new Map(codex.flatMap((c) => [[c.name, c] as const, [c.id, c] as const]));
+  const cards = [...beatMentions(beat), ...beat.dialogue.map((l) => l.speaker)].flatMap((t) => byToken.get(t) ?? []);
+  return [...new Set(cards.filter((c) => c.type === "character").map((c) => c.id))];
+}
+
 /** 设定作为来源时用哪张图:指定了槽位取那个槽位的图,否则定妆照,没有时取第一张主图 */
 export function entityImageOf(card: Pick<EntityCard, "visual">, slot?: string): AssetRef | undefined {
   if (slot) {

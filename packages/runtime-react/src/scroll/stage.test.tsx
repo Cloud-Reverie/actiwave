@@ -25,7 +25,7 @@ const page = (theme: typeof deepsea | null) =>
 const count = (html: string, needle: string) => html.split(needle).length - 1;
 
 describe("主题背景（ADR-068）：各页按层组合", () => {
-  it("剧情分支画布（缺省 canvas）：远景、光、暗角，不加边饰、四角与浮动", () => {
+  it("剧情画布（缺省 canvas）：远景、光、暗角，不加边饰、四角与浮动", () => {
     const html = backdrop(deepsea);
     expect(html).toContain('data-stage="canvas"');
     for (const layer of ["data-stage-far", "data-stage-light", "data-stage-vignette"]) expect(html, layer).toContain(layer);

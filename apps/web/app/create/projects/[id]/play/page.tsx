@@ -1,18 +1,23 @@
 "use client";
 /**
  * 创作端草稿试玩页(ADR-028):实时读库的 playdata → ActiwavePlayer。
- * 存档 tag=draft(与已发布版本隔离);校验不过 400 时展示 issues 文案。
+ * 存档 tag=draft(与已发布版本隔离)。
+ * 还不能玩时(ADR-094):要改的地方一条条写成人话,点过去改;只是有几处没接完的,可以先玩写好的部分。
  * 顶部调试条:作品加了英文等语言时切试玩语言(ADR-074);「变量」面板可看当前变量并改值跳测(整改计划 3.1)。
  */
 import { useParams, useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import { api } from "@actiwave/api/client";
+import { api, ApiError } from "@actiwave/api/client";
+import { useMarkProgress } from "@actiwave/api/react";
+import { deadEnds, type PlayProblem } from "@actiwave/dsl";
 import {
   ActiwavePlayer,
   createLocalStorageSaveStorage,
 } from "@actiwave/runtime-react";
 import { BrandLogo } from "@/components/brand-logo";
+import { countOf, problemHref } from "@/lib/play-problems";
 import Link from "next/link";
+import { useEffect, useMemo, useState } from "react";
 import { Loading } from "@/components/loading";
 import { PlaytestDebug } from "@/components/playtest-vars";
 
@@ -24,8 +29,10 @@ export default function DraftPlayPage() {
   const {
     data: bundle,
     isLoading,
+    isFetching,
     isError,
     error,
+    refetch,
   } = useQuery({
     queryKey: ["creator", "projects", id, "playdata"],
     queryFn: () => api.creatorPlaydata(id),
@@ -33,6 +40,15 @@ export default function DraftPlayPage() {
     retry: false,
     refetchOnWindowFocus: false,
   });
+  const [partial, setPartial] = useState(false);
+  const loose = useMemo(() => (bundle ? deadEnds({ storylines: bundle.storylines, shots: Object.values(bundle.shots) }) : []), [bundle]);
+
+  // 能从头玩到尾的草稿打开了一次:概览的「试玩」算做过(先玩写好的部分不算)
+  const { mutate: mark } = useMarkProgress(id);
+  const whole = Boolean(bundle) && loose.length === 0;
+  useEffect(() => {
+    if (id && whole) mark({ action: "playtested" });
+  }, [id, whole, mark]);
 
   if (!id)
     return (
@@ -40,24 +56,19 @@ export default function DraftPlayPage() {
         <p className="form-error">缺少作品 id</p>
       </main>
     );
-  if (isLoading) return <Loading />;
+  // 改完回来时缓存里还是上一次的结果:等最新的到了再说能不能玩
+  if (isLoading || (isFetching && (isError || loose.length > 0) && !partial)) return <Loading />;
   if (isError || !bundle) {
-    return (
-      <main className="page draft-play-error">
-        <h2>暂时无法试玩</h2>
-        <p className="form-error">
-          {(error as Error)?.message || "内容校验未通过"}
-        </p>
-        <p className="hint">按提示在画布修复后再来试玩。</p>
-        <button
-          type="button"
-          className="graph-btn"
-          onClick={() => router.push(`/create/projects/${id}/overview`)}
-        >
-          返回作品概览
-        </button>
-      </main>
-    );
+    const problems = error instanceof ApiError ? error.problems : [];
+    return <NotReady id={id} problems={problems} message={(error as Error | null)?.message} onRetry={() => void refetch()} />;
+  }
+  if (loose.length > 0 && !partial) {
+    // 每条剧情线都有第一个分镜才玩得起来
+    const playable = bundle.storylines.every((line) => {
+      const start = line.graph.nodes.find((n) => n.kind === "start");
+      return start && line.graph.edges.some((e) => e.from === start.id);
+    });
+    return <NotReady id={id} problems={loose} onRetry={() => void refetch()} onPlay={playable ? () => setPartial(true) : undefined} />;
   }
 
   return (
@@ -72,5 +83,41 @@ export default function DraftPlayPage() {
       onExit={() => router.push(`/create/projects/${id}/overview`)}
       debug={(dbg) => <PlaytestDebug bundle={bundle} api={dbg} />}
     />
+  );
+}
+
+function NotReady({ id, problems, message, onRetry, onPlay }: { id: string; problems: PlayProblem[]; message?: string; onRetry: () => void; onPlay?: () => void }) {
+  return (
+    <main className="play-problems">
+      <div>
+        <h1>{problems.length === 0 ? "暂时不能试玩" : onPlay ? `故事还有${countOf(problems.length, "处")}没接完` : `还差${countOf(problems.length, "处")}就能试玩`}</h1>
+        <p>{problems.length === 0 ? message || "作品内容没有读出来，请稍后重试。" : onPlay ? "点右边的按钮直接过去改，也可以先玩写好的部分。" : "点右边的按钮直接过去改，改好再回来试玩。"}</p>
+        {problems.length > 0 && (
+          <ol>
+            {problems.map((p, i) => (
+              <li key={i}>
+                <span>
+                  <b>{p.title}</b>
+                  <small>{p.detail}</small>
+                </span>
+                <Link href={problemHref(id, p.target)}>{p.action}</Link>
+              </li>
+            ))}
+          </ol>
+        )}
+        <div className="play-problems-actions">
+          {onPlay ? (
+            <button type="button" className="primary" onClick={onPlay}>
+              先玩写好的部分
+            </button>
+          ) : (
+            <button type="button" className="primary" onClick={onRetry}>
+              重新试玩
+            </button>
+          )}
+          <Link href={`/create/projects/${id}/overview`}>返回概览</Link>
+        </div>
+      </div>
+    </main>
   );
 }

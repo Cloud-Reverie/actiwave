@@ -14,6 +14,8 @@ export interface SidebarItem {
   href?: string;
   matchPrefix: string;
   live: boolean;
+  /** 直接指定亮不亮(作品里的入口:下面还归着别的页面);缺省按 matchPrefix 对地址 */
+  active?: boolean;
   icon: ReactNode;
   /** 收成图标栏时图标下面的两字简称;缺省取 label 前两个字 */
   short?: string;
@@ -108,7 +110,8 @@ export function SidebarShell({
       } catch {}
       return !v;
     });
-  const active = [...items, ...secondaryItems]
+  const all = [...items, ...secondaryItems];
+  const active = all.find((i) => i.active)?.matchPrefix ?? all
     .filter(
       (i) =>
         i.live &&

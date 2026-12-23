@@ -95,7 +95,7 @@ export function AdminSidebar() {
         { label: "用量与对账", short: "用量", href: "/admin/llm/usage", matchPrefix: "/admin/llm/usage", live: true, icon: ICONS.usage },
         { label: "服务监控", short: "监控", href: "/admin/monitor", matchPrefix: "/admin/monitor", live: true, icon: ICONS.monitor },
         { label: "举报处理", short: "举报", href: "/admin/reports", matchPrefix: "/admin/reports", live: true, icon: ICONS.review },
-        { label: "运营工具", short: "运营", matchPrefix: "/admin/ops", live: false, icon: ICONS.ops },
+        { label: "运营工具", short: "运营", href: "/admin/ops", matchPrefix: "/admin/ops", live: true, icon: ICONS.ops },
       ]}
     />
   );

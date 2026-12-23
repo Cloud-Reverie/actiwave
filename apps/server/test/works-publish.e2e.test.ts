@@ -1,10 +1,13 @@
 import { freshEditRequest } from './helpers';
 import { beforeAll, afterAll, describe, expect, it } from "vitest";
+import { randomUUID } from "node:crypto";
 import postgres from "postgres";
 import { getOrnament } from "@actiwave/theme";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { createTestApp } from "./app";
 import { truncateUsers, uniqueUsername, saveShot } from "./helpers";
+import { CasbinService } from "../src/common/casbin/casbin.service";
+import { UsersRepository } from "../src/modules/users/users.repository";
 
 /**
  * 发布与消费域 e2e(ADR-028):剧情流/选角卡管理 → playdata 校验 → publish 版本快照 →
@@ -295,6 +298,40 @@ describe("发布与消费域(e2e,ADR-028)", () => {
     expect(list.items.find((w: { id: string }) => w.id === projectId).remixable).toBe(true);
   });
 
+  it("新手示例:管理员选一部,新人打开就得到自己的一份,再打开还是那一份;不能复制了就看不到(ADR-094)", async () => {
+    const boss = await app.inject({ method: "POST", url: "/api/auth/register", payload: { username: uniqueUsername("boss"), password: "password123" } });
+    await app.get(UsersRepository).grantRole(boss.json().user.id, "admin");
+    await app.get(CasbinService).reload();
+    const admin = { authorization: `Bearer ${boss.json().accessToken}` };
+    const newbie = { authorization: `Bearer ${await registerAndBecomeCreator(uniqueUsername("newbie"))}` };
+    const view = async () => (await app.inject({ method: "GET", url: "/api/creator/sample", headers: newbie })).json();
+    const open = () => app.inject({ method: "POST", url: "/api/creator/sample/open", headers: newbie });
+    const pick = (id: string | null, headers = admin) => app.inject({ method: "PUT", url: "/api/admin/sample", headers, payload: { projectId: id } });
+
+    expect(await view()).toEqual({ work: null });
+    expect((await open()).statusCode).toBe(404);
+    expect((await pick(projectId, newbie)).statusCode).toBe(403);
+    const set = await pick(projectId);
+    expect(set.statusCode, set.body).toBe(200);
+    expect(set.json().work).toMatchObject({ id: projectId, usable: true });
+    expect((await view()).work).toMatchObject({ id: projectId, title: "双视角测试", copyId: null });
+
+    const copy = await open();
+    expect(copy.statusCode, copy.body).toBe(200);
+    expect((await open()).json()).toEqual(copy.json());
+    expect((await view()).work.copyId).toBe(copy.json().projectId);
+    expect((await pg`select title, status, sample from c_projects where id = ${copy.json().projectId}`)[0]).toEqual({ title: "双视角测试·示例", status: "draft", sample: false });
+
+    // 自己的那一份是没公开的草稿,不能当示例;选错了,原来选的还在
+    expect((await pick(copy.json().projectId)).statusCode).toBe(409);
+    expect((await app.inject({ method: "GET", url: "/api/admin/sample", headers: admin })).json().work.id).toBe(projectId);
+    await pg`update c_projects set allow_remix = false where id = ${projectId}`;
+    expect(await view()).toEqual({ work: null });
+    expect((await app.inject({ method: "GET", url: "/api/admin/sample", headers: admin })).json().work).toMatchObject({ usable: false });
+    await pg`update c_projects set allow_remix = true where id = ${projectId}`;
+    expect((await pick(null)).json()).toEqual({ work: null });
+  });
+
   it("导出产物 done → works 列表/详情带 downloads(下载弹层数据源)", async () => {
     const created = await app.inject({
       method: "POST",
@@ -335,10 +372,33 @@ describe("发布与消费域(e2e,ADR-028)", () => {
     expect(latest.json().bundle.meta.title).toBe("双视角测试");
   });
 
-  it("offline → works 三端点全 404(列表/详情/bundle)", async () => {
+  it("封面直接用刚出好的首帧(ADR-094):没采纳过也能选,发布出去玩家看得到;没出好的不行", async () => {
+    const image = async (status: string) => {
+      const [id, blob] = [randomUUID(), randomUUID()];
+      await pg`insert into c_assets (id, project_id, kind, status, adopted, provenance, storage_key) values (${id}, ${projectId}, 'image', ${status}, false, ${pg.json({ beatId: "b_open" })}, ${`blobs/${id}.png`})`;
+      await pg`insert into c_blobs (id, backend, storage_key, sha256, size, mime, state) values (${blob}, 'local', ${`blobs/${id}.png`}, ${"0".repeat(64)}, 1, 'image/png', 'ready')`;
+      await pg`insert into c_asset_files (asset_id, slot, blob_id) values (${id}, '', ${blob})`;
+      return id;
+    };
+    const setCover = async (coverAssetId: string | null) =>
+      app.inject(await freshEditRequest(app, { method: "PATCH", url: `/api/creator/projects/${projectId}`, headers: auth(), payload: { coverAssetId } }));
+    expect((await setCover(await image("generating"))).statusCode).toBe(400);
+    const cover = await image("ready");
+    expect((await setCover(cover)).statusCode).toBe(200);
+    const pub = await app.inject(await freshEditRequest(app, { method: "POST", url: `/api/creator/projects/${projectId}/publish`, headers: auth(), payload: {} }));
+    expect(pub.statusCode, pub.body).toBe(201);
+    expect(pub.json().version).toBe(3);
+    const { bundle } = (await app.inject({ method: "GET", url: `/api/works/${projectId}/versions/latest/bundle` })).json();
+    expect(bundle.meta.coverUrl).toContain(`blobs/${cover}.png`);
+    expect((await app.inject({ method: "GET", url: `/api/creator/projects/${projectId}`, headers: auth() })).json()).toMatchObject({ status: "published", publishedVersion: 3 });
+    expect((await setCover(null)).statusCode).toBe(200);
+  });
+
+  it("offline → works 三端点全 404(列表/详情/bundle);详情里的已发布版本号还在", async () => {
     const off = await app.inject({ method: "POST", url: `/api/creator/projects/${projectId}/offline`, headers: auth(), payload: {} });
     expect(off.statusCode).toBe(200);
     expect(off.json().status).toBe("offline");
+    expect((await app.inject({ method: "GET", url: `/api/creator/projects/${projectId}`, headers: auth() })).json()).toMatchObject({ status: "offline", publishedVersion: 3 });
     expect((await app.inject({ method: "GET", url: "/api/works?limit=50" })).json().items).toHaveLength(0);
     expect((await app.inject({ method: "GET", url: `/api/works/${projectId}` })).statusCode).toBe(404);
     expect((await app.inject({ method: "GET", url: `/api/works/${projectId}/versions/1/bundle` })).statusCode).toBe(404);
@@ -406,7 +466,7 @@ describe("发布与消费域(e2e,ADR-028)", () => {
     }
   });
 
-  it("校验失败内容不可发布(空项目 → 400)", async () => {
+  it("空白作品自带一条只有「开始」的主线:读得出试玩数据(网页据此说还差什么),不可发布,400 里写明要改哪里", async () => {
     const created = await app.inject({
       method: "POST",
       url: "/api/creator/projects",
@@ -415,8 +475,11 @@ describe("发布与消费域(e2e,ADR-028)", () => {
     });
     const emptyId = created.json().id;
     const pd = await app.inject({ method: "GET", url: `/api/creator/projects/${emptyId}/playdata`, headers: auth() });
-    expect(pd.statusCode).toBe(400);
+    expect(pd.statusCode).toBe(200);
+    expect(pd.json().storylines).toMatchObject([{ id: "main", title: "主线", graph: { nodes: [{ id: "start", kind: "start" }], edges: [] } }]);
     const pub = await app.inject(await freshEditRequest(app, { method: "POST", url: `/api/creator/projects/${emptyId}/publish`, headers: auth(), payload: {} }));
     expect(pub.statusCode).toBe(400);
+    expect(pub.json().problems.map((p: { title: string }) => p.title)).toEqual(["「主线」还没有结局", "「主线」还没有分镜"]);
+    expect(pub.json().message).toContain("「主线」还没有结局：");
   });
 });

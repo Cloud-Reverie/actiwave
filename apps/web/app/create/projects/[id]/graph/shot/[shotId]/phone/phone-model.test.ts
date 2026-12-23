@@ -27,7 +27,6 @@ describe("beatStage", () => {
     const [b1, b2] = doc.beats;
     expect(beatStage(b1!, undefined)).toBe("blank");
     expect(beatStage(b1!, "frame")).toBe("frame");
-    expect(beatStage(b1!, "pick")).toBe("pick");
     expect(beatStage(b1!, "ready")).toBe("ready");
     expect(beatStage(b2!, "frame")).toBe("off");
     expect(beatStage(b2!, "busy")).toBe("busy");

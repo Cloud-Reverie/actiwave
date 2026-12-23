@@ -407,6 +407,20 @@
       "when": 1798045033294,
       "tag": "0057_assistant_compaction",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1798050711467,
+      "tag": "0058_new_creator",
+      "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1798050771467,
+      "tag": "0059_wiki_and_guide",
+      "breakpoints": true
     }
   ]
 }

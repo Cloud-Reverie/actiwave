@@ -6,6 +6,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import type { ProjectSelection, StorylineSummary, CodexEntityInfo } from "@actiwave/api";
 import { Modal } from "@/components/modal";
 import { Select } from "@/components/select";
+import { VoicePicker } from "@/components/voice-picker";
 import type { VarGroupView } from "./canvas-layout";
 
 /**
@@ -78,20 +79,25 @@ export function TextControls({
   );
 }
 
-/** 作品信息(标题/简介;hub 卡双击) */
+/** 作品信息(标题、简介、旁白的音色;点作品卡) */
 export function HubControls({
+  projectId,
   title: initialTitle,
   synopsis: initialSynopsis,
+  narratorVoice: initialVoice,
   busy,
   onCommit,
 }: {
+  projectId: string;
   title: string;
   synopsis: string | null;
+  narratorVoice: string | null;
   busy: boolean;
-  onCommit: (title: string, synopsis: string) => void;
+  onCommit: (title: string, synopsis: string, narratorVoice: string | null) => void;
 }) {
   const [title, setTitle] = useState(initialTitle);
   const [synopsis, setSynopsis] = useState(initialSynopsis ?? "");
+  const [voice, setVoice] = useState(initialVoice);
   return (
     <>
       <p className="graph-panel-hint">作品标题与一句话简介（列表页展示）。</p>
@@ -104,12 +110,16 @@ export function HubControls({
         value={synopsis}
         onChange={(e) => setSynopsis(e.target.value)}
       />
+      <div className="graph-panel-field">
+        旁白的音色（选了才能给旁白配音）
+        <VoicePicker projectId={projectId} value={voice} disabled={busy} onChange={setVoice} />
+      </div>
       <div className="graph-panel-actions">
         <button
           type="button"
           className="graph-btn primary"
-          disabled={busy || !title.trim() || (title === initialTitle && synopsis === (initialSynopsis ?? ""))}
-          onClick={() => onCommit(title.trim(), synopsis.trim())}
+          disabled={busy || !title.trim() || (title === initialTitle && synopsis === (initialSynopsis ?? "") && voice === initialVoice)}
+          onClick={() => onCommit(title.trim(), synopsis.trim(), voice)}
         >
           {busy ? "保存中…" : "保存到画布"}
         </button>

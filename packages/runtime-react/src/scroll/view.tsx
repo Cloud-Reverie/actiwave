@@ -39,7 +39,7 @@ export function ScrollBackdrop({
   coverUrl?: string | null;
   panorama?: string | null;
   look?: ScrollLook;
-  /** 主题背景用哪组层（ADR-068）：剧情分支画布与样式预览用 canvas，剧情回廊用 gallery */
+  /** 主题背景用哪组层（ADR-068）：剧情画布与样式预览用 canvas，剧情回廊用 gallery */
   stage?: StageLayerSet;
 }) {
   const ctx = useScrollLook();
@@ -288,7 +288,7 @@ export function StoryMapView<S extends ScrollNodeStatus>(props: StoryMapViewProp
     return () => ro.disconnect();
   }, [fit]);
 
-  // 滚轮：以指针为中心缩放，与剧情分支画布（React Flow）一致；平移靠拖动（非被动监听才能阻止页面滚动）
+  // 滚轮：以指针为中心缩放，与剧情画布（React Flow）一致；平移靠拖动（非被动监听才能阻止页面滚动）
   useEffect(() => {
     const el = box.current;
     if (!el || !interactive) return;
@@ -487,7 +487,7 @@ export function fitPan(start: number, size: number, k: number, viewport: number,
 }
 
 /**
- * 滚轮缩放：以指针为中心，指针下的那一点缩放前后不动。步长与剧情分支画布（React Flow / d3-zoom）相同：
+ * 滚轮缩放：以指针为中心，指针下的那一点缩放前后不动。步长与剧情画布（React Flow / d3-zoom）相同：
  * 像素模式每 100 像素约 15%，按行滚动的鼠标每格约 15%，触控板捏合（浏览器给的是 Ctrl + 滚轮）放大十倍。
  * 横向滚动不处理（画布那边同样只认纵向），横向浏览靠拖动。
  */

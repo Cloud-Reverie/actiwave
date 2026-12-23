@@ -337,10 +337,10 @@
     min-width: 0;
     gap: 6px;
   }
-  .wz-steps li:not(.active) .wz-step-label {
+  .wz-steps li:not([aria-current="step"]) .wz-step-label {
     display: none;
   }
-  .wz-steps li.active .wz-step-label {
+  .wz-steps li[aria-current="step"] .wz-step-label {
     font-size: 13px;
     font-weight: 600;
   }
@@ -556,7 +556,7 @@
   }
 }
 
-/* ======================= 剧情分支:大纲视图与画布触控(阶段 3) ======================= */
+/* ======================= 剧情:大纲视图与画布触控(阶段 3) ======================= */
 .graph-canvas {
   position: relative;
 }
@@ -789,7 +789,7 @@
     flex: 1 1 auto;
     min-width: 0;
   }
-  /* 有视图切换（剧情分支、分镜）时航标岛独占第一行，胶囊才放得下线名 */
+  /* 有视图切换（剧情、分镜）时航标岛独占第一行，胶囊才放得下线名 */
   .canvas-workspace-bar:has(.canvas-view-switch) > div.canvas-bar-nav:first-child {
     flex-basis: 100%;
   }

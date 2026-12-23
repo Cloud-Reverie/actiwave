@@ -13,12 +13,9 @@ export type NavIconName =
   | "assets"
   | "templates"
   | "overview"
-  | "structure"
   | "codex"
   | "graph"
   | "frames"
-  | "paths"
-  | "translate"
   | "publish";
 
 const PATHS: Record<NavIconName, ReactNode> = {
@@ -74,20 +71,11 @@ const PATHS: Record<NavIconName, ReactNode> = {
       <path d="M5 17.5a2 2 0 0 1 2-2h11.5" />
     </>
   ),
-  // 作品概览:仪表盘
+  // 概览:一页摘要
   overview: (
     <>
       <rect x="4" y="4" width="16" height="16" rx="3" />
       <path d="M8 9h8M8 13h5" />
-    </>
-  ),
-  // 作品结构:层级树
-  structure: (
-    <>
-      <rect x="9" y="3.5" width="6" height="4.5" rx="1" />
-      <rect x="3.5" y="16" width="6" height="4.5" rx="1" />
-      <rect x="14.5" y="16" width="6" height="4.5" rx="1" />
-      <path d="M12 8v4M6.5 16v-2a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v2" />
     </>
   ),
   // 人物与场景:人像
@@ -97,7 +85,7 @@ const PATHS: Record<NavIconName, ReactNode> = {
       <path d="M5 20c1.5-4 4-6 7-6s5.5 2 7 6" />
     </>
   ),
-  // 剧情分支:分叉的节点
+  // 剧情:分叉的节点
   graph: (
     <>
       <circle cx="6" cy="6" r="2.2" />
@@ -106,31 +94,15 @@ const PATHS: Record<NavIconName, ReactNode> = {
       <path d="M8 7l8 1.5M7 8l4 8M17 11l-4 5" />
     </>
   ),
-  // 首帧墙:四宫格
+  // 画面与视频:一张图
   frames: (
     <>
-      <rect x="3.5" y="5" width="7.5" height="6" rx="1.2" />
-      <rect x="13" y="5" width="7.5" height="6" rx="1.2" />
-      <rect x="3.5" y="13" width="7.5" height="6" rx="1.2" />
-      <rect x="13" y="13" width="7.5" height="6" rx="1.2" />
+      <rect x="3.5" y="4.5" width="17" height="15" rx="2.5" />
+      <circle cx="9" cy="10" r="1.6" />
+      <path d="m4.5 17.5 4.5-4 3 2.5 4-4.5 4 4.5" />
     </>
   ),
-  // 路径表:起点到多个终点的路线
-  paths: (
-    <>
-      <circle cx="5" cy="12" r="2" />
-      <path d="M7 12h3c2 0 2.5-5 5-5h2M10 12c2 0 2.5 5 5 5h2" />
-      <path d="m17 5 2 2-2 2M17 15l2 2-2 2" />
-    </>
-  ),
-  // 翻译:文 / A
-  translate: (
-    <>
-      <path d="M4 6h9M8.5 4v2M6 6c.5 3 2.5 5.5 5 7M11 6c-.7 3.2-3 6-6.5 7.5" />
-      <path d="M12.5 20l3.5-8 3.5 8M13.6 17.5h4.8" />
-    </>
-  ),
-  // 发布作品:向上的箭头
+  // 发布:向上的箭头
   publish: <path d="M12 16V4M7 9l5-5 5 5M5 20h14" />,
 };
 

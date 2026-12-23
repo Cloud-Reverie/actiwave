@@ -12,6 +12,9 @@ import { AssistantAssets } from "./assets";
 import { AssistantCompactor } from "./compaction";
 import { AssistantRunner } from "./runner";
 import { WorkSnapshots } from "./work";
+import { AssistantWiki } from "./wiki";
+import { WikiQuestions } from "../wiki/wiki-questions";
+import { WikiService } from "../wiki/wiki.service";
 
 /**
  * 小秘书的循环和它用到的服务(ADR-090):对话接口(AssistantModule)和 worker 进程(AssistantWorkerModule)共用。
@@ -20,7 +23,7 @@ import { WorkSnapshots } from "./work";
  */
 @Module({
   imports: [LlmModule, ProjectsModule, DraftsModule, AssetsModule, CodexLinkModule],
-  providers: [AssistantRunner, AssistantCompactor, ChangesetService, ActionService, MediaActions, AssistantDrafts, AssistantAssets, WorkSnapshots],
+  providers: [AssistantRunner, AssistantCompactor, ChangesetService, ActionService, MediaActions, AssistantDrafts, AssistantAssets, AssistantWiki, WikiQuestions, WikiService, WorkSnapshots],
   exports: [LlmModule, CodexLinkModule, AssistantRunner, ChangesetService, ActionService, MediaActions, AssistantDrafts, AssistantAssets, WorkSnapshots],
 })
 export class AssistantCoreModule {}

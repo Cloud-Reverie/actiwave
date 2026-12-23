@@ -11,6 +11,7 @@
  */
 export * from "./common";
 export * from "./creator";
+export * from "./work-steps";
 export * from "./wizard";
 export * from "./themes";
 export * from "./localizations";
@@ -32,5 +33,6 @@ export * from "./files";
 export * from "./drafts";
 export * from "./assistant";
 export * from "./codex-link";
+export * from "./wiki";
 export * from "./zod-messages";
 export * from "./price-table";

@@ -18,7 +18,10 @@ import {
 import type { ProjectSummary, ProjectDetail, ProjectListQuery } from "@actiwave/api";
 import { readGenDefaults } from "@actiwave/api";
 import { readChapters } from "./chapters";
-import { readLanguages } from "@actiwave/dsl";
+import { blankGraph, readLanguages } from "@actiwave/dsl";
+
+/** 剧情线的固定顺序:作品自带的主线在前,后来加的按新建先后(slug 里带着新建时刻) */
+export const storylineOrder = [sql`(${cStoryboardMaps.storylineSlug} <> 'main')`, asc(cStoryboardMaps.storylineSlug)];
 
 /**
  * 创作端作品仓库:单表 CRUD + owner 归属过滤(资源级隔离与列级过滤同一处)。
@@ -108,20 +111,24 @@ export class ProjectsRepository {
     return row;
   }
 
+  /** 新建空白作品,同时建好带「开始」的主线(ADR-094)。主线的版本记 0:还没保存过,第一次保存带 baseVersion=0 */
   async create(input: {
     ownerId: string;
     title: string;
     synopsis: string | null;
   }): Promise<CProjectRow> {
-    const [row] = await this.conn
-      .insert(cProjects)
-      .values({
-        ownerId: input.ownerId,
-        title: input.title,
-        synopsis: input.synopsis,
-      })
-      .returning();
-    return row!;
+    return this.conn.transaction(async (tx) => {
+      const [row] = await tx
+        .insert(cProjects)
+        .values({
+          ownerId: input.ownerId,
+          title: input.title,
+          synopsis: input.synopsis,
+        })
+        .returning();
+      await tx.insert(cStoryboardMaps).values({ projectId: row!.id, storylineSlug: "main", title: "主线", doc: blankGraph(), version: 0 });
+      return row!;
+    });
   }
 
   async update(
@@ -171,7 +178,7 @@ export class ProjectsRepository {
 
   // ---------- 剧情流(ADR-028):一线一行 (project_id, storyline_slug) ----------
 
-  /** 剧情流行全量(storylineSlug 升序 = 稳定排序;按 updatedAt 会随改名/保存漂移致画布跳线) */
+  /** 剧情流行全量(固定顺序 storylineOrder;按 updatedAt 会随改名/保存漂移致画布跳线) */
   async listStorylineRows(projectId: string): Promise<
     { storylineSlug: string; title: string; doc: unknown; layout: unknown; backdrop: StorylineBackdropRef | null; version: number }[]
   > {
@@ -186,7 +193,7 @@ export class ProjectsRepository {
       })
       .from(cStoryboardMaps)
       .where(eq(cStoryboardMaps.projectId, projectId))
-      .orderBy(asc(cStoryboardMaps.storylineSlug));
+      .orderBy(...storylineOrder);
   }
 
   /** 单条剧情流行(未建返回 undefined) */
@@ -201,7 +208,7 @@ export class ProjectsRepository {
     return row;
   }
 
-  /** 新建剧情流(空图起步;slug 由 service 生成保证唯一) */
+  /** 新建剧情流(slug 由 service 生成保证唯一) */
   async createStoryline(
     projectId: string,
     input: { slug: string; title: string; doc: unknown },
@@ -242,7 +249,7 @@ export class ProjectsRepository {
   }
 
   /**
-   * 整图保存(乐观锁,ADR-016):baseVersion=0 且行不存在 → 插入 version=1;
+   * 整图保存(乐观锁,ADR-016):baseVersion=0:行不存在 → 插入 version=1;新作品自带的主线(version=0,还没保存过)→ 更新成 1;
    * 行存在且 version 与 baseVersion 相等 → 更新并 +1;否则(过期/误判无图)返回 undefined → service 409。
    */
   async saveGraph(
@@ -684,5 +691,6 @@ function toProjectDetail(row: CProjectRow): ProjectDetail {
     chapters: readChapters(row.chapters),
     languages: readLanguages(row.languages),
     genDefaults: readGenDefaults(row.genDefaults),
+    publishedVersion: row.publishedVersion,
   };
 }

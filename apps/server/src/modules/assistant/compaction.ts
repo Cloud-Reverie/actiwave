@@ -40,7 +40,8 @@ export interface CompactJob {
   modelOf(candidate: KernelCandidate, maxTokens: number): KernelModel;
   /** 走我的 Codex:只用这一轮对话的模型 */
   local: boolean;
-  edit: EditState;
+  /** 还没应用的改动;不在作品里的对话为 null */
+  edit: EditState | null;
   signal: AbortSignal;
   charged(row: CAiLedgerRow): Promise<void>;
 }
@@ -83,17 +84,20 @@ export class AssistantCompactor {
   /** 代替较早对话的那条消息:摘要加上作品现在的样子、还没应用的改动和备忘 */
   private async head(job: CompactJob, summary: string, rows: readonly HistoryRow[], maxContext: number): Promise<{ head: string; memo: string }> {
     const { userId, projectId } = job.run;
+    const previous = job.current?.head ?? null;
+    // 不在作品里的对话(ADR-094)没有作品上下文、备忘和改动,只留摘要和原话
+    if (!projectId || !job.edit) return { head: compactionHead({ summary, rows, previous, workContext: "", pending: [] }), memo: "" };
     const [work, [control], [memoRow]] = await Promise.all([
-      this.works.load(userId, projectId!),
+      this.works.load(userId, projectId),
       db.select({ settings: cAssistantControl.settings }).from(cAssistantControl).where(eq(cAssistantControl.id, "global")),
-      db.select({ memo: cAssistantMemos.memo }).from(cAssistantMemos).where(and(eq(cAssistantMemos.userId, userId), eq(cAssistantMemos.projectId, projectId!))),
+      db.select({ memo: cAssistantMemos.memo }).from(cAssistantMemos).where(and(eq(cAssistantMemos.userId, userId), eq(cAssistantMemos.projectId, projectId))),
     ]);
     const memo = memoRow?.memo ?? "";
     const maxTokens = Math.min(readSettings(control?.settings).settings.fullWorkContextTokens, maxContext);
     const workContext = buildWorkContext({ script: work.script, overview: () => workOverview({}, { project: work.project }).text, maxTokens, when: "整理这个对话时" }).text;
     const changes = describeChanges(job.edit.base, job.edit.work, job.edit.staged).map((c) => `- ${[c.group.title, c.where, c.field].filter(Boolean).join(" · ")}`);
     const pending = changes.length > PENDING_MAX ? [...changes.slice(0, PENDING_MAX), `- 等共 ${changes.length} 处`] : changes;
-    return { head: compactionHead({ summary, rows, previous: job.current?.head ?? null, workContext, pending, memo: memoBlock(memo) }), memo };
+    return { head: compactionHead({ summary, rows, previous, workContext, pending, memo: memoBlock(memo) }), memo };
   }
 
   /** 调模型写摘要:依次试候选,渠道没收下才换下一个;没写成返回 null */

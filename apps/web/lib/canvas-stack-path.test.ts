@@ -5,7 +5,7 @@ describe("deriveCanvasStack 由 URL 推导画布栈", () => {
   it("作品结构是栈底", () => {
     expect(deriveCanvasStack("/create/projects/p1")).toMatchObject({ depth: 0, layers: [{ kind: "project", url: "/create/projects/p1" }] });
   });
-  it("分镜在剧情分支之上", () => {
+  it("分镜在剧情之上", () => {
     const { layers, depth } = deriveCanvasStack("/create/projects/p1/graph/shot/s9");
     expect(depth).toBe(2);
     expect(layers.map((l) => l.kind)).toEqual(["project", "graph", "shot"]);

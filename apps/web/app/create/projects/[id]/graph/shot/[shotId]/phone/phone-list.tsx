@@ -41,7 +41,7 @@ export function PhoneList() {
   if (sorting) return <SortList onDone={() => setSorting(false)} />;
   return (
     <>
-      <TopBar back="返回剧情分支" onBack={phone.nav.toGraph} title={phone.title} sub={[phone.lineTitle, `${shot.beats.length} 拍`, `${secs(total)} 秒`].filter(Boolean).join(" · ")}>
+      <TopBar back="返回剧情" onBack={phone.nav.toGraph} title={phone.title} sub={[phone.lineTitle, `${shot.beats.length} 拍`, `${secs(total)} 秒`].filter(Boolean).join(" · ")}>
         <SaveButton onClick={() => setSheet({ kind: "restore" })} />
         <IconButton icon="more" label="更多" onClick={() => setSheet({ kind: "more" })} />
       </TopBar>
@@ -228,18 +228,12 @@ function BeatStep({ beat, index, onPort }: { beat: Beat; index: number; onPort: 
               <p className="shp-note">关掉页面也会继续，好了会通知你</p>
             </div>
           )}
-          {!locked && (stage === "blank" || stage === "frame" || stage === "pick") && (
+          {!locked && (stage === "blank" || stage === "frame") && (
             <div className="shp-next">
-              {stage === "pick" && first && "node" in first ? (
-                <button type="button" className="shp-sm" onClick={() => nav.open({ kind: "image", id: first.node })}>
-                  挑首帧
+              {stage === "blank" && canFirst && (
+                <button type="button" className="shp-sm" onClick={() => (first && "node" in first ? nav.open({ kind: "image", id: first.node }) : onPort({ beat: beat.id, port: "first" }))}>
+                  {first ? "看首帧" : "接首帧"}
                 </button>
-              ) : (
-                stage === "blank" && canFirst && (
-                  <button type="button" className="shp-sm" onClick={() => (first && "node" in first ? nav.open({ kind: "image", id: first.node }) : onPort({ beat: beat.id, port: "first" }))}>
-                    {first ? "看首帧" : "接首帧"}
-                  </button>
-                )
               )}
               <button type="button" className="shp-sm go" onClick={() => gen.run(target)}>
                 生成视频

@@ -8,6 +8,7 @@ import { creatorProjectQueries } from "@actiwave/api/react";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { IconSearch } from "@/components/icons";
 import { searchWork, WORK_SEARCH_KIND_LABEL } from "@/lib/work-search";
 
 export function WorkSearch({ projectId }: { projectId: string }) {
@@ -91,7 +92,7 @@ export function WorkSearch({ projectId }: { projectId: string }) {
         }}
       />
       <button type="submit" aria-label="搜索">
-        ⌕
+        <IconSearch size={15} />
       </button>
       {show && (
         <div className="work-search-panel">

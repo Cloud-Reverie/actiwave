@@ -72,7 +72,7 @@ ADR-047。四端共用一套代码，界面就是 `ActiwavePlayer`：
 
 ## Bundle 组装
 
-服务端 `ProjectsService.assemblePlayBundle`：全量校验 → 解析设定卡槽位 URL → 每拍取最新已采纳视频 → 选角卡解析 → 封面（`coverAssetId` 优先，否则首个场景定场图）→ 作品主题（`normalizeTheme` 归一）、回廊设置、编辑器排布与分镜首帧缩略图（可选字段，ADR-053）。草稿试玩实时组装；发布时组装结果写入 `c_project_versions`（同时保存可编辑源快照与文件清单，见 [protocols/publication.md](../protocols/publication.md)）。
+服务端 `ProjectsService.assemblePlayBundle`：全量校验 → 解析设定卡槽位 URL → 每拍取最新一段生成好的视频，没有视频的拍带首帧 `frameUrl`（播放器整幅显示首帧、不叠立绘，ADR-094）→ 选角卡解析 → 封面（`coverAssetId` 优先，否则首个场景定场图）→ 作品主题（`normalizeTheme` 归一）、回廊设置、编辑器排布与分镜首帧缩略图（可选字段，ADR-053）。草稿试玩实时组装；发布时组装结果写入 `c_project_versions`（同时保存可编辑源快照与文件清单，见 [protocols/publication.md](../protocols/publication.md)）。
 
 ## 导出（电脑端独立应用）
 

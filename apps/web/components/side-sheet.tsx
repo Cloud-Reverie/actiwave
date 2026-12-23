@@ -76,8 +76,9 @@ export function SideSheet({
           <DraftSettledContext.Provider value={() => setChanged(false)}>
             <div
               className="side-sheet-body"
-              onChangeCapture={() => setChanged(true)}
-              onInputCapture={() => setChanged(true)}
+              // 只在冒泡阶段记「改过了」:捕获阶段先改状态会触发一次重渲染,把受控输入框打回旧值,第一个字就丢了(P-145)
+              onChange={() => setChanged(true)}
+              onInput={() => setChanged(true)}
             >
               {children}
             </div>

@@ -3,7 +3,7 @@
  * 构图要求沿用纹样包全景(B2c):远景长卷、中间一条开阔留白给剧情节点、低对比偏暗、不出文字与人物。
  * 不调模型改写:同一条线拼出的提示词稳定,作者可以用「补充描述」微调。
  */
-import { BACKDROP_SIZE, type BackdropOrientation, type EntityCard, type Graph, type Shot } from "@actiwave/dsl";
+import { BACKDROP_SIZE, lineShotOrder, storyShotOrder, type BackdropOrientation, type EntityCard, type Graph, type Shot } from "@actiwave/dsl";
 
 /** 渠道上限 2000 字;护栏固定放在最后 */
 export const BACKDROP_PROMPT_LIMIT = 2000;
@@ -24,27 +24,6 @@ export interface BackdropPromptInput {
   note?: string | null;
 }
 
-/** 本线的分镜按从开始顺着连线往后的顺序排(走不到的放最后),去重 */
-export function lineShotOrder(graph: Graph): string[] {
-  const start = graph.nodes.find((n) => n.kind === "start");
-  const order = start ? [start.id] : [];
-  const seen = new Set(order);
-  for (let i = 0; i < order.length; i++)
-    for (const e of graph.edges)
-      if (e.from === order[i] && !seen.has(e.to)) {
-        seen.add(e.to);
-        order.push(e.to);
-      }
-  for (const n of graph.nodes) if (!seen.has(n.id)) order.push(n.id);
-  const byId = new Map(graph.nodes.map((n) => [n.id, n]));
-  const shots: string[] = [];
-  for (const id of order) {
-    const n = byId.get(id);
-    if (n && n.kind !== "start" && !shots.includes(n.shot)) shots.push(n.shot);
-  }
-  return shots;
-}
-
 /** 本线的经过与地点:分镜简介(没有就用意图、标题),拍描述里提到的地点按第一次出现排 */
 export function lineContext(graph: Graph, shots: Shot[], codex: EntityCard[]): Pick<BackdropPromptInput, "summaries" | "scenes"> {
   const byId = new Map(shots.map((s) => [s.id, s]));
@@ -58,7 +37,7 @@ export function lineContext(graph: Graph, shots: Shot[], codex: EntityCard[]): P
 export function chapterContext(graphs: Graph[], shots: Shot[], codex: EntityCard[], chapterId: string): Pick<BackdropPromptInput, "summaries" | "scenes"> {
   const mine = shots.filter((s) => s.chapter === chapterId);
   const byId = new Map(mine.map((s) => [s.id, s]));
-  const order = [...new Set([...graphs.flatMap(lineShotOrder), ...mine.map((s) => s.id)])];
+  const order = storyShotOrder(graphs, mine.map((s) => s.id));
   return contextOf(order.flatMap((id) => (byId.has(id) ? [byId.get(id)!] : [])), codex);
 }
 

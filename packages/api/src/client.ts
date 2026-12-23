@@ -210,6 +210,10 @@ import {
   type WorkManifest,
   worksRemixEndpoint,
   WorksRemixResponseSchema,
+  SampleWorkViewSchema,
+  type SampleWorkView,
+  AdminSampleWorkSchema,
+  type AdminSampleWork,
   StorylinesViewSchema,
   StorylineSummarySchema,
   WorksListItemSchema,
@@ -218,7 +222,7 @@ import {
   GraphHistoryItemSchema,
   GraphLayoutSchema,
   ShotSummarySchema,
-  ProjectDetailSchema, ProjectOverviewSchema, creatorProjectOverviewEndpoint, type ProjectOverview, type ProjectListQuery,
+  ProjectDetailSchema, ProjectOverviewSchema, creatorProjectOverviewEndpoint, type ProjectOverview, WorkProgressSchema, workProgressEndpoint, workProgressMarkEndpoint, type WorkProgress, type WorkProgressMark, type ProjectListQuery,
   ProjectGraphSchema,
   ProjectSummarySchema,
   PagedSchema,
@@ -231,6 +235,17 @@ import {
   authLoginEndpoint,
   authRegisterEndpoint,
   becomeCreatorEndpoint,
+  creatorJoinEndpoint,
+  CreatorJoinSchema,
+  wikiFactsEndpoint,
+  WikiFactsSchema,
+  WikiQuestionPageSchema,
+  WikiQuestionSchema,
+  type WikiFactsDto,
+  type WikiQuestion,
+  type WikiQuestionPage,
+  type WikiQuestionQuery,
+  type CreatorJoin,
   changePasswordEndpoint,
   meEndpoint,
   roleCreateEndpoint,
@@ -340,8 +355,7 @@ import {
   type VoiceBatchResult,
   assetBeatListEndpoint,
   frameWallEndpoint,
-  FrameWallItemSchema,
-  FrameWallUnreadableSchema,
+  FrameWallSchema,
   beatVideoGenerateEndpoint,
   nodeImageGenerateEndpoint,
   nodeRoundsEndpoint,
@@ -367,6 +381,7 @@ import {
   AssetFileSchema,
   AssetFolderSchema,
 } from "./contract";
+import type { PlayProblem } from "@actiwave/dsl";
 import type { PlayBundle } from "@actiwave/runtime-core";
 import type {
   BoardBatchInput,
@@ -374,8 +389,7 @@ import type {
   BoardGenerateInput,
   BoardGenerateResult,
   NodeRound,
-  FrameWallItem,
-  FrameWallUnreadable,
+  FrameWall,
   VideoModelOption,
   ImageModelOption,
   AssetInfo,
@@ -422,14 +436,17 @@ export class ApiError extends Error {
   readonly detail: string;
   /** 「我的 Codex」失败时才有 */
   readonly localModel?: LocalModelProblem;
+  /** 试玩、发布被拦时要改的地方(ADR-094) */
+  readonly problems: PlayProblem[];
 
-  constructor(status: number, message: string, issues: ApiIssue[] = [], localModel?: LocalModelProblem) {
+  constructor(status: number, message: string, issues: ApiIssue[] = [], localModel?: LocalModelProblem, problems: PlayProblem[] = []) {
     super(friendlyApiMessage(status, message));
     this.name = "ApiError";
     this.status = status;
     this.issues = issues;
     this.detail = message;
     if (localModel) this.localModel = localModel;
+    this.problems = problems;
   }
 }
 
@@ -516,6 +533,7 @@ export function getApiConfig(): Readonly<ApiClientConfig> {
 interface ErrorBody {
   message?: unknown;
   issues?: Array<{ path?: unknown; message?: unknown }>;
+  problems?: PlayProblem[];
 }
 
 /** 查询参数:去掉空值后按 URLSearchParams 编码 */
@@ -592,7 +610,7 @@ async function handleResponse<T>(res: Response): Promise<T> {
           message: String(i?.message ?? ""),
         }))
       : [];
-    throw new ApiError(res.status, message, issues, localModelProblemOf(data));
+    throw new ApiError(res.status, message, issues, localModelProblemOf(data), Array.isArray(obj.problems) ? obj.problems : []);
   }
   return data as T;
 }
@@ -607,6 +625,10 @@ export const api = {
   login: (input: LoginInput): Promise<AuthResult> =>
     request("POST", authLoginEndpoint.path, input).then((d) => AuthResultSchema.parse(d)),
   me: (): Promise<PublicUser> => request("GET", meEndpoint.path),
+  /** 自助开通创作者现在怎么走:要不要邀请码 */
+  /** Wiki 里会变的数字;没登录也能读 */
+  wikiFacts: (): Promise<WikiFactsDto> => request("GET", wikiFactsEndpoint.path).then((d) => WikiFactsSchema.parse(d)),
+  creatorJoin: (): Promise<CreatorJoin> => request("GET", creatorJoinEndpoint.path).then((d) => CreatorJoinSchema.parse(d)),
   /** 自助开通创作者(幂等) */
   becomeCreator: (input: BecomeCreatorInput = {}): Promise<PublicUser> =>
     request("POST", becomeCreatorEndpoint.path, input).then((d) => PublicUserSchema.parse(d)),
@@ -631,6 +653,10 @@ export const api = {
       `${creatorProjectListEndpoint.path}?${new URLSearchParams({page:String(query.page),pageSize:String(query.pageSize),...(query.q ? {q:query.q}:{}),...(query.status ? {status:query.status}:{}),...(query.visibility ? {visibility:query.visibility}:{})})}`,
     ).then((d) => PagedSchema(ProjectSummarySchema).parse(d)),
   creatorOverview: (id:string):Promise<ProjectOverview> => request("GET",fillPath(creatorProjectOverviewEndpoint.path,{id})).then(d=>ProjectOverviewSchema.parse(d)),
+  creatorWorkProgress: (id: string): Promise<WorkProgress> => request("GET", fillPath(workProgressEndpoint.path, { id })).then((d) => WorkProgressSchema.parse(d)),
+  /** 跳过一步,或记下刚从头试玩过草稿 */
+  creatorMarkProgress: (id: string, input: WorkProgressMark): Promise<WorkProgress> =>
+    request("POST", fillPath(workProgressMarkEndpoint.path, { id }), input).then((d) => WorkProgressSchema.parse(d)),
   creatorProject: (id: string): Promise<ProjectDetail> =>
     request("GET", fillPath(creatorProjectGetEndpoint.path, { id })).then((d) =>
       ProjectDetailSchema.parse(d),
@@ -944,6 +970,12 @@ export const api = {
   /** 我要改编:复制公开作品到自己的作品库(需创作者) */
   worksRemix: (id: string, sourceVersion: number): Promise<WorksRemixResponse> =>
     request("POST", fillPath(worksRemixEndpoint.path, { id }), { sourceVersion }).then((d) => WorksRemixResponseSchema.parse(d)),
+  /** 新手示例作品 */
+  sampleWork: (): Promise<SampleWorkView> => request("GET", "/api/creator/sample").then((d) => SampleWorkViewSchema.parse(d)),
+  openSampleWork: (): Promise<WorksRemixResponse> => request("POST", "/api/creator/sample/open").then((d) => WorksRemixResponseSchema.parse(d)),
+  adminSampleWork: (): Promise<AdminSampleWork> => request("GET", "/api/admin/sample").then((d) => AdminSampleWorkSchema.parse(d)),
+  adminSetSampleWork: (projectId: string | null): Promise<AdminSampleWork> =>
+    request("PUT", "/api/admin/sample", { projectId }).then((d) => AdminSampleWorkSchema.parse(d)),
 
   adminUsers: (query: { page: number; pageSize: number }): Promise<AdminUserPage> =>
     request(
@@ -1150,11 +1182,8 @@ export const api = {
       "GET",
       `${fillPath(assetBeatListEndpoint.path, { id })}?shotId=${encodeURIComponent(shotId)}&beatId=${encodeURIComponent(beatId)}`,
     ).then((d) => z.object({ assets: z.array(AssetInfoSchema), chosenFrameId: z.string().nullable().optional() }).parse(d)),
-  /** 首帧墙(整改计划 1.2):全部拍 + 最新首帧/视频状态 */
-  creatorFrameWall: (id: string): Promise<{ items: FrameWallItem[]; unreadable: FrameWallUnreadable[] }> =>
-    request("GET", fillPath(frameWallEndpoint.path, { id })).then((d) =>
-      z.object({ items: z.array(FrameWallItemSchema), unreadable: z.array(FrameWallUnreadableSchema).default([]) }).parse(d),
-    ),
+  /** 画面与视频:全部拍 + 最新首帧/视频状态 */
+  creatorFrameWall: (id: string): Promise<FrameWall> => request("GET", fillPath(frameWallEndpoint.path, { id })).then((d) => FrameWallSchema.parse(d)),
   /** 按画布板生成这一拍的视频(第 2A 期):要确认的返回问题,版本号对不上 409 */
   creatorBeatVideo: (id: string, slug: string, beatId: string, input: BoardGenerateInput): Promise<BoardGenerateResult> =>
     request("POST", fillPath(beatVideoGenerateEndpoint.path, { id, slug, beatId }), input).then((d) => BoardGenerateResultSchema.parse(d)),
@@ -1356,7 +1385,7 @@ export const api = {
   /** 试一句:按填的人设生成一句示例汇报(花一点点数) */
   assistantPreviewPersona: (body: CustomPersonaInput): Promise<AssistantPersonaPreview> =>
     request("POST", "/api/creator/assistant/personas/preview", body).then((d) => AssistantPersonaPreviewSchema.parse(d)),
-  assistantCreateThread: (projectId: string): Promise<AssistantThread> =>
+  assistantCreateThread: (projectId: string | null): Promise<AssistantThread> =>
     request("POST", "/api/creator/assistant/threads", { projectId }).then((d) => AssistantThreadSchema.parse(d)),
   assistantThread: (id: string): Promise<AssistantThreadDetail> =>
     request("GET", `/api/creator/assistant/threads/${encodeURIComponent(id)}`).then((d) => AssistantThreadDetailSchema.parse(d)),
@@ -1430,6 +1459,11 @@ export const api = {
     request("GET", `/api/admin/assistant/runs?${searchOf(q)}`).then((d) => AssistantAuditPageSchema.parse(d)),
   adminAssistantRun: (id: string): Promise<AssistantAuditRunDetail> =>
     request("GET", `/api/admin/assistant/runs/${encodeURIComponent(id)}`).then((d) => AssistantAuditRunDetailSchema.parse(d)),
+
+  adminWikiQuestions: (q: WikiQuestionQuery): Promise<WikiQuestionPage> =>
+    request("GET", `/api/admin/wiki/questions?${searchOf(q)}`).then((d) => WikiQuestionPageSchema.parse(d)),
+  adminHandleWikiQuestion: (id: string, handled: boolean): Promise<WikiQuestion> =>
+    request("PATCH", `/api/admin/wiki/questions/${encodeURIComponent(id)}`, { handled }).then((d) => WikiQuestionSchema.parse(d)),
 
   // ---------- 角色路径规则 ----------
   adminRoleRules: (key: string): Promise<RoleRulesView> =>

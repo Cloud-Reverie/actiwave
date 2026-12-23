@@ -11,6 +11,7 @@ import { assetListSpec } from "./asset-list";
 import { L10N_READ_TOOLS } from "./l10n-tools";
 import { estimateTokens } from "./prompt";
 import { READ_TOOLS } from "./read-tools";
+import { wikiSearchSpec } from "./wiki-tools";
 
 /** 消息表的一行里用得到的几列;content 是 Pi 的消息 JSON,text 是给人看的正文(工具结果是一行摘要) */
 export interface HistoryRow {
@@ -39,7 +40,7 @@ interface Usage { input?: number; output?: number; cacheRead?: number; cacheWrit
 interface Message { role: HistoryRow["role"]; content?: string | Block[]; stopReason?: string; usage?: Usage; toolName?: string; isError?: boolean; [key: string]: unknown }
 
 /** 能重新读到的工具结果,清掉不丢东西 */
-const REREADABLE = new Set([...READ_TOOLS, ...L10N_READ_TOOLS].map((t) => t.spec.name).concat(assetListSpec.name));
+const REREADABLE = new Set([...READ_TOOLS, ...L10N_READ_TOOLS].map((t) => t.spec.name).concat(assetListSpec.name, wikiSearchSpec.name));
 
 const messageOf = (row: HistoryRow) => row.content as Message;
 const blocksOf = (m: Message): Block[] => (typeof m.content === "string" ? [{ type: "text", text: m.content }] : m.content ?? []);

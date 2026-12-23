@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * 画布栈导航（ADR-017，ADR-071 改为「航标岛」）：作品结构 → 剧情分支 → 分镜 的层级画布。
+ * 画布栈导航（ADR-017，ADR-071 改为「航标岛」）：作品结构 → 剧情 → 分镜 的层级画布。
  * 关键设计：**栈是 URL 的函数**——层级已编码在路由里（/graph/shot/x ⊃ /graph ⊃ /project/id），
  * 无需独立栈状态：当前 URL 推导栈，点球=导航，刷新/分享可无损重建。
  * 航标岛从左到右：后退 | 祖先球 - - 当前层胶囊（▾ 切换同级） | 航线图（整棵画布树 + 最近）。
@@ -79,7 +79,7 @@ export interface NavAction {
 
 /**
  * 航标岛。每个画布栈页面渲染一次。
- * - actions：当前层胶囊 ▾ 菜单里的操作（如剧情分支的「改名」「画卷背景」）
+ * - actions：当前层胶囊 ▾ 菜单里的操作（如剧情的「改名」「画卷背景」）
  * - editor：给了就替换当前层胶囊（如改名输入框）
  * - trailing：岛尾部的附加控件（如「样式」按钮）
  * - variant="inline"：非画布页面放进页头
@@ -111,7 +111,7 @@ export function CanvasStackNav({
   const lineSlug = search?.get("storyline") ?? lines[0]?.slug ?? null;
   const lineTitle = lines.find((l) => l.slug === lineSlug)?.title ?? null;
 
-  /** 每层胶囊/球上的副标题：剧情分支=当前线，分镜=分镜名 */
+  /** 每层胶囊/球上的副标题：剧情=当前线，分镜=分镜名 */
   const subOf = (kind: CanvasKind) =>
     kind === "graph" ? lineTitle ?? undefined : kind === "shot" ? titles?.shot : undefined;
   const fullName = (kind: CanvasKind) => {
@@ -119,11 +119,11 @@ export function CanvasStackNav({
     return sub ? `${LAYER[kind].name} · ${sub}` : LAYER[kind].name;
   };
 
-  // 栈底（作品结构）的后退 = 离开画布栈，回上一级「作品概览」（作品列表 → 概览 → 结构）
+  // 栈底（作品结构）的后退 = 离开画布栈，回上一级「概览」（作品列表 → 概览 → 结构）
   const parent =
     depth >= 1
       ? { url: layers[depth - 1]!.url, label: fullName(layers[depth - 1]!.kind) }
-      : { url: `${base}/overview`, label: "作品概览" };
+      : { url: `${base}/overview`, label: "概览" };
 
   const go = useCallback(
     async (

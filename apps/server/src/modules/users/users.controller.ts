@@ -7,10 +7,12 @@ import {
   UpdateMeSchema,
   type AuthCanQuery,
   type ChangePasswordInput,
+  type CreatorJoin,
   type UpdateMeInput,
 } from "@actiwave/api";
 import { CurrentUser, type AuthUser } from "../../common/decorators/current-user.decorator";
 import { ZodValidationPipe } from "../../common/pipes/zod-validation.pipe";
+import { creatorJoinMode } from "./creator-join";
 import { UsersService, type PublicUser } from "./users.service";
 
 @Controller("users")
@@ -37,6 +39,12 @@ export class UsersController {
     @Body(new ZodValidationPipe(UpdateMeSchema)) patch: UpdateMeInput,
   ): Promise<PublicUser> {
     return this.users.updateMe(user.id, patch);
+  }
+
+  /** 自助开通创作者现在怎么走:要不要邀请码 */
+  @Get("me/become-creator")
+  creatorJoin(): CreatorJoin {
+    return { mode: creatorJoinMode() };
   }
 
   /** 自助开通创作者(幂等;配置了邀请码时须提交其一) */

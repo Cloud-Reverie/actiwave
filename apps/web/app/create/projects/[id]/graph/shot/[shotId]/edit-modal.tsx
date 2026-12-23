@@ -250,7 +250,7 @@ function ShotTitle() {
 
 const VIDEO_ACTIONS: ReadonlyArray<{ key: BeatVideoAction; label: string; title: string }> = [
   { key: "upload", label: "上传视频", title: "MP4（H.264 编码），80MB 以内；传完就用它" },
-  { key: "library", label: "从素材库选", title: "上传过的、采纳过的视频都在素材库里；想用之前某一轮生成的，先在任务队列采纳它" },
+  { key: "library", label: "从素材库选", title: "上传过的、生成过的视频都在素材库里，之前几轮生成的也能选" },
   { key: "none", label: "不放视频", title: "这一拍不播视频" },
   { key: "generated", label: "恢复用生成的视频", title: "去掉指定，播这一拍最新生成好的视频" },
 ];

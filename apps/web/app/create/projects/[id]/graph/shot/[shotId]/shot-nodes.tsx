@@ -3,7 +3,7 @@
 /**
  * 分镜画布上的节点卡片:节拍、选择、入口出口传送门、引用层,以及第 2A 期的图片节点和节拍上方的三个画面口。
  * 卡片只管显示和端口;选中、打开、连线、拖动排序在页面里处理。端口 id 就是 canvas-model 里的端口 id。
- * 只读的落点(入口线落在第一拍的 entry、引用线落在拍的 mention、剧情分支判定线从最后一拍的 out 出发)不能连线。
+ * 只读的落点(入口线落在第一拍的 entry、引用线落在拍的 mention、剧情判定线从最后一拍的 out 出发)不能连线。
  * 画面口按这一拍所用的模型亮灭(灰的不能新接,悬停说明原因);口上的小标签可以点开「接入」菜单,也可以直接把图片文件拖上去。
  * 第 2B 期:节拍的「指定成片」口(标签点开四个操作,MP4 文件可以直接拖上去),资产栏的视频拖到节拍卡上 = 设为指定成片;视频节点。
  */
@@ -78,7 +78,7 @@ export interface BeatNodeData extends Record<string, unknown> {
   media?: BeatMedia;
   /** 有接在它后面的选择卡(触发口已经占了) */
   triggerUsed: boolean;
-  /** 最后一拍:剧情分支的判定线从这里出去 */
+  /** 最后一拍:剧情的判定线从这里出去 */
   last: boolean;
   /** 画面口(第 2A 期) */
   ports: BeatPortsData;
@@ -437,8 +437,7 @@ export const RefNode = memo(function RefNode({ data, selected }: NodeProps) {
 const AI_STATUS_LABEL: Record<AiNodeStatus, string> = {
   empty: "还没出图",
   busy: "出图中",
-  pick: "待挑",
-  picked: "已挑",
+  picked: "有图了",
   failed: "出图失败",
 };
 

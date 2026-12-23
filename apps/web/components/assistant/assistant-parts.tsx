@@ -6,8 +6,10 @@
  */
 import { type AssistantMode, type AssistantThread, type PersonaView } from "@actiwave/api";
 import { useAssistantPersonas } from "@actiwave/api/react";
+import { categoryLabel, wikiHref, type WikiMeta } from "@actiwave/wiki/meta";
 import Link from "next/link";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { IconBook, IconExternal } from "@/components/icons";
 import { PLACEMENTS, type AssistantPlacement } from "@/lib/assistant-dock";
 import { blocks, MEMO_LINE_MAX, MEMO_MAX_LINES, memoLines, memoProblem, toolsLine, type Inline, type ToolRow } from "@/lib/assistant-view";
 
@@ -93,6 +95,28 @@ export function RichText({ text, streaming }: { text: string; streaming?: boolea
             );
         }
       })}
+    </div>
+  );
+}
+
+/** 回答用到了哪几篇 Wiki;在 Wiki 里直接过去,在别的页面另开一页,不打断手上的事 */
+export function SourceCards({ sources, inWiki, onOpen }: { sources: WikiMeta[]; inWiki: boolean; onOpen?: () => void }) {
+  if (!sources.length) return null;
+  return (
+    <div className="asst-sources">
+      <span>出自 Wiki</span>
+      {sources.map((s) => (
+        <Link key={s.slug} href={wikiHref(s.slug)} target={inWiki ? undefined : "_blank"} onClick={onOpen}>
+          <i>
+            <IconBook size={15} />
+          </i>
+          <span>
+            <b>{s.title}</b>
+            <small>{categoryLabel(s.category)}</small>
+          </span>
+          {!inWiki && <IconExternal size={14} />}
+        </Link>
+      ))}
     </div>
   );
 }
@@ -216,7 +240,8 @@ export function SettingsMenu({
 }: {
   mode: AssistantMode;
   busy: boolean;
-  memoCount: number;
+  /** 创作备忘有几条;不在作品里时为 null,菜单里没有备忘 */
+  memoCount: number | null;
   placement: AssistantPlacement;
   onMode: (mode: AssistantMode) => void;
   onMemo: () => void;
@@ -232,8 +257,8 @@ export function SettingsMenu({
   ];
   return (
     <div className="asst-pop asst-settings-menu" role="menu" aria-label="小秘书设置">
-      <p className="asst-pop-head">改动生效方式</p>
-      {options.map((o) => (
+      {memoCount !== null && <p className="asst-pop-head">改动生效方式</p>}
+      {(memoCount !== null ? options : []).map((o) => (
         <button
           key={o.id}
           type="button"
@@ -250,7 +275,7 @@ export function SettingsMenu({
           </span>
         </button>
       ))}
-      <div className="asst-pop-sep" />
+      {memoCount !== null && <div className="asst-pop-sep" />}
       <p className="asst-pop-head">图标位置</p>
       {PLACEMENTS.map((o) => (
         <button
@@ -269,13 +294,15 @@ export function SettingsMenu({
         </button>
       ))}
       <div className="asst-pop-sep" />
-      <button type="button" role="menuitem" className="asst-pop-row" onClick={onMemo}>
-        <span>创作备忘</span>
-        <span className="asst-dim">{memoCount ? `${memoCount} 条` : "暂无"}</span>
-        <span className="asst-caret" aria-hidden>
-          ›
-        </span>
-      </button>
+      {memoCount !== null && (
+        <button type="button" role="menuitem" className="asst-pop-row" onClick={onMemo}>
+          <span>创作备忘</span>
+          <span className="asst-dim">{memoCount ? `${memoCount} 条` : "暂无"}</span>
+          <span className="asst-caret" aria-hidden>
+            ›
+          </span>
+        </button>
+      )}
       <p className="asst-pop-foot">
         仅对你本人生效，可随时更改。<Link href="/assistant/settings">更多设置</Link>
       </p>
@@ -361,7 +388,10 @@ export function HistoryView({
   onPick,
   onNew,
   onRemove,
+  inWork,
 }: {
+  /** 在作品里:只列这部作品的;不在作品里:只列问平台问题的 */
+  inWork: boolean;
   threads: AssistantThread[];
   loading: boolean;
   current: string | null;
@@ -384,7 +414,7 @@ export function HistoryView({
   return (
     <div className="asst-history">
       <div className="asst-history-head">
-        <h3>这部作品里的对话</h3>
+        <h3>{inWork ? "这部作品里的对话" : "问平台问题的对话"}</h3>
         <button type="button" className="btn btn-secondary btn-sm" onClick={onNew}>
           ＋ 新对话
         </button>
@@ -401,7 +431,11 @@ export function HistoryView({
           <p className="row-sub">暂无对话</p>
         )}
       </div>
-      <p className="asst-history-foot">对话随作品保存，删除作品时一并删除；也可单独归档某段对话，归档的对话在「小秘书 · 对话」中查看。</p>
+      <p className="asst-history-foot">
+        {inWork
+          ? "对话随作品保存，删除作品时一并删除；也可单独归档某段对话，归档的对话在「小秘书 · 对话」中查看。"
+          : "每部作品里的对话，打开那部作品就能看到；归档的对话在「小秘书 · 对话」中查看。"}
+      </p>
     </div>
   );
 }

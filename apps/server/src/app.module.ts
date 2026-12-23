@@ -18,6 +18,7 @@ import { AssetsModule } from "./modules/assets/assets.module";
 import { MonitorModule } from "./modules/monitor/monitor.module";
 import { AssistantModule } from "./modules/assistant/assistant.module";
 import { CodexLinkModule } from "./modules/codex-link/codex-link.module";
+import { WikiModule } from "./modules/wiki/wiki.module";
 import { QueueLifecycle } from "./infra/queue";
 import { env } from "./config";
 
@@ -43,7 +44,7 @@ import { env } from "./config";
         customProps: (req) => ({ service: "actiwave-server", reqId: req.id }),
       },
     }),
-    HealthModule, UsersModule, AuthModule, AdminModule, ProjectsModule, PublishingModule, ExportsModule, BuilderModule, LlmModule, AssetsModule, MonitorModule, DocsModule, ClientAppModule, ThemesModule, DraftsModule, AssistantModule, CodexLinkModule,
+    HealthModule, UsersModule, AuthModule, AdminModule, ProjectsModule, PublishingModule, ExportsModule, BuilderModule, LlmModule, AssetsModule, MonitorModule, DocsModule, ClientAppModule, ThemesModule, DraftsModule, AssistantModule, CodexLinkModule, WikiModule,
   ],
   providers: [QueueLifecycle],
 })

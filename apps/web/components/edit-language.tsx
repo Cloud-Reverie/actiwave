@@ -85,7 +85,7 @@ export function DeskStatus({ desk }: { desk: TranslationDesk }) {
   if (desk.error) return <p className="form-error tr-status">{desk.error.message || "读不到译文"}</p>;
   if (!desk.notice) return null;
   return (
-    <p className={desk.notice.error ? "form-error tr-status" : "frame-wall-notice tr-status"} role="status">
+    <p className={desk.notice.error ? "form-error tr-status" : "page-notice tr-status"} role="status">
       {desk.notice.text}
       <button type="button" className="row-action" onClick={() => desk.setNotice(null)}>
         知道了

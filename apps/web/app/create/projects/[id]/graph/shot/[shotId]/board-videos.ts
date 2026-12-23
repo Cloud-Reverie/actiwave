@@ -2,7 +2,7 @@
 
 /**
  * 画布上的视频节点(指定成片,第 2B 期)从哪来:口上的读拍的 Beat.video,草稿读自己的素材;
- * 文件都在素材库里(上传的、采纳过的 AI 视频),从全项目可引用视频里找地址、名字和文件卡。
+ * 文件都在素材库里(上传的、AI 生成的),从全项目可引用视频里找地址、名字和文件卡。
  */
 import { useMemo } from "react";
 import { useCreatorAssetFiles } from "@actiwave/api/react";

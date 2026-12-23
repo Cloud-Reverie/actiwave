@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { loginHref, safeNext } from "./login-redirect";
+import { loginHref, registerHref, safeNext } from "./login-redirect";
 
 describe("login redirect", () => {
   it("只接受站内路径", () => {
@@ -14,5 +14,9 @@ describe("login redirect", () => {
     expect(loginHref("/create/projects")).toBe("/login?next=%2Fcreate%2Fprojects");
     expect(loginHref("/")).toBe("/login");
     expect(loginHref("//evil.com")).toBe("/login");
+  });
+  it("注册页同样带着要去的页面", () => {
+    expect(registerHref("/create/new")).toBe("/register?next=%2Fcreate%2Fnew");
+    expect(registerHref(null)).toBe("/register");
   });
 });
