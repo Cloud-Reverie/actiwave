@@ -11,10 +11,10 @@ import { ConflictException, Injectable, NotFoundException, ServiceUnavailableExc
 import { and, asc, count, desc, eq, inArray, isNotNull, isNull, max, ne, notInArray, or, sql } from "drizzle-orm";
 import type { AssistantActionConfirm, AssistantActionState, AssistantAdminSettings, AssistantEvent, AssistantRun, AssistantStatus, AssistantThread, AssistantThreadDetail } from "@actiwave/api";
 import {
-  AssistantSettingsPatchSchema, buildWorkContext, composeUserMessage, memoBlock, memoChangedNote, readSettings, SYSTEM_PROMPT_VERSION, turnLimits, workOverview,
+  AssistantSettingsPatchSchema, buildWorkContext, composeUserMessage, memoBlock, memoChangedNote, readSettings, SYSTEM_PROMPT_VERSION, turnLimits, viewHistory, workOverview,
   type AssistantSettings, type MediaAnswers, type UiCue,
 } from "@actiwave/assistant";
-import { cAiUserPlans, cAssistantControl, cAssistantMemos, cAssistantMessages, cAssistantPrefs, cAssistantRuns, cAssistantThreads, cProjects, users, type CAssistantRunRow, type CAssistantThreadRow } from "@actiwave/db";
+import { cAiUserPlans, cAssistantCompactions, cAssistantControl, cAssistantMemos, cAssistantMessages, cAssistantPrefs, cAssistantRuns, cAssistantThreads, cProjects, users, type CAssistantRunRow, type CAssistantThreadRow } from "@actiwave/db";
 import type { z } from "zod";
 import type { AuthUser } from "../../common/decorators/current-user.decorator";
 import { db } from "../../infra/db/client";
@@ -25,7 +25,7 @@ import { ActionService, actionStateOf } from "./actions";
 import { AssistantExecutor } from "./executor";
 import { appendEvents } from "./event-log";
 import { KERNEL_PROTOCOLS } from "./models";
-import { ASSISTANT_SKILL, historyOf } from "./runner";
+import { ASSISTANT_SKILL } from "./metering";
 import { CodexLinkService } from "../codex-link/codex-link.service";
 import { displayMessages, runView, threadView } from "./views";
 import { WorkSnapshots } from "./work";
@@ -224,7 +224,9 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
     const [last] = await db.select().from(cAssistantRuns).where(eq(cAssistantRuns.threadId, id)).orderBy(desc(cAssistantRuns.createdAt)).limit(1);
     const changesets = await this.changesets.forThread(id, thread.projectId);
     const actions = await this.actions.states(id);
-    return { thread: threadView(thread), messages: displayMessages(rows), lastRun: last ? runView(last) : null, changesets, actions };
+    const compactions = await db.select({ id: cAssistantCompactions.id, seq: cAssistantCompactions.seq }).from(cAssistantCompactions)
+      .where(and(eq(cAssistantCompactions.threadId, id), isNotNull(cAssistantCompactions.summarySeq))).orderBy(asc(cAssistantCompactions.createdAt));
+    return { thread: threadView(thread), messages: displayMessages(rows), lastRun: last ? runView(last) : null, changesets, actions, compactions };
   }
 
   /** 改标题、归档(还在回答的先停)或取消归档 */
@@ -286,7 +288,7 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
       if (!content) {
         const [last] = await tx.select({ status: cAssistantRuns.status, stopReason: cAssistantRuns.stopReason, action: cAssistantRuns.action }).from(cAssistantRuns).where(eq(cAssistantRuns.threadId, threadId)).orderBy(desc(cAssistantRuns.createdAt)).limit(1);
         const rows = await tx.select().from(cAssistantMessages).where(eq(cAssistantMessages.threadId, threadId)).orderBy(asc(cAssistantMessages.seq));
-        const tail = historyOf(rows).at(-1);
+        const tail = viewHistory(rows, null).at(-1);
         if (!last || !resumable(last) || !tail || tail.role === "assistant") throw new ConflictException("没有可以接着跑的内容,直接说一句吧");
       }
       const [created] = await tx.insert(cAssistantRuns).values({

@@ -7,3 +7,4 @@ export * from "./personas";
 export * from "./voice";
 export * from "./action-card";
 export * from "./memo-limits";
+export * from "./compact-limits";

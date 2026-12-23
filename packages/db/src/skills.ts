@@ -93,8 +93,8 @@ export const SKILL_CATALOG: readonly SkillCatalogEntry[] = [
   // ---------- 小秘书 ----------
   { key: "assistant.chat", label: "小秘书对话", category: "assistant", modality: "chat",
     summary: "小秘书的对话轮(输出上限、思考深度在「小秘书设置」里)" },
-  { key: "assistant.util", label: "小秘书标题与摘要", category: "assistant", modality: "chat", pending: "小秘书上线后使用",
-    summary: "给对话起标题、压缩长对话摘要" },
+  { key: "assistant.util", label: "小秘书整理对话", category: "assistant", modality: "chat",
+    summary: "对话太长时把较早的部分压成摘要(没配模型时用对话的模型)" },
 ];
 
 const BY_KEY = new Map(SKILL_CATALOG.map((s) => [s.key, s]));

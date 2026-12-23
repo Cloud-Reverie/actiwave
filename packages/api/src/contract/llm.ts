@@ -7,6 +7,10 @@ import { z } from "zod";
 import { defineEndpoint } from "./common";
 import { CurrencySchema, PriceTableSchema } from "./price-table";
 import { SKILL_CATEGORIES } from "@actiwave/db/skills";
+import { COMPACT_THRESHOLD_MIN, CONTEXT_WINDOW_MAX, CONTEXT_WINDOW_MIN } from "@actiwave/assistant/contract";
+
+/** 压缩阈值的规则(ADR-093),后台模型页和服务端用同一份 */
+export { autoCompactThreshold, COMPACT_THRESHOLD_MIN, compactThresholdProblem, CONTEXT_WINDOW_MAX, CONTEXT_WINDOW_MIN } from "@actiwave/assistant/contract";
 
 /** 技能清单(代码定义,后台和任务显示名字用) */
 export { SKILL_CATALOG, SKILL_CATEGORIES, SKILL_CATEGORY_LABEL, skillLabel, skillOf } from "@actiwave/db/skills";
@@ -163,6 +167,11 @@ export const AiModelInfoSchema = z.object({
   ratioPermille: z.number().int().nullable(),
   /** 折后会低于成本(售价倍率 × 折扣 < 1) */
   belowCost: z.boolean(),
+  /** 上下文长度和压缩阈值(token,ADR-093),只有文本模型有;null = 没填,用自动的 */
+  contextWindow: z.number().int().nullable(),
+  compactThreshold: z.number().int().nullable(),
+  /** 没填上下文长度时用的值:平台认得的,认不出的按保守的默认值 */
+  autoContextWindow: z.number().int(),
 });
 export type AiModelInfo = z.infer<typeof AiModelInfoSchema>;
 
@@ -183,6 +192,12 @@ export type AiPriceVersion = z.infer<typeof AiPriceVersionSchema>;
 
 export const AiModelKeySchema = z.string().max(64).regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, "标识只能用小写字母、数字和连字符,如 minimax-h3-jdo");
 
+/** 上下文长度和压缩阈值(ADR-093),只有文本模型能填;两者配不配得上在服务端按生效的上下文长度再查一次 */
+const AiModelContextFields = {
+  contextWindow: z.number().int().min(CONTEXT_WINDOW_MIN).max(CONTEXT_WINDOW_MAX).nullable().optional(),
+  compactThreshold: z.number().int().min(COMPACT_THRESHOLD_MIN).max(CONTEXT_WINDOW_MAX).nullable().optional(),
+};
+
 export const AiModelCreateSchema = z
   .object({
     key: AiModelKeySchema,
@@ -193,6 +208,7 @@ export const AiModelCreateSchema = z
     cost: PriceTableSchema,
     scope: AiModelScopeSchema.default("internal"),
     note: z.string().trim().max(60).nullable().optional(),
+    ...AiModelContextFields,
   })
   .strict();
 export type AiModelCreateInput = z.input<typeof AiModelCreateSchema>;
@@ -211,6 +227,7 @@ export const AiModelUpdateSchema = z
     sale: PriceTableSchema.optional(),
     discountPermille: z.number().int().min(0).max(1000).optional(),
     discountUntil: z.iso.datetime({ offset: true }).nullable().optional(),
+    ...AiModelContextFields,
   })
   .strict()
   .refine((v) => Object.keys(v).length > 0, "至少改一项");

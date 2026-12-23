@@ -14,6 +14,7 @@ import { channelCooling, priceVersion, recordChannelFailure, recordChannelSucces
 import { readControl } from "@actiwave/db/credits";
 import { checkPriceTable, normalizePriceTable, type PriceModality, type PriceTable } from "@actiwave/db/price";
 import { createChatProvider, decryptSecret, encryptSecret, maskSecret, supportsChat } from "@actiwave/llm";
+import { compactThresholdProblem } from "@actiwave/assistant";
 import { imageCapabilitiesOf, videoCapabilitiesOf } from "@actiwave/generation";
 import type {
   AiChannelCreateInput,
@@ -29,6 +30,7 @@ import type {
 } from "@actiwave/api";
 import { db } from "../../infra/db/client";
 import { log } from "../../common/log";
+import { autoContextWindow, contextLimitsOf } from "./context-window";
 import { creatorLocalChannel } from "../codex-link/channel-info";
 import { CREATOR_LOCAL } from "../codex-link/local-text";
 
@@ -382,6 +384,9 @@ export class AiConfigService {
       ratioPermille: ratio,
       // 售价倍率乘模型折扣低于 1:这个模型折后卖得比成本便宜(额度池和套餐的折扣再另算)
       belowCost: ratio !== null && ratio * modelDiscount(m) < 1_000_000,
+      contextWindow: m.contextWindow,
+      compactThreshold: m.compactThreshold,
+      autoContextWindow: autoContextWindow(c.protocol, m.upstream),
     };
   }
 
@@ -414,6 +419,14 @@ export class AiConfigService {
     }
   }
 
+  /** 上下文长度和压缩阈值(ADR-093):只有文本模型有;填了阈值就按生效的上下文长度查配不配得上 */
+  private checkContext(protocol: string, m: { modality: PriceModality; upstream: string; contextWindow: number | null; compactThreshold: number | null }) {
+    if (m.contextWindow === null && m.compactThreshold === null) return;
+    if (m.modality !== "chat") throw new BadRequestException("只有文本模型能填上下文长度和压缩阈值");
+    const problem = m.compactThreshold !== null ? compactThresholdProblem(m.compactThreshold, contextLimitsOf(m, protocol).contextWindow) : null;
+    if (problem) throw new BadRequestException(problem);
+  }
+
   private conflictMessage(constraint: string, key: string, upstream: string): string {
     return constraint.includes("upstream") ? `这个渠道上已经登记过「${upstream}」` : `标识「${key}」已经有了,换一个`;
   }
@@ -431,6 +444,8 @@ export class AiConfigService {
     }
     const scope = input.scope ?? "internal";
     this.checkScope(scope, channel.protocol, input.modality, input.upstream);
+    const context = { contextWindow: input.contextWindow ?? null, compactThreshold: input.compactThreshold ?? null };
+    this.checkContext(channel.protocol, { modality: input.modality, upstream: input.upstream.trim(), ...context });
     const priced = this.checkedCost(input.modality, input.cost);
     try {
       await db.insert(cAiModels).values({
@@ -442,6 +457,7 @@ export class AiConfigService {
         ...priced,
         scope,
         note: input.note?.trim() || null,
+        ...context,
         sort: await this.nextSort(input.modality),
       });
     } catch (error) {
@@ -463,6 +479,13 @@ export class AiConfigService {
     if (input.scope !== undefined && input.scope !== model.scope) {
       this.checkScope(input.scope, channel.protocol, model.modality, model.upstream);
       if (input.scope === "offline") await this.assertNotDefault(key);
+    }
+    const context = {
+      contextWindow: input.contextWindow !== undefined ? input.contextWindow : model.contextWindow,
+      compactThreshold: input.compactThreshold !== undefined ? input.compactThreshold : model.compactThreshold,
+    };
+    if (input.contextWindow !== undefined || input.compactThreshold !== undefined) {
+      this.checkContext(channel.protocol, { modality: model.modality, upstream: model.upstream, ...context });
     }
     const priced = input.cost !== undefined ? this.checkedCost(model.modality, input.cost) : null;
     const mode = input.priceMode ?? model.priceMode;
@@ -488,6 +511,7 @@ export class AiConfigService {
         ...(input.scope !== undefined ? { scope: input.scope } : {}),
         ...(input.note !== undefined ? { note: input.note?.trim() || null } : {}),
         ...(input.sort !== undefined ? { sort: input.sort } : {}),
+        ...context,
         updatedAt: new Date(),
       })
       .where(eq(cAiModels.key, key));
@@ -563,6 +587,8 @@ export class AiConfigService {
         discountUntil: model.discountUntil,
         scope: "internal",
         note: model.note,
+        contextWindow: model.contextWindow,
+        compactThreshold: model.compactThreshold,
         sort: model.sort + 1,
       });
     } catch (error) {

@@ -11,26 +11,28 @@
  * - 动作轮(ADR-088):用户确认了一张卡,这一轮不调模型,按卡执行(补翻),每批推一条 action 事件,花费记在生成那一项。
  * - skill_draft(ADR-088)调起草技能,稿子和写类工具一样暂存;起草的费用记在这一轮名下的生成那一项,和对话的费用一起算软上限。
  * - memo_save(ADR-088)当场改这个对话的创作备忘;用户开着直接应用时,这一轮正常结束后待应用的那一批全是文字修改就自动应用。
+ * - 对话涨到模型的压缩阈值时(一轮开始前,或者一步做完、还要接着调模型时)先压缩再续跑(ADR-093,compaction.ts):
+ *   消息表不动,发给模型的历史由「消息 + 最近一次压缩」算出来。
  * 用户消息在发起时已经落库,内核总是从历史续跑。
  */
 import { Injectable } from "@nestjs/common";
 import { and, asc, eq, max, sql } from "drizzle-orm";
 import { addUsage, runKernel, ZERO_USAGE, type CallEnd, type KernelEvent, type KernelHooks, type KernelMessage, type KernelOutcome, type KernelTool, type KernelUsage } from "@actiwave/assistant-kernel";
 import {
-  applyMemo, askUserOutput, askUserSpec, assetListOutput, assetListSpec, boardAssetIds, buildSystemPrompt, l10nTranslateSpec, mediaGenerateSpec, memoOutput, memoSaveSpec, proposalOf, readActionRecord, resolveAssetQuery, resolveDraft, shotBoardEditSpec, skillDraftSpec, stageDraft, stagedForMedia,
+  applyMemo, askUserOutput, askUserSpec, assetListOutput, assetListSpec, boardAssetIds, buildSystemPrompt, contextTokens, estimateTokens, l10nTranslateSpec, mediaGenerateSpec, memoOutput, memoSaveSpec, messageTokens, proposalOf, readActionRecord, resolveAssetQuery, resolveDraft, shotBoardEditSpec, shouldCompact, skillDraftSpec, stageDraft, stagedForMedia, tokensSince, viewHistory,
   BOARD_TOOLS, EDIT_TOOLS, L10N_EDIT_TOOLS, L10N_READ_TOOLS, STRUCTURE_TOOLS, parseInput, READ_TOOLS, rebuildWork, runEdit, toJsonSchema, toolError, ToolInputError, voiceOfRun,
   type EditState, type GenModels, type ShotBoardEditInput, type StagedChange, type ToolOutput, type TurnLimits, type WorkCopy,
 } from "@actiwave/assistant";
-import type { ChatUsage } from "@actiwave/db/budget";
 import { formatPoints } from "@actiwave/db/price";
-import { cAssistantMemos, cAssistantMessages, cAssistantPrefs, cAssistantRuns, cAssistantThreads, type CAiLedgerRow, type CAssistantMessageRow } from "@actiwave/db";
+import { cAssistantMemos, cAssistantMessages, cAssistantPrefs, cAssistantRuns, cAssistantThreads, type CAiLedgerRow } from "@actiwave/db";
 import { db } from "../../infra/db/client";
 import { log } from "../../common/log";
 import { LlmService, type KernelCandidate } from "../llm/llm.service";
 import { CodexLinkService, type LocalRoute } from "../codex-link/codex-link.service";
-import type { LocalRun } from "../codex-link/local-text";
 import { QuotaService } from "../llm/quota.service";
 import { ShutdownAbort, type RunContext } from "./executor";
+import { AssistantCompactor } from "./compaction";
+import { ASSISTANT_SKILL, ASSISTANT_UTIL_SKILL, closeCall } from "./metering";
 import { KERNEL_PROTOCOLS, kernelModelOf } from "./models";
 import { assistantView, runView, toolLabel, usageOf, userView } from "./views";
 import { ChangesetService, stagedOf } from "./changesets";
@@ -38,29 +40,6 @@ import { WorkSnapshots } from "./work";
 import { ActionService, actionStateOf } from "./actions";
 import { AssistantDrafts } from "./drafts";
 import { AssistantAssets } from "./assets";
-
-export const ASSISTANT_SKILL = "assistant.chat";
-
-/** 内核的用量 → 结算用量:promptTokens 是全部输入(含缓存) */
-export function chatUsageOf(u: KernelUsage): ChatUsage {
-  return { promptTokens: u.input + u.cacheRead + u.cacheWrite, completionTokens: u.output, cacheReadTokens: u.cacheRead, cacheWriteTokens: u.cacheWrite };
-}
-
-/** 渠道没收下请求的错误(带状态码,渠道健康按它判断是不是渠道的毛病) */
-function refusalError(end: CallEnd): Error {
-  return Object.assign(new Error(end.error ?? "渠道没有收下请求"), end.status ? { status: end.status } : {});
-}
-
-/** 已落库的历史:出错或被取消的助手消息不回传给模型(界面照样显示) */
-export function historyOf(rows: CAssistantMessageRow[]): KernelMessage[] {
-  return rows
-    .filter((r) => {
-      if (r.role !== "assistant") return true;
-      const stop = (r.content as { stopReason?: string }).stopReason;
-      return stop !== "error" && stop !== "aborted";
-    })
-    .map((r) => r.content as KernelMessage);
-}
 
 const byteLength = (s: string) => Buffer.byteLength(s, "utf8");
 
@@ -81,8 +60,10 @@ interface TurnState {
   draftMilli: number;
   drafts: number;
   modelKey: string | null;
-  /** yield:worker 要停了,这一步结束后让出(这一轮重新排队) */
-  endedBy: "cost_limit" | "repeat_error" | "ask_user" | "confirm" | "yield" | null;
+  /** yield:worker 要停了,这一步结束后让出(这一轮重新排队);compact:对话到了压缩阈值,压缩之后接着跑 */
+  endedBy: "cost_limit" | "repeat_error" | "ask_user" | "confirm" | "yield" | "compact" | null;
+  /** 现在整个请求多长(token),和离上次压缩(或上次没压成)又涨了多少 */
+  length: { tokens: number; since: number; compacted: boolean };
   lastNotAccepted: boolean;
   /** 我的 Codex 这一步没做成的原因(离线、超时、额度用完…),这一轮按它停下来问(ADR-092 第四期) */
   localFailure: string | null;
@@ -102,13 +83,14 @@ export class AssistantRunner {
     private readonly drafting: AssistantDrafts,
     private readonly assets: AssistantAssets,
     private readonly codexLink: CodexLinkService,
+    private readonly compactor: AssistantCompactor,
   ) {}
 
   async run(runId: string, ctx: RunContext): Promise<void> {
     const [run] = await db.select().from(cAssistantRuns).where(eq(cAssistantRuns.id, runId));
     if (!run) return;
     const limits = run.limits as TurnLimits;
-    const state: TurnState = { steps: 0, usage: { ...ZERO_USAGE }, costMilli: 0, chatMpt: 0, draftMpt: 0, draftMilli: 0, drafts: 0, modelKey: null, endedBy: null, lastNotAccepted: false, localFailure: null, lastError: null, summaries: new Map() };
+    const state: TurnState = { steps: 0, usage: { ...ZERO_USAGE }, costMilli: 0, chatMpt: 0, draftMpt: 0, draftMilli: 0, drafts: 0, modelKey: null, endedBy: null, length: { tokens: 0, since: 0, compacted: false }, lastNotAccepted: false, localFailure: null, lastError: null, summaries: new Map() };
     // 部署时让出、重新领到的一轮(ADR-090):步数、用量和花费接着记,步数上限和费用软上限按整轮算
     const resumed = run.startedAt != null && run.action == null;
     if (resumed) {
@@ -184,7 +166,9 @@ export class AssistantRunner {
       const systemPrompt = buildSystemPrompt(voice.source, voice.traits);
       const tools = this.tools(edit, limits, state, run, ctx);
       // 预占按整个请求估:消息之外还有系统提示和工具定义
-      const overheadBytes = byteLength(systemPrompt) + byteLength(JSON.stringify(tools.map((t) => [t.name, t.description, t.parameters])));
+      const toolsJson = JSON.stringify(tools.map((t) => [t.name, t.description, t.parameters]));
+      const overheadBytes = byteLength(systemPrompt) + byteLength(toolsJson);
+      const overhead = estimateTokens(systemPrompt) + estimateTokens(toolsJson);
       let nextSeq = await this.nextSeq(run.threadId);
 
       let outcome: KernelOutcome | null = null;
@@ -192,15 +176,44 @@ export class AssistantRunner {
         const candidate = candidates[i]!;
         state.modelKey = candidate.modelKey;
         state.lastNotAccepted = false;
-        const rows = await db.select().from(cAssistantMessages).where(eq(cAssistantMessages.threadId, run.threadId)).orderBy(asc(cAssistantMessages.seq));
+        const kernelModel = (c: KernelCandidate, maxTokens: number, skill: string) => (localRoute
+          ? { api: "responder" as const, baseUrl: "", upstream: c.upstream, apiKey: "", name: c.name, maxTokens, respond: this.responderOf(localRoute, run, skill) }
+          : this.modelOf(c, maxTokens));
         const hooks = this.hooks(run, candidate, state, limits, overheadBytes, local, ctx, () => nextSeq++);
-        outcome = await runKernel({
-          model: localRoute
-            ? { api: "responder", baseUrl: "", upstream: candidate.upstream, apiKey: "", name: candidate.name, maxTokens: limits.maxOutputTokens,
-              respond: this.responderOf(localRoute, run) }
-            : this.modelOf(candidate, limits.maxOutputTokens), systemPrompt, tools, history: historyOf(rows), hooks,
-          signal: local.signal, maxSteps: Math.max(1, limits.maxSteps - state.steps), effort: limits.effort,
-        });
+        // 一轮里可能压缩几次:压完从落库的历史续跑。模型装不下而停的,压一次再试
+        let force = false;
+        let retriedFull = false;
+        for (;;) {
+          const rows = await db.select().from(cAssistantMessages).where(eq(cAssistantMessages.threadId, run.threadId)).orderBy(asc(cAssistantMessages.seq));
+          let compaction = await this.compactor.latest(run.threadId);
+          const tokens = contextTokens(rows, compaction, overhead);
+          if (force || state.endedBy === "compact" || shouldCompact(tokens, candidate.limits.compactThreshold, tokensSince(rows, compaction), !!compaction)) {
+            await edit.saving.catch(() => undefined);
+            ctx.emit({ type: "compact", running: true, compaction: null });
+            const done = await this.compactor.compact({
+              run, rows, current: compaction, tokens, overhead, candidate, local: !!localRoute, edit: edit.state, signal: local.signal,
+              modelOf: (c, maxTokens) => kernelModel(c, maxTokens, ASSISTANT_UTIL_SKILL), charged: (row) => this.addCost(run.id, state, row),
+            });
+            ctx.emit({ type: "compact", running: false, compaction: done && done.summarySeq !== null ? { id: done.id, seq: done.seq } : null });
+            if (local.signal.aborted) return await stopped();
+            compaction = done ?? compaction;
+            state.length = { tokens: done?.tokensAfter ?? tokens, since: 0, compacted: true };
+          } else {
+            state.length = { tokens, since: tokensSince(rows, compaction), compacted: !!compaction };
+          }
+          force = false;
+          state.endedBy = null;
+          outcome = await runKernel({
+            model: kernelModel(candidate, limits.maxOutputTokens, ASSISTANT_SKILL), systemPrompt, tools, history: viewHistory(rows, compaction) as KernelMessage[], hooks,
+            signal: local.signal, maxSteps: Math.max(1, limits.maxSteps - state.steps), effort: limits.effort,
+          });
+          if (outcome.stop === "ended" && state.endedBy === "compact") continue;
+          if (outcome.stop === "context_full" && !retriedFull) {
+            force = retriedFull = true;
+            continue;
+          }
+          break;
+        }
         if (outcome.stop === "failed" && state.lastNotAccepted && i + 1 < candidates.length && !local.signal.aborted) {
           log.warn(`小秘书的模型 ${candidate.name} 没收下请求,换 ${candidates[i + 1]!.name} 续跑`, { runId, from: candidate.modelKey, to: candidates[i + 1]!.modelKey });
           continue;
@@ -227,8 +240,8 @@ export class AssistantRunner {
   }
 
   /** 我的 Codex 回答每一步(测试在这里换上假的电脑) */
-  protected responderOf(route: LocalRoute, run: typeof cAssistantRuns.$inferSelect) {
-    return this.codexLink.assistantResponder(route, { userId: run.userId, skill: ASSISTANT_SKILL, projectId: run.projectId });
+  protected responderOf(route: LocalRoute, run: typeof cAssistantRuns.$inferSelect, skill: string) {
+    return this.codexLink.assistantResponder(route, { userId: run.userId, skill, projectId: run.projectId });
   }
 
   /** 候选模型 → 内核模型(测试在这里换上按脚本回答的模型) */
@@ -506,17 +519,19 @@ export class AssistantRunner {
     return { costMilli: state.costMilli + state.draftMilli, ...(state.drafts > 0 ? { creationMpt: state.draftMpt } : {}) };
   }
 
+  /** 对话(含整理对话)的一次调用结算了:记进这一轮的花费 */
+  private async addCost(runId: string, state: TurnState, row: CAiLedgerRow): Promise<void> {
+    state.costMilli += Number(row.costMilli ?? 0);
+    state.chatMpt += Number(row.chargedMpt ?? row.listMpt ?? 0);
+    await db.update(cAssistantRuns).set({ costMilli: state.costMilli + state.draftMilli, chatMpt: state.chatMpt }).where(eq(cAssistantRuns.id, runId));
+  }
+
   private hooks(
     run: typeof cAssistantRuns.$inferSelect, candidate: KernelCandidate, state: TurnState, limits: TurnLimits, overheadBytes: number,
     local: AbortController, ctx: RunContext, seq: () => number,
   ): KernelHooks {
     const owner = { userId: run.userId, projectId: run.projectId ?? undefined, skill: ASSISTANT_SKILL, origin: "assistant" as const, originRef: run.id };
     const route = { channelId: candidate.channelId, modelKey: candidate.modelKey, context: candidate.context };
-    const addCost = async (row: CAiLedgerRow) => {
-      state.costMilli += Number(row.costMilli ?? 0);
-      state.chatMpt += Number(row.chargedMpt ?? row.listMpt ?? 0);
-      await db.update(cAssistantRuns).set({ costMilli: state.costMilli + state.draftMilli, chatMpt: state.chatMpt }).where(eq(cAssistantRuns.id, run.id));
-    };
     const persist = async (message: KernelMessage) => {
       const role = message.role;
       const text = role === "assistant" ? null : role === "toolResult" ? this.toolSummary(message, state) : null;
@@ -525,6 +540,11 @@ export class AssistantRunner {
         text: role === "assistant" ? assistantTextOf(message) : text,
         usage: role === "assistant" ? usageOf(message.usage) : null,
       }).returning();
+      const size = messageTokens(message);
+      const reported = role === "assistant" ? usageOf(message.usage) : null;
+      const total = reported ? reported.input + reported.output + reported.cacheRead + reported.cacheWrite : 0;
+      state.length.tokens = total > 0 ? total : state.length.tokens + size;
+      state.length.since += size;
       if (role === "assistant") ctx.emit({ type: "message", message: assistantView(row!) });
       else if (role === "user") ctx.emit({ type: "message", message: userView(row!) });
     };
@@ -542,20 +562,12 @@ export class AssistantRunner {
           finish: async (end: CallEnd) => {
             const failure = end.meta?.localFailure;
             if (typeof failure === "string") state.localFailure = failure;
-            if (end.outcome === "ok") {
-              const local = end.meta?.local as LocalRun | undefined;
-              const row = await call.settle(end.usage ? chatUsageOf(end.usage) : undefined, local);
-              if (row) await addCost(row);
-            } else if (end.outcome === "error" && end.notAccepted) {
-              state.lastNotAccepted = true;
-              await call.release(refusalError(end));
-            } else {
-              await call.uncertain();
-            }
+            if (end.outcome === "error" && end.notAccepted) state.lastNotAccepted = true;
+            await closeCall(call, end, (row) => this.addCost(run.id, state, row));
           },
         };
       },
-      afterStep: async ({ usage }) => {
+      afterStep: async ({ usage, stopReason }) => {
         state.usage = addUsage(state.usage, usage);
         await db.update(cAssistantRuns)
           .set({ steps: state.steps, usage: state.usage, modelKey: state.modelKey, heartbeatAt: new Date() })
@@ -573,6 +585,12 @@ export class AssistantRunner {
         // worker 要停了:这一步的消息和工具结果都已落库,在这里让出最干净(ADR-090)
         if (ctx.yielding?.()) {
           state.endedBy = "yield";
+          return "end";
+        }
+        // 还要接着调模型、对话又到了压缩阈值:停在这里,压缩之后从落库的历史续跑(ADR-093)
+        if (stopReason === "toolUse" && state.steps < limits.maxSteps
+          && shouldCompact(state.length.tokens, candidate.limits.compactThreshold, state.length.since, state.length.compacted)) {
+          state.endedBy = "compact";
           return "end";
         }
         return "continue";

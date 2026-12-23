@@ -29,6 +29,7 @@ import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { SKILLS, buildMessages, type SkillDef } from "./skills";
 import { QuotaService, type CallOwner, type MeteredRoute } from "./quota.service";
 import { decryptApiKey, modelKnown } from "./ai-config.service";
+import { contextLimitsOf, type ContextLimits } from "./context-window";
 import { imageCapabilitiesOf, videoCapabilitiesOf } from "@actiwave/generation";
 import { CodexLinkService, type LocalRoute } from "../codex-link/codex-link.service";
 import { CREATOR_LOCAL, LOCAL_IMAGE_MODEL, LOCAL_TEXT_MODEL } from "../codex-link/local-text";
@@ -68,6 +69,8 @@ export interface KernelCandidate extends Pick<MeteredRoute, "channelId" | "model
   baseUrl: string;
   upstream: string;
   apiKey: string;
+  /** 实际用的上下文长度和压缩阈值(ADR-093) */
+  limits: ContextLimits;
 }
 
 /** 提示词覆盖层(c_ai_skill_settings 的提示词列,null = 用代码默认) */
@@ -176,6 +179,7 @@ export class LlmService {
     return usable.map(({ model, channel }) => ({
       channelId: channel.id, modelKey: model.key, context: freezeModel(model, channel, rate), name: model.name,
       protocol: channel.protocol, baseUrl: channel.baseUrl, upstream: model.upstream, apiKey: decryptApiKey(channel.apiKeyEnc),
+      limits: contextLimitsOf(model, channel.protocol),
     }));
   }
 
@@ -185,6 +189,7 @@ export class LlmService {
     return {
       channelId: route.channel.id, modelKey: route.model.key, context: freezeModel(route.model, route.channel, rate), name: route.model.name,
       protocol: route.channel.protocol, baseUrl: "", upstream: route.codexModel ?? route.model.upstream, apiKey: "",
+      limits: contextLimitsOf(route.model, route.channel.protocol),
     };
   }
 

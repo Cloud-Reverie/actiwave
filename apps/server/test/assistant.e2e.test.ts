@@ -342,22 +342,24 @@ describe("一轮", () => {
     script = () => ({ toolCalls: [{ name: "work_overview", args: {} }], usage: { input: 1000, output: 1000 } });
   });
 
-  it("对话太长装不下:以 context_full 结束,不多调模型、不多扣费;同一个对话再说一句也直接这样结束", async () => {
+  it("对话太长装不下、整理也没成:以 context_full 结束,不多调对话模型;同一个对话再说一句也直接这样结束", async () => {
     contextWindow = 60_000;
     await settings({ turnCostLimitMilli: 1_000_000 });
     try {
-      script = () => ({ toolCalls: [{ name: "work_overview", args: {} }], usage: { input: 55_000, output: 100 } });
-      const before = calls.length;
+      // 整理对话(ADR-093)写摘要的那次调用没有工具:让它出错,对话压不下来
+      const chatCalls = () => calls.filter((c) => c.tools.length > 0).length;
+      script = (call) => (call.tools.length ? { toolCalls: [{ name: "work_overview", args: {} }], usage: { input: 55_000, output: 100 } } : { error: "上游 400 参数不对" });
+      const before = chatCalls();
       const run = (await say(await newThread(), "读一遍")).json();
       const end = (await events(run.id)).at(-1) as Extract<AssistantEvent, { type: "end" }>;
       expect(end.run).toMatchObject({ status: "completed", stopReason: "context_full", steps: 1, error: null });
-      expect(calls.length - before).toBe(1);
-      const ledger = await db.select().from(cAiLedger).where(eq(cAiLedger.originRef, run.id));
+      expect(chatCalls() - before).toBe(1);
+      const ledger = await db.select().from(cAiLedger).where(and(eq(cAiLedger.originRef, run.id), eq(cAiLedger.status, "settled")));
       expect(ledger).toHaveLength(1);
       const again = (await say(run.threadId, "接着读")).json();
       const againEnd = (await events(again.id)).at(-1) as Extract<AssistantEvent, { type: "end" }>;
       expect(againEnd.run).toMatchObject({ status: "completed", stopReason: "context_full", steps: 0, chatMpt: 0 });
-      expect(calls.length - before).toBe(1);
+      expect(chatCalls() - before).toBe(1);
     } finally {
       contextWindow = undefined;
       await settings({ turnCostLimitMilli: 3000 });

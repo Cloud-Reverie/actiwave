@@ -9,6 +9,7 @@ import { ActionService } from "./actions";
 import { MediaActions } from "./media";
 import { AssistantDrafts } from "./drafts";
 import { AssistantAssets } from "./assets";
+import { AssistantCompactor } from "./compaction";
 import { AssistantRunner } from "./runner";
 import { WorkSnapshots } from "./work";
 
@@ -19,7 +20,7 @@ import { WorkSnapshots } from "./work";
  */
 @Module({
   imports: [LlmModule, ProjectsModule, DraftsModule, AssetsModule, CodexLinkModule],
-  providers: [AssistantRunner, ChangesetService, ActionService, MediaActions, AssistantDrafts, AssistantAssets, WorkSnapshots],
+  providers: [AssistantRunner, AssistantCompactor, ChangesetService, ActionService, MediaActions, AssistantDrafts, AssistantAssets, WorkSnapshots],
   exports: [LlmModule, CodexLinkModule, AssistantRunner, ChangesetService, ActionService, MediaActions, AssistantDrafts, AssistantAssets, WorkSnapshots],
 })
 export class AssistantCoreModule {}

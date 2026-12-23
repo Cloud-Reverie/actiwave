@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { AssistantActionState, AssistantChange, AssistantChangeset, AssistantMessage, AssistantRun, MediaProposal, TranslateProposal } from "@actiwave/api";
 import {
   ACTION_PILL, actionCardsOf, actionPhase, actionResultText, actionStateOf, applyEvent, askOf, blocks, cardStatus, cardsByTurn, changeLabel, elapsed,
-  groupChanges, groupSummary, groupTurns, inlines, isActive, isRemovalItem, latestActionCalls, memoLines, memoProblem, mergeChangesets, mergeMessages, pageCue,
+  compactedTurns, groupChanges, groupSummary, groupTurns, inlines, isActive, isRemovalItem, latestActionCalls, memoLines, memoProblem, mergeChangesets, mergeMessages, pageCue,
   mediaResultText, replyTexts, startLive, toolRows, toolsLine,
 } from "./assistant-view";
 import { mediaAsks, mediaTotals } from "@actiwave/api";
@@ -83,6 +83,20 @@ describe("groupTurns / mergeMessages", () => {
       [2, "assistant 2"],
       [3, "assistant 3"],
     ]);
+  });
+});
+
+describe("整理对话(ADR-093)", () => {
+  it("正在整理、整理完;只清读取结果的不标,压成摘要的标在发生的那一问", () => {
+    let live = startLive(run());
+    live = applyEvent(live, { seq: 1, type: "compact", running: true, compaction: null });
+    expect(live.compacting).toBe(true);
+    live = applyEvent(live, { seq: 2, type: "compact", running: false, compaction: null });
+    expect(live).toMatchObject({ compacting: false, compactions: [] });
+    live = applyEvent(live, { seq: 3, type: "compact", running: false, compaction: { id: "k1", seq: 5 } });
+    const turns = groupTurns([msg(1, "user"), msg(2, "assistant"), msg(3, "user"), msg(4, "assistant"), msg(6, "assistant"), msg(7, "user")]);
+    expect([...compactedTurns(turns, live.compactions)]).toEqual([turns[1]!.key]);
+    expect(compactedTurns([], live.compactions).size).toBe(0);
   });
 });
 
