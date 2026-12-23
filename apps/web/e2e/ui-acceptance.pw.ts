@@ -291,7 +291,7 @@ test("browser Back preserves dirty edits and header menu closes on Escape", asyn
   await goto(page, `/create/projects/${project}/overview`);
   await page
     .locator(".admin-sidebar")
-    .getByRole("link", { name: "人物与场景", exact: true })
+    .getByRole("link", { name: /^人物与场景/ })
     .click();
   await page.getByRole("button", { name: "编辑档案", exact: true }).click();
   await page.getByPlaceholder("资产名称").fill("尚未保存的历史返回测试");
@@ -404,7 +404,7 @@ test("anonymous and ordinary accounts retain route permissions", async ({
   for (const path of ["/admin/users", "/create/projects"]) {
     await page.goto(baseURL + path, { waitUntil: "networkidle" });
     await expect(page.locator(".site-content")).toContainText(
-      /访问权限|创作者/,
+      /访问权限|开通后/,
     );
     await expect(page.locator(".content-card,.admin-table")).toHaveCount(0);
     expect(
@@ -560,7 +560,7 @@ test("wizard streamed template is previewed before real creation; generation is 
   const p = await (await response).json();
   created.push(p.id);
   await expect(
-    page.getByRole("button", { name: "进入作品，开始创作", exact: true }),
+    page.getByRole("link", { name: "先玩一遍文字版" }),
   ).toBeVisible();
   const overview = await api("GET", `/creator/projects/${p.id}/overview`);
   expect(overview.stats).toMatchObject({
@@ -706,6 +706,8 @@ test("all route families and viewport sizes keep the footer, content and cards i
     "/register",
     "/creator/" + owner,
     "/account",
+    "/wiki",
+    "/wiki/first-work",
     "/create/new",
     "/create/projects",
     "/create/assets",
@@ -716,6 +718,7 @@ test("all route families and viewport sizes keep the footer, content and cards i
     base + "/overview",
     base + "/publish",
     base + "/codex",
+    base + "/frames",
     base + "/graph",
     base + "/graph/shot/" + shot,
   ];
@@ -748,10 +751,12 @@ test("all route families and viewport sizes keep the footer, content and cards i
     for (const path of paths) {
       console.log(`layout ${width}×${height} ${path}`);
       await goto(page, path);
-      // 页脚:桌面全站显示;非桌面档创作端不显示,手机横屏全站不显示(ADR-052)
+      // 页脚:桌面全站显示;非桌面档创作端不显示,手机横屏全站不显示(ADR-052);手机上的 Wiki 不显示(ADR-094)
       const tier = tierOf(width!, height!);
       const footerHidden =
-        tier === "phone-l" || (tier !== "desktop" && path.startsWith("/create"));
+        tier === "phone-l" ||
+        (tier !== "desktop" && path.startsWith("/create")) ||
+        (tier === "phone" && path.startsWith("/wiki"));
       if (footerHidden) {
         await expect(page.locator(".site-footer"), `${path} @ ${width}: footer hidden`).toBeHidden();
       } else {
