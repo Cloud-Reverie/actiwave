@@ -84,7 +84,7 @@ export default function PathTablePage({ params }: { params: Promise<{ id: string
     return (
       <main className="page paths-page">
         {heading}
-        <ProjectNavigation id={id} active="paths" />
+        <ProjectNavigation id={id} active="graph" />
         <div className="list-state" role="alert">
           <h2>草稿暂时不能试玩，路径表也无法计算</h2>
           <p className="form-error">{(playdata.error as Error | null)?.message ?? "内容校验未通过"}</p>
@@ -116,7 +116,7 @@ export default function PathTablePage({ params }: { params: Promise<{ id: string
   return (
     <main className="page paths-page">
       {heading}
-      <ProjectNavigation id={id} active="paths" />
+      <ProjectNavigation id={id} active="graph" />
 
       <div className="paths-toolbar">
         <div className="paths-summary">

@@ -116,6 +116,9 @@ interface ModelPick {
  */
 interface Caller { userId?: string; origin?: "manual" | "batch" | "assistant"; runId?: string; platform?: boolean }
 
+/** 视频模型给人看的写法:「Seedance 2.5 · 720p」 */
+const videoModelText = (label: string, resolution: string | undefined) => (resolution ? `${label} · ${resolution}` : label);
+
 /** 一轮出几张(节点上记的每轮张数,缺省一轮 2 张) */
 function roundSizeOf(node: Extract<BoardNode, { kind: "imageAi" }>): number {
   return Math.min(Math.max(node.count ?? NODE_ROUND_DEFAULT, 1), IMAGE_NODE_COUNT_MAX);
@@ -127,6 +130,8 @@ interface BatchPlan {
   message?: string;
   creates?: boolean;
   cost?: BatchCost;
+  /** 用哪个模型(视频带分辨率),汇总里给人看 */
+  model?: string;
   /** 受理时才有:要先改画布板的操作、各个任务的溯源(版本号受理时填) */
   job?: { ops: ShotOp[]; notices: string[]; provenances: Array<Record<string, unknown>> };
   /** 受理时这一拍改过画布板:改过之后的内容 */
@@ -147,6 +152,8 @@ interface BatchContext {
   models: Map<string, unknown>;
   /** 这一批统一用的出图模型(批量确认里选的);不给按节点 */
   frameModel?: string;
+  /** 这一批统一用的视频模型和分辨率;不给按各拍和作品的设置 */
+  videoModel?: { key: string; resolution?: string };
   caller: Caller;
 }
 
@@ -479,6 +486,7 @@ export class BoardGenerateService {
     const assetOk = await this.usableRefs(projectId, [...shots.values()].flatMap((s) => this.boardAssetIds(s.doc, codex)));
     const ctx: BatchContext = { projectId, userId: user.id, stylePrompt: project.stylePrompt, genDefaults: readGenDefaults(project.genDefaults), codex, assetOk,
       round: input.idempotencyKey, models: new Map(), ...(input.kind === "frame" && input.frameModel ? { frameModel: input.frameModel } : {}),
+      ...(input.kind === "video" && input.videoModel ? { videoModel: input.videoModel } : {}),
       caller: { userId: user.id, ...(input.originRunId ? { origin: "assistant", runId: input.originRunId, platform: input.platform === true } : { origin: "batch" }) } };
 
     const missing = input.items.filter((it) => !shots.get(it.shotId)?.doc.beats.some((b) => b.id === it.beatId));
@@ -509,10 +517,12 @@ export class BoardGenerateService {
           shotId: p.shotId, beatId: p.beatId, label: p.label, category: p.category,
           ...(p.message ? { message: p.message } : {}),
           ...(p.creates ? { creates: true } : {}),
+          ...(p.model ? { model: p.model } : {}),
           amount: p.cost?.amount ?? 0,
           ...summary.items[i]!,
         })),
         pools: summary.pools, totalMpt: summary.totalMpt, totalListMpt: summary.totalListMpt, shortMpt: summary.shortMpt, options: summary.options,
+        ...(input.kind === "video" && !input.videoModel ? { cheaper: summary.shortMpt > 0 ? await this.cheaperVideo(ctx, user.id, input, planned, shots) : null } : {}),
         local: localItems.length ? {
           beats: localItems.length, amount: localItems.reduce((n, p) => n + (p.cost?.amount ?? 0), 0),
           device: device?.name ?? null, online: !!device && Date.now() - device.lastSeenAt.getTime() < CODEX_ONLINE_MS,
@@ -625,7 +635,7 @@ export class BoardGenerateService {
     });
     if (plan.status === "blocked") return { category: "blocked", message: plan.reason, creates };
     if (plan.status === "confirm") return { category: "unusable", message: plan.questions[0]!.message, creates, cost };
-    const base: BatchPlan = { category: "go", creates, cost, ...(creates ? { message: "新建一个 AI 图片节点接到首帧口" } : {}) };
+    const base: BatchPlan = { category: "go", creates, cost, model: model.label, ...(creates ? { message: "新建一个 AI 图片节点接到首帧口" } : {}) };
     if (!answers) return base;
     return {
       ...base,
@@ -644,9 +654,11 @@ export class BoardGenerateService {
     const beat = doc.beats.find((b) => b.id === beatId)!;
     const entry = beatBoardOf(doc, beatId);
     const notices: string[] = [];
-    const model = await this.cachedVideoModel(ctx, entry?.gen?.modelKey, notices);
+    const model = await this.cachedVideoModel(ctx, ctx.videoModel?.key ?? entry?.gen?.modelKey, notices);
     if ("blocked" in model) return { category: "blocked", message: model.blocked };
-    const resolution = this.resolutionOf(entry?.gen?.resolution, ctx.genDefaults.resolution, model, notices);
+    const resolution = ctx.videoModel
+      ? this.resolutionOf(ctx.videoModel.resolution, undefined, model, notices)
+      : this.resolutionOf(entry?.gen?.resolution, ctx.genDefaults.resolution, model, notices);
     const seconds = snapVideoDuration(beat.durationMs / 1000, model.caps);
     const cost: BatchCost = { kind: "video", skill: "video.beat", modelKey: model.named ? model.key : undefined, amount: seconds, durationSec: seconds, resolution };
     const prompt = beatVideoPromptOf(beat, { stylePrompt: ctx.stylePrompt, entities: ctx.codex }).text;
@@ -661,7 +673,7 @@ export class BoardGenerateService {
     const message = ask?.kind === "prefer" ? "首尾帧和参考图都接了，还没选过用哪边"
       : ask?.kind === "noImage" ? "没有接首帧，也没有能用的参考图，只按提示词出画面"
         : ask?.message;
-    const base: BatchPlan = { category, cost, ...(message ? { message } : {}) };
+    const base: BatchPlan = { category, cost, model: videoModelText(model.label, resolution), ...(message ? { message } : {}) };
     if (!answers) return base;
 
     // 受理:二选一的答案记在这一拍上;另外两类按回答,没回答的跳过
@@ -691,6 +703,34 @@ export class BoardGenerateService {
           .map(({ revision: _r, ...rest }) => rest),
       },
     };
+  }
+
+  /**
+   * 点数不够一次做完时换哪个视频模型(ADR-093):技能顺序里创作者能选的模型,每档分辨率各算一遍这一批,
+   * 够全部做完的里面取总价最高的那档(同样做得完,画质好的优先)。这一批有拍因此做不了的不算。
+   */
+  private async cheaperVideo(ctx: BatchContext, userId: string, input: BoardBatchCall, planned: BatchPlanned[], shots: Map<string, { doc: ShotDoc }>) {
+    const plan = await loadSkillPlan(db, "video.beat", "video");
+    const doable = planned.filter((p) => p.cost);
+    let best: { key: string; resolution?: string; label: string; totalMpt: number } | null = null;
+    for (const row of plan.order) {
+      if (this.modelProblem(row, "", "视频", plan)) continue;
+      const caps = videoCapabilitiesOf(row.channel.protocol, row.model.upstream);
+      if (!caps) continue;
+      for (const resolution of caps.resolutions.length ? caps.resolutions : [undefined]) {
+        const own: BatchContext = { ...ctx, videoModel: { key: row.model.key, ...(resolution ? { resolution } : {}) } };
+        const costs: BatchCost[] = [];
+        for (const p of doable) {
+          const one = await this.planBatchVideo(own, p.shotId, shots.get(p.shotId)!.doc, p.beatId, undefined);
+          if (one.cost && (one.category === p.category || one.category === "go")) costs.push(one.cost);
+        }
+        if (costs.length < doable.length) continue;
+        const sum = await summarizeCosts(userId, costs, input.poolTypeId, input.originRunId ? "assistant" : "manual");
+        if (sum.shortMpt > 0 || sum.items.some((i) => i.estimateMpt === null) || (best && best.totalMpt >= sum.totalMpt)) continue;
+        best = { key: row.model.key, ...(resolution ? { resolution } : {}), label: videoModelText(row.model.name, resolution), totalMpt: sum.totalMpt };
+      }
+    }
+    return best;
   }
 
   private async cachedVideoModel(ctx: BatchContext, chosen: string | undefined, notices: string[]) {

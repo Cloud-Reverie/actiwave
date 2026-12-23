@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * 作品概览 · 生成设置(分镜改版第 2B 期,方案「视频生成设置怎么藏起来」):作品生成默认的摘要卡片,点「修改」打开设置。
+ * 概览 · 作品生成默认(分镜改版第 2B 期,方案「视频生成设置怎么藏起来」):「作品设定」卡片里的一行摘要,点「修改」打开设置。
  * 一部作品定一次视频模型、分辨率和写提示词的模型;没定的用后台的。分镜里没单独选过的拍都用这里的,单独选过的不受影响。
  * 点选即保存(和分镜里的设置一样没有「取消」)。
  * 选的模型(模型标识)已下线或不在了不回退:摘要里标灰「（已下线）」,生成会被拦下,要创作者在这里换一个(ADR-082)。
@@ -15,7 +15,7 @@ import { saveGenDefaults, withGenDefault } from "@/lib/gen-defaults";
 import { Modal } from "@/components/modal";
 import { ModelCards, ResolutionChips, TextModelCards, modelPriceText, textModelLabel } from "@/components/gen-model-picker";
 
-export function GenDefaultsPanel({ projectId, project }: { projectId: string; project: ProjectDetail }) {
+export function GenDefaultsRow({ projectId, project }: { projectId: string; project: ProjectDetail }) {
   const models = useCreatorVideoModels();
   const list: GenVideoModel[] = models.data?.items ?? [];
   const work = project.genDefaults ?? {};
@@ -29,40 +29,25 @@ export function GenDefaultsPanel({ projectId, project }: { projectId: string; pr
   const promptModel = promptModelOf(textModels.data?.items, work);
   const [open, setOpen] = useState(false);
 
+  const summary = models.isError
+    ? "模型列表暂时读不到"
+    : !models.data
+      ? "正在读取…"
+      : !model
+        ? "后台还没有可用的视频模型"
+        : staleVideo
+          ? `视频：${chosenVideo?.label ?? work.videoModelKey}（已下线）`
+          : `视频：${model.label}${resolution ? ` · ${resolution}` : ""}`;
   return (
-    <section className="panel panel-pad overview-gen">
-      <div className="panel-title">
-        <h2>生成设置</h2>
+    <>
+      <h3>生成设置</h3>
+      <p className={`overview-gen${staleVideo ? " dim" : ""}`}>
+        {summary}
         <button type="button" className="row-action" onClick={() => setOpen(true)} disabled={!models.data}>
-          修改 →
+          修改
         </button>
-      </div>
-      {models.isError ? (
-        <p className="hint">视频模型列表暂时读不到。</p>
-      ) : !models.data ? (
-        <p className="hint">正在读取…</p>
-      ) : !model ? (
-        <p className="hint">后台还没有可用的视频模型，请管理员在后台配好渠道和价格。</p>
-      ) : (
-        <dl className="overview-gen-list">
-          <dt>视频模型</dt>
-          <dd className={staleVideo ? "dim" : undefined}>
-            {staleVideo ? `${chosenVideo?.label ?? work.videoModelKey}（已下线）` : model.label}
-            {!work.videoModelKey ? <small>后台默认</small> : null}
-          </dd>
-          <dt>分辨率</dt>
-          <dd>
-            {staleVideo ? "—" : (resolution ?? "渠道默认")}
-            {!staleVideo && !work.resolution ? <small>模型默认档</small> : null}
-          </dd>
-          <dt>写提示词的模型</dt>
-          <dd className={promptModel.stale ? "dim" : undefined}>
-            {promptModel.stale ? (promptModel.model ? textModelLabel(promptModel.model) : `${work.promptModelKey}（已下线）`) : (promptModel.model?.label ?? "后台默认")}
-            {promptModel.model && !promptModel.chosen ? <small>后台默认</small> : null}
-          </dd>
-        </dl>
-      )}
-      {staleVideo && <p className="hint warn">作品默认的视频模型已下线：没单独选过模型的拍生成时会被拦下，请点「修改」换一个。</p>}
+      </p>
+      {staleVideo && <p className="hint warn">作品默认的视频模型已下线：没单独选过模型的拍做不了视频，请点「修改」换一个。</p>}
       {promptModel.stale && (
         <p className="hint warn">
           {promptModel.model?.local
@@ -70,11 +55,10 @@ export function GenDefaultsPanel({ projectId, project }: { projectId: string; pr
             : "作品默认的写提示词模型已下线：AI 写提示词会被拦下，请点「修改」换一个。"}
         </p>
       )}
-      <p className="hint">分镜里没单独改过的拍都按这里生成；单独改过的拍在节拍弹层的「本拍生成设置」里恢复。</p>
       {open && models.data && (
         <GenDefaultsDialog projectId={projectId} project={project} models={list} route={route} textModels={textModels.data?.items} onClose={() => setOpen(false)} />
       )}
-    </section>
+    </>
   );
 }
 

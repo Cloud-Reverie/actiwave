@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Project, blankGraph, deadEnds, graphSaveIssues, lineShotOrder, storyShotOrder, playProblems, problemText, validateGraph, validateProject, type Project as ProjectT } from "./index";
+import { Project, blankGraph, deadEnds, graphSaveIssues, lineShotOrder, shotLeads, storyShotOrder, playProblems, problemText, validateGraph, validateProject, type Project as ProjectT } from "./index";
 
 const beat = (id: string, description = "雨落在站台上。") => ({ id, durationMs: 4000, description, shotSize: "中景", dialogue: [] });
 const choice = (id: string, options: object[]) => ({ id, anchorBeat: "b1", narration: "", options: options.map((o, i) => ({ id: `${id}_${i}`, label: `选项${i + 1}`, effects: [], ...o })) });
@@ -111,5 +111,12 @@ describe("分镜的剧情顺序", () => {
   it("几条线依次排,共用的只算一次,不在线上的放最后,已经删掉的不出现", () => {
     const side = { nodes: [{ id: "start", kind: "start" as const }, shot("d"), shot("a"), shot("gone")], edges: [{ from: "start", to: "d" }, { from: "d", to: "a" }] };
     expect(storyShotOrder([graph, side], ["x", "a", "b", "c", "d", "end", "lost"])).toEqual(["a", "b", "end", "lost", "c", "d", "x"]);
+  });
+  it("从哪里走到这一镜:开头、接在谁后面、选了什么跳过来;没接进线的不在里面", () => {
+    const leads = shotLeads([graph], (id) => (id === "b" ? [{ label: "撕开封口", goto: "c" }, { label: "先放着" }] : []));
+    expect(leads.get("a")).toEqual({ start: true, ending: false, after: [], choices: [] });
+    expect(leads.get("end")).toEqual({ start: false, ending: true, after: ["a"], choices: [] });
+    expect(leads.get("c")).toEqual({ start: false, ending: false, after: [], choices: [{ from: "b", label: "撕开封口" }] });
+    expect(leads.has("nowhere")).toBe(false);
   });
 });

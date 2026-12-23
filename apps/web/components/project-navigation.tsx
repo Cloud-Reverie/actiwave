@@ -1,30 +1,15 @@
 import { Tabs } from "@/components/tabs";
+import { PROJECT_PAGES, type ProjectPage } from "@/lib/project-nav";
 
-export function ProjectNavigation({
-  id,
-  active,
-}: {
-  id: string;
-  active: string;
-}) {
-  const base = `/create/projects/${id}`;
-  const links = [
-    ["overview", "概览", `${base}/overview`],
-    ["structure", "作品结构", base],
-    ["codex", "人物与场景", `${base}/codex`],
-    ["graph", "剧情分支", `${base}/graph`],
-    ["frames", "首帧墙", `${base}/frames`],
-    ["paths", "路径表", `${base}/paths`],
-    ["translate", "翻译", `${base}/translate`],
-    ["publish", "发布", `${base}/publish`],
-  ];
+/** 手机横屏(侧栏收进抽屉)时页内的入口;其余档位由侧栏和底栏负责(form-factors.css) */
+export function ProjectNavigation({ id, active }: { id: string; active: ProjectPage["key"] }) {
   return (
     <Tabs
       className="project-tabs"
       variant="line"
       label="作品模块"
       value={active}
-      items={links.map(([key, label, href]) => ({ value: key!, label: label!, href: href! }))}
+      items={PROJECT_PAGES.map((p) => ({ value: p.key, label: p.label, href: `/create/projects/${id}${p.path}` }))}
     />
   );
 }

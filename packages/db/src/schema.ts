@@ -250,6 +250,8 @@ export const cProjects = pgTable("c_projects", {
    * 一部作品定一次;拍上单独选的(画布板 beats[].gen)优先,都没定时用后台路由。读写经 readGenDefaults。
    */
   genDefaults: jsonb("gen_defaults").notNull().default({}),
+  /** 概览「下一步」记着的两件事(ADR-093):创作者跳过的步骤、上次把草稿从头试玩的时间;其余进度都从作品内容算。@actiwave/api ProjectGuide,读经 readProjectGuide */
+  guide: jsonb("guide").notNull().default({}),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
@@ -287,6 +289,24 @@ export const cLocalizations = pgTable(
   (t) => [uniqueIndex("c_localizations_entry").on(t.projectId, t.lang, t.key)],
 );
 export type LocalizationRow = typeof cLocalizations.$inferSelect;
+
+/**
+ * 在凌波 Wiki 里没找到答案的问题(ADR-093):小秘书查了 wiki 说没找到的、wiki 搜索没有结果的,记下来补内容用。
+ * 只记问题本身,不记对话;人删号后问题留着,不再对得上人。handledAt = 管理员处理过了
+ */
+export const cWikiQuestions = pgTable(
+  "c_wiki_questions",
+  {
+    id: id(),
+    userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+    question: text("question").notNull(),
+    /** assistant 小秘书;search wiki 页的搜索 */
+    source: text("source").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    handledAt: timestamp("handled_at", { withTimezone: true }),
+  },
+  (t) => [index("c_wiki_questions_created").on(t.createdAt)],
+);
 
 /** 我的主题预设(ADR-053 T7):创作者个人收藏的主题,跨作品复用;theme = ThemeSpec(写入前 normalizeTheme) */
 export const cThemePresets = pgTable(

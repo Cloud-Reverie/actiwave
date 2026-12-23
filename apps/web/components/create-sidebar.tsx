@@ -1,10 +1,14 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { useCan, useCodexLinkStatus, useCreatorCredits } from "@actiwave/api/react";
+import { useEffect } from "react";
+import { workSteps, type WorkProgress } from "@actiwave/api";
+import { useCan, useCodexLinkStatus, useCreatorCredits, useWorkProgress } from "@actiwave/api/react";
 import { points } from "@/lib/usage-format";
 import { projectIdFromPath } from "@/lib/immersive";
 import { usePrefetchProjectTab } from "@/lib/project-prefetch";
+import { PROJECT_PAGES, projectPageOf, type ProjectPage } from "@/lib/project-nav";
+import { IconCheck } from "./icons";
 import { NavIcon } from "./nav-icons";
 import { SidebarShell } from "./sidebar-shell";
 
@@ -26,8 +30,33 @@ function CreditsBadge() {
   );
 }
 
+/** 作品入口右边的真实进度(ADR-093):人物有几个定了长相,几拍有画面;做完了打勾 */
+function ProgressBadge({ page, progress }: { page: ProjectPage["key"]; progress: WorkProgress }) {
+  const { counts: c, steps } = workSteps(progress);
+  const done = (title: string) => (
+    <span className="menu-progress done" title={title}>
+      <IconCheck size={14} aria-label="已完成" />
+    </span>
+  );
+  if (page === "codex" && c.characters > 0)
+    return c.looks === c.characters ? done(`${c.characters} 个人物都定了长相`) : <span className="menu-progress" title={`${c.characters} 个人物里 ${c.looks} 个定了长相`}>{c.looks}/{c.characters}</span>;
+  if (page === "frames" && c.beats > 0)
+    return c.framed === c.beats && steps[2]!.state === "done"
+      ? done(`${c.beats} 拍都有画面，${c.filmed} 拍有视频`)
+      : <span className="menu-progress" title={`${c.beats} 拍里 ${c.framed} 拍有画面`}>{c.framed}/{c.beats}</span>;
+  if (page === "publish" && progress.published && !progress.published.changed) return done(`第 ${progress.published.version} 版已经发布，草稿没有新改动`);
+  return null;
+}
+
 export function CreateSidebar() {
-  const id = projectIdFromPath(usePathname());
+  const pathname = usePathname();
+  const id = projectIdFromPath(pathname);
+  const page = projectPageOf(pathname);
+  const { data: progress, refetch } = useWorkProgress(id ?? "");
+  // 侧栏一直挂着不重新取数:换页时补取一次,刚在上一页做的改动这里才看得到
+  useEffect(() => {
+    if (id) void refetch();
+  }, [pathname, id, refetch]);
   const base = id ? `/create/projects/${id}` : "";
   const prefetch = usePrefetchProjectTab(id);
   // 「规划中」的入口点进去没有东西,只给管理员看(UI 巡检 2026-12)
@@ -39,80 +68,17 @@ export function CreateSidebar() {
       areaName="创作中心"
       secondaryItems={
         id
-          ? [
-              {
-                label: "作品概览",
-                href: `${base}/overview`,
-                matchPrefix: `${base}/overview`,
-                live: true,
-                icon: <NavIcon name="overview" />,
-                short: "概览",
-                onIntent: () => prefetch("overview"),
-              },
-              {
-                label: "作品结构",
-                href: base,
-                matchPrefix: base,
-                live: true,
-                icon: <NavIcon name="structure" />,
-                short: "结构",
-                onIntent: () => prefetch("structure"),
-              },
-              {
-                label: "人物与场景",
-                href: `${base}/codex`,
-                matchPrefix: `${base}/codex`,
-                live: true,
-                icon: <NavIcon name="codex" />,
-                short: "人物",
-                onIntent: () => prefetch("codex"),
-              },
-              {
-                label: "剧情分支",
-                href: `${base}/graph`,
-                matchPrefix: `${base}/graph`,
-                live: true,
-                icon: <NavIcon name="graph" />,
-                short: "分支",
-                onIntent: () => prefetch("graph"),
-              },
-              {
-                label: "首帧墙",
-                href: `${base}/frames`,
-                matchPrefix: `${base}/frames`,
-                live: true,
-                icon: <NavIcon name="frames" />,
-                short: "首帧",
-                onIntent: () => prefetch("frames"),
-              },
-              {
-                label: "路径表",
-                href: `${base}/paths`,
-                matchPrefix: `${base}/paths`,
-                live: true,
-                icon: <NavIcon name="paths" />,
-                short: "路径",
-                onIntent: () => prefetch("paths"),
-              },
-              {
-                label: "翻译",
-                href: `${base}/translate`,
-                matchPrefix: `${base}/translate`,
-                live: true,
-                icon: <NavIcon name="translate" />,
-                short: "翻译",
-                onIntent: () => prefetch("translate"),
-              },
-              {
-                label: "发布作品",
-                href: `${base}/publish`,
-                matchPrefix: `${base}/publish`,
-                live: true,
-                icon: <NavIcon name="publish" />,
-                short: "发布",
-                onIntent: () => prefetch("publish"),
-              },
-            ]
+          ? PROJECT_PAGES.map((p) => ({
+              label: p.label,
+              href: `${base}${p.path}`,
+              matchPrefix: `${base}${p.path}`,
+              active: page === p.key,
+              live: true,
+              icon: <NavIcon name={p.key} />,
+              short: p.short,
+              badge: progress ? <ProgressBadge page={p.key} progress={progress} /> : undefined,
+              onIntent: () => prefetch(p.key),
+            }))
           : []
       }
       items={[

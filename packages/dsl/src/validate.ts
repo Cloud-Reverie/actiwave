@@ -434,6 +434,44 @@ export function storyShotOrder(graphs: readonly Graph[], shotIds: readonly strin
   return [...new Set([...graphs.flatMap((g) => lineShotOrder(g, gotosOf)).filter((id) => known.has(id)), ...shotIds])];
 }
 
+/** 玩家从哪里走到这一镜:故事开头、顺着连线接在哪几镜后面、在哪一镜选了什么跳过来;ending = 这一镜是结局 */
+export interface ShotLead {
+  start: boolean;
+  ending: boolean;
+  after: string[];
+  choices: Array<{ from: string; label: string }>;
+}
+
+/** 各镜从哪里走来(「画面与视频」每一组的标题用);没有接进任何剧情线的镜不在结果里 */
+export function shotLeads(graphs: readonly Graph[], optionsOf: (shotId: string) => Iterable<{ label: string; goto?: string }>): Map<string, ShotLead> {
+  const out = new Map<string, ShotLead>();
+  for (const graph of graphs) {
+    const shotOf = new Map(graph.nodes.flatMap((n) => (n.kind === "start" ? [] : [[n.id, n.shot] as const])));
+    const starts = new Set(graph.nodes.filter((n) => n.kind === "start").map((n) => n.id));
+    for (const n of graph.nodes) {
+      if (n.kind === "start") continue;
+      const lead = out.get(n.shot) ?? { start: false, ending: false, after: [], choices: [] };
+      if (n.kind === "ending") lead.ending = true;
+      out.set(n.shot, lead);
+    }
+    for (const e of graph.edges) {
+      const lead = out.get(shotOf.get(e.to) ?? "");
+      if (!lead) continue;
+      const from = shotOf.get(e.from);
+      if (starts.has(e.from)) lead.start = true;
+      else if (from && !lead.after.includes(from)) lead.after.push(from);
+    }
+    for (const n of graph.nodes) {
+      if (n.kind !== "shot") continue;
+      for (const o of optionsOf(n.shot)) {
+        const lead = o.goto ? out.get(o.goto) : undefined;
+        if (lead && !lead.choices.some((c) => c.from === n.shot && c.label === o.label)) lead.choices.push({ from: n.shot, label: o.label });
+      }
+    }
+  }
+  return out;
+}
+
 /** 分支图结构校验:start 唯一/ending 至少一/shot 引用存在且每图内唯一/ending 无出边/边端点存在/自环/守卫变量引用/兜底边顺序。
  *  shotIds = 本图可达的分镜集(每线各自调用;跨线共享分镜=镜象,合法) */
 function checkGraph(

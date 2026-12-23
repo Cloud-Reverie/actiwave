@@ -17,7 +17,7 @@ import {
   GraphLayoutSchema,
   GraphSaveSchema,
   ProjectListQuerySchema,
-  type ProjectListQuery, type ProjectOverview,
+  type ProjectListQuery, type ProjectOverview, WorkProgressMarkSchema, type WorkProgress, type WorkProgressMark,
   ProjectCreateSchema,
   ProjectUpdateSchema,
   PublishInputSchema,
@@ -72,6 +72,7 @@ import { CurrentUser, type AuthUser } from "../../common/decorators/current-user
 import { ZodValidationPipe } from "../../common/pipes/zod-validation.pipe";
 import type { PlayBundle } from "@actiwave/runtime-core";
 import { ProjectsService } from "./projects.service";
+import { ProgressService } from "./progress.service";
 import { ScriptService } from "./script.service";
 
 /**
@@ -84,6 +85,7 @@ export class ProjectsController {
   constructor(
     private readonly projects: ProjectsService,
     private readonly scripts: ScriptService,
+    private readonly progress: ProgressService,
   ) {}
 
   @Get()
@@ -143,6 +145,23 @@ export class ProjectsController {
   @Get(":id/overview")
   overview(@CurrentUser() user:AuthUser, @Param("id",new ZodValidationPipe(z.uuid())) id:string):Promise<ProjectOverview> {
     return this.projects.overview(user,id);
+  }
+
+  /** 作品做到哪儿了(ADR-093) */
+  @Get(":id/progress")
+  workProgress(@CurrentUser() user: AuthUser, @Param("id", new ZodValidationPipe(z.uuid())) id: string): Promise<WorkProgress> {
+    return this.progress.get(user, id);
+  }
+
+  /** 跳过一步,或记下刚从头试玩过草稿 */
+  @HttpCode(200)
+  @Post(":id/progress")
+  markProgress(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+    @Body(new ZodValidationPipe(WorkProgressMarkSchema)) input: WorkProgressMark,
+  ): Promise<WorkProgress> {
+    return this.progress.mark(user, id, input);
   }
 
   /** 设定集实体卡列表(设定集画布) */

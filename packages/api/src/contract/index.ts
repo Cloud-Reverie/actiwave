@@ -11,6 +11,7 @@
  */
 export * from "./common";
 export * from "./creator";
+export * from "./work-steps";
 export * from "./wizard";
 export * from "./themes";
 export * from "./localizations";

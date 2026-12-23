@@ -128,6 +128,53 @@ export const ProjectOverviewSchema: z.ZodType<ProjectOverview> = z.object({
   project: ProjectDetailSchema,
   stats: z.object({ characters:z.number().int().nonnegative(), scenes:z.number().int().nonnegative(), items:z.number().int().nonnegative(), custom:z.number().int().nonnegative(), shots:z.number().int().nonnegative(), beats:z.number().int().nonnegative(), endings:z.number().int().nonnegative(), storylines:z.number().int().nonnegative(), variables:z.number().int().nonnegative() }),
 });
+
+// ---------- 作品进度(ADR-093) ----------
+
+/** 新手从写完故事到发布的五步 */
+export const WORK_STEP_VALUES = ["looks", "frames", "videos", "playtest", "publish"] as const;
+export type WorkStepKey = (typeof WORK_STEP_VALUES)[number];
+
+/** c_projects.guide:创作者跳过的步骤和上次从头试玩草稿的时间;其余进度都从作品内容算 */
+export const ProjectGuideSchema = z.object({
+  skipped: z.array(z.enum(WORK_STEP_VALUES)).default([]),
+  playtestedAt: z.iso.datetime().nullable().default(null),
+});
+export type ProjectGuide = z.infer<typeof ProjectGuideSchema>;
+export const readProjectGuide = (raw: unknown): ProjectGuide => ProjectGuideSchema.catch({ skipped: [], playtestedAt: null }).parse(raw ?? {});
+
+/** 作品做到哪儿了:侧栏右边的进度、概览的「下一步」、首帧和发布页的提醒都看它。各拍按剧情顺序 */
+export const WorkProgressSchema = z.object({
+  /** ready = 有定妆照或主图,出图时有参考 */
+  characters: z.array(z.object({ slug: z.string(), name: z.string(), ready: z.boolean(), imageUrl: z.string().nullable() })),
+  shots: z.array(z.object({
+    shotId: z.string(),
+    title: z.string().nullable(),
+    beats: z.array(z.object({
+      beatId: z.string(),
+      frameUrl: z.string().nullable(),
+      /** 玩家会看到视频 */
+      video: z.boolean(),
+      /** 正在出首帧或做视频 */
+      busy: z.enum(["frame", "video"]).nullable(),
+      /** 首帧能由平台出(首帧口空着,或接的是 AI 图片节点) */
+      canFrame: z.boolean(),
+    })),
+  })),
+  skipped: z.array(z.enum(WORK_STEP_VALUES)),
+  /** never 没从头试玩过;stale 试玩之后内容或画面又变了;fresh 试玩的就是现在这样 */
+  playtest: z.enum(["never", "stale", "fresh"]),
+  /** 最新发布的版本;changed = 发布之后草稿又变了;没发布过、已下线为 null */
+  published: z.object({ version: z.number().int(), changed: z.boolean() }).nullable(),
+});
+export type WorkProgress = z.infer<typeof WorkProgressSchema>;
+
+export const WorkProgressMarkSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("skip"), step: z.enum(["looks", "videos"]) }).strict(),
+  z.object({ action: z.literal("playtested") }).strict(),
+]);
+export type WorkProgressMark = z.infer<typeof WorkProgressMarkSchema>;
+
 export const ProjectListQuerySchema = PaginationQuerySchema.extend({
   q: z.string().trim().max(100).optional(),
   status: z.enum(PROJECT_STATUS_VALUES).optional(),
@@ -279,6 +326,16 @@ export const creatorProjectListEndpoint = defineEndpoint({
 export const creatorProjectOverviewEndpoint = defineEndpoint({
   method:"GET", path:"/api/creator/projects/{id}/overview", summary:"作品概览与草稿统计", tag:"创作端", auth:true,
   params:{id:z.uuid()}, response:ProjectOverviewSchema, successStatus:200, extraErrors:{404:"作品不存在(或不属于你)"},
+});
+
+export const workProgressEndpoint = defineEndpoint({
+  method: "GET", path: "/api/creator/projects/{id}/progress", summary: "作品做到哪儿了:人物长相、首帧、视频、试玩、发布", tag: "创作端", auth: true,
+  params: { id: z.uuid() }, response: WorkProgressSchema, successStatus: 200, extraErrors: { 404: "作品不存在(或不属于你)" },
+});
+
+export const workProgressMarkEndpoint = defineEndpoint({
+  method: "POST", path: "/api/creator/projects/{id}/progress", summary: "跳过一步,或记下刚从头试玩过草稿", tag: "创作端", auth: true,
+  params: { id: z.uuid() }, body: WorkProgressMarkSchema, response: WorkProgressSchema, successStatus: 200, extraErrors: { 404: "作品不存在(或不属于你)" },
 });
 
 export const creatorProjectCreateEndpoint = defineEndpoint({
@@ -1113,6 +1170,8 @@ export const castSaveEndpoint = defineEndpoint({ method: 'POST', path: '/api/cre
 export const migrateContentEndpoint = defineEndpoint({ method: 'POST', path: '/api/creator/projects/{id}/migrate-content', params: { id: z.uuid() }, tag: '创作端', auth: true, summary: '显式迁移旧内容(读取不回写)', response: z.object({ ok: z.boolean() }), successStatus: 200 });
 export const creatorEndpoints: EndpointDef[] = [
   creatorProjectOverviewEndpoint,
+  workProgressEndpoint,
+  workProgressMarkEndpoint,
   creatorShotOpsEndpoint,
   creatorShotRestorePointsEndpoint,
   creatorShotRestorePointEndpoint,

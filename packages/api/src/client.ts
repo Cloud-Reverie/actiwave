@@ -218,7 +218,7 @@ import {
   GraphHistoryItemSchema,
   GraphLayoutSchema,
   ShotSummarySchema,
-  ProjectDetailSchema, ProjectOverviewSchema, creatorProjectOverviewEndpoint, type ProjectOverview, type ProjectListQuery,
+  ProjectDetailSchema, ProjectOverviewSchema, creatorProjectOverviewEndpoint, type ProjectOverview, WorkProgressSchema, workProgressEndpoint, workProgressMarkEndpoint, type WorkProgress, type WorkProgressMark, type ProjectListQuery,
   ProjectGraphSchema,
   ProjectSummarySchema,
   PagedSchema,
@@ -343,8 +343,7 @@ import {
   type VoiceBatchResult,
   assetBeatListEndpoint,
   frameWallEndpoint,
-  FrameWallItemSchema,
-  FrameWallUnreadableSchema,
+  FrameWallSchema,
   beatVideoGenerateEndpoint,
   nodeImageGenerateEndpoint,
   nodeRoundsEndpoint,
@@ -378,8 +377,7 @@ import type {
   BoardGenerateInput,
   BoardGenerateResult,
   NodeRound,
-  FrameWallItem,
-  FrameWallUnreadable,
+  FrameWall,
   VideoModelOption,
   ImageModelOption,
   AssetInfo,
@@ -641,6 +639,10 @@ export const api = {
       `${creatorProjectListEndpoint.path}?${new URLSearchParams({page:String(query.page),pageSize:String(query.pageSize),...(query.q ? {q:query.q}:{}),...(query.status ? {status:query.status}:{}),...(query.visibility ? {visibility:query.visibility}:{})})}`,
     ).then((d) => PagedSchema(ProjectSummarySchema).parse(d)),
   creatorOverview: (id:string):Promise<ProjectOverview> => request("GET",fillPath(creatorProjectOverviewEndpoint.path,{id})).then(d=>ProjectOverviewSchema.parse(d)),
+  creatorWorkProgress: (id: string): Promise<WorkProgress> => request("GET", fillPath(workProgressEndpoint.path, { id })).then((d) => WorkProgressSchema.parse(d)),
+  /** 跳过一步,或记下刚从头试玩过草稿 */
+  creatorMarkProgress: (id: string, input: WorkProgressMark): Promise<WorkProgress> =>
+    request("POST", fillPath(workProgressMarkEndpoint.path, { id }), input).then((d) => WorkProgressSchema.parse(d)),
   creatorProject: (id: string): Promise<ProjectDetail> =>
     request("GET", fillPath(creatorProjectGetEndpoint.path, { id })).then((d) =>
       ProjectDetailSchema.parse(d),
@@ -1160,11 +1162,8 @@ export const api = {
       "GET",
       `${fillPath(assetBeatListEndpoint.path, { id })}?shotId=${encodeURIComponent(shotId)}&beatId=${encodeURIComponent(beatId)}`,
     ).then((d) => z.object({ assets: z.array(AssetInfoSchema), chosenFrameId: z.string().nullable().optional() }).parse(d)),
-  /** 首帧墙(整改计划 1.2):全部拍 + 最新首帧/视频状态 */
-  creatorFrameWall: (id: string): Promise<{ items: FrameWallItem[]; unreadable: FrameWallUnreadable[] }> =>
-    request("GET", fillPath(frameWallEndpoint.path, { id })).then((d) =>
-      z.object({ items: z.array(FrameWallItemSchema), unreadable: z.array(FrameWallUnreadableSchema).default([]) }).parse(d),
-    ),
+  /** 画面与视频:全部拍 + 最新首帧/视频状态 */
+  creatorFrameWall: (id: string): Promise<FrameWall> => request("GET", fillPath(frameWallEndpoint.path, { id })).then((d) => FrameWallSchema.parse(d)),
   /** 按画布板生成这一拍的视频(第 2A 期):要确认的返回问题,版本号对不上 409 */
   creatorBeatVideo: (id: string, slug: string, beatId: string, input: BoardGenerateInput): Promise<BoardGenerateResult> =>
     request("POST", fillPath(beatVideoGenerateEndpoint.path, { id, slug, beatId }), input).then((d) => BoardGenerateResultSchema.parse(d)),

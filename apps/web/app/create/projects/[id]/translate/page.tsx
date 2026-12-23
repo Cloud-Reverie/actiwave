@@ -75,7 +75,7 @@ export default function TranslatePage({ params }: { params: Promise<{ id: string
   return (
     <main className="page translate-page">
       {heading}
-      <ProjectNavigation id={id} active="translate" />
+      <ProjectNavigation id={id} active="publish" />
       {lang ? (
         <>
           {targets.length > 1 ? (

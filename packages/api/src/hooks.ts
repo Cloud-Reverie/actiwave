@@ -41,6 +41,7 @@ import type {
   AssistantPersonaSave,
   AssistantThreadListQuery,
   AssistantUsageQuery,
+  WorkProgressMark,
 } from "./contract";
 
 export const meQueryKey = ["me"] as const;
@@ -289,6 +290,8 @@ export const creatorProjectQueries = {
     queryOptions({ queryKey: [...creatorProjectsQueryRoot, id], queryFn: () => api.creatorProject(id) }),
   overview: (id: string) =>
     queryOptions({ queryKey: [...creatorProjectsQueryRoot, id, "overview"], queryFn: () => api.creatorOverview(id) }),
+  progress: (id: string) =>
+    queryOptions({ queryKey: [...creatorProjectsQueryRoot, id, "progress"], queryFn: () => api.creatorWorkProgress(id) }),
   graph: (id: string, storyline?: string) =>
     queryOptions({
       queryKey: [...creatorProjectsQueryRoot, id, "graph", storyline ?? "main"],
@@ -311,6 +314,41 @@ export const creatorProjectQueries = {
   frameWall: (id: string) =>
     queryOptions({ queryKey: [...creatorProjectsQueryRoot, id, "frame-wall"], queryFn: () => api.creatorFrameWall(id) }),
 };
+
+/** 作品做到哪儿了(ADR-093):侧栏、概览、发布页共用一份缓存;有拍在出图、做视频时隔几秒刷新 */
+export function useWorkProgress(id: string) {
+  return useQuery({
+    ...creatorProjectQueries.progress(id),
+    enabled: id.length > 0,
+    refetchInterval: (q) => (q.state.data?.shots.some((s) => s.beats.some((b) => b.busy)) ? 8000 : false),
+  });
+}
+
+/** 跳过一步,或记下刚从头试玩过草稿 */
+export function useMarkProgress(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: WorkProgressMark) => api.creatorMarkProgress(id, input),
+    onSuccess: (data) => qc.setQueryData(creatorProjectQueries.progress(id).queryKey, data),
+  });
+}
+
+/**
+ * 这几拍要花多少点(「约 57 点」,ADR-093):拿批量生成的汇总来算,只看不受理;各拍的内容或设置变了会重新算。
+ */
+export function useBatchEstimate(projectId: string, kind: "frame" | "video", items: Array<{ shotId: string; beatId: string }>) {
+  const key = items.map((i) => `${i.shotId}/${i.beatId}`).join(" ");
+  return useQuery({
+    queryKey: [...creatorProjectsQueryRoot, projectId, "batch-estimate", kind, key],
+    queryFn: async () => {
+      const res = await api.creatorBoardBatch(projectId, { idempotencyKey: `estimate-${kind}`, kind, preview: true, items });
+      return res.status === "summary" ? res : null;
+    },
+    enabled: projectId.length > 0 && items.length > 0,
+    refetchOnWindowFocus: false,
+    staleTime: 30_000,
+  });
+}
 
 export function useCreatorOverview(id:string) {
   return useQuery({ ...creatorProjectQueries.overview(id), enabled: Boolean(id) });

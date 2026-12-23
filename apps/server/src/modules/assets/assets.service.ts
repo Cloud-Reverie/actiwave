@@ -32,9 +32,9 @@ import { z } from "zod";
 import { eq, and, desc, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { cAssetFolders, cAssets, cCodexEntities, cExportJobs, cProjects, cGenerationExecutions, cShots, cStoryboardMaps } from "@actiwave/db";
-import { BackdropGenerateSchema, type BackdropGenerateInput, type BackdropGenerateResult, EchoVoiceBatchSchema, RecapVoiceBatchSchema, VoiceBatchSchema, VoicePreviewSchema, type EchoVoiceBatchInput, type RecapVoiceBatchInput, type VoiceBatchInput, type AssetTask, type FrameWallAsset, type FrameWallFirst, type FrameWallItem, type FrameWallUnreadable, type TaskQueueItem } from "@actiwave/api";
-import { BACKDROP_SIZE, EntityCard, Graph, VISUAL_SLOT_TEMPLATES, entityFactsLine, lineShotOrder, storyShotOrder, voicePreviewText, type AssetRef, type Shot } from "@actiwave/dsl";
-import { firstImageOf, firstPortOf, type FirstPort } from "@actiwave/canvas-model";
+import { BackdropGenerateSchema, type BackdropGenerateInput, type BackdropGenerateResult, EchoVoiceBatchSchema, RecapVoiceBatchSchema, VoiceBatchSchema, VoicePreviewSchema, type EchoVoiceBatchInput, type RecapVoiceBatchInput, type VoiceBatchInput, type AssetTask, type FrameWall, type FrameWallAsset, type FrameWallFirst, type FrameWallItem, type TaskQueueItem } from "@actiwave/api";
+import { BACKDROP_SIZE, EntityCard, Graph, VISUAL_SLOT_TEMPLATES, entityFactsLine, lineShotOrder, shotLeads, storyShotOrder, voicePreviewText, type AssetRef, type Shot } from "@actiwave/dsl";
+import { beatCharacters, firstImageOf, firstPortOf, type FirstPort, type ShotDoc } from "@actiwave/canvas-model";
 import { assetGenerateJob, assetVideoJob, type JobSpec } from "@actiwave/queue";
 import { parseVoiceRef } from "@actiwave/generation";
 import { log } from "../../common/log";
@@ -328,10 +328,10 @@ export class AssetsService implements OnModuleInit {
   }
 
   /**
-   * 首帧墙(整改计划 1.2;第 2A 期改成画布板口径):全部分镜的拍(按剧情顺序,ADR-093),
+   * 「画面与视频」(整改计划 1.2;第 2A 期改成画布板口径):全部分镜的拍(按剧情顺序,ADR-093),
    * 每拍带首帧口上的节点和图、那个 AI 图片节点最新一轮的候选、最新视频任务。墙上挑图、重出都是对那个节点操作。
    */
-  async frameWall(user: AuthUser, projectId: string): Promise<{ items: FrameWallItem[]; unreadable: FrameWallUnreadable[] }> {
+  async frameWall(user: AuthUser, projectId: string): Promise<FrameWall> {
     await this.assertOwnedProject(user, projectId);
     const reads = (
       await db.select({ slug: cShots.slug, title: cShots.title, doc: cShots.doc, board: cShots.board }).from(cShots)
@@ -340,7 +340,9 @@ export class AssetsService implements OnModuleInit {
     const wallOf = new Map(reads.flatMap((r) => (r.ok ? [[r.wall.slug, r.wall] as const] : [])));
     const graphs = (await db.select({ doc: cStoryboardMaps.doc }).from(cStoryboardMaps).where(eq(cStoryboardMaps.projectId, projectId)).orderBy(...storylineOrder))
       .flatMap((r) => { const g = Graph.safeParse(r.doc); return g.success ? [g.data] : []; });
-    const gotosOf = (id: string) => (wallOf.get(id)?.doc.choices ?? []).flatMap((c) => c.options.flatMap((o) => (o.goto ? [o.goto] : [])));
+    const optionsOf = (id: string) => (wallOf.get(id)?.doc.choices ?? []).flatMap((c) => c.options);
+    const gotosOf = (id: string) => optionsOf(id).flatMap((o) => (o.goto ? [o.goto] : []));
+    const leads = shotLeads(graphs, optionsOf);
     const shots = storyShotOrder(graphs, [...wallOf.keys()], gotosOf).map((id) => wallOf.get(id)!);
     // 读不过校验的分镜不改、不跳过不提:列出来,墙上显示,创作者能看到哪一镜有问题
     const unreadable = reads.flatMap((r) => (r.ok ? [] : [{ shotId: r.slug, shotTitle: r.title, at: r.at }]));
@@ -352,12 +354,15 @@ export class AssetsService implements OnModuleInit {
 
     const ports = new Map<string, FirstPort>();
     for (const { slug, doc } of shots) for (const b of doc.beats) ports.set(beatKey(slug, b.id), firstPortOf(doc, b.id, codex));
-    const imageIds = [...new Set([...ports.values()].flatMap((p) => firstImageOf(p)?.assetId ?? []))]
-      .filter((x) => z.uuid().safeParse(x).success);
-    const images = new Map((imageIds.length === 0 ? [] : await hydrateAssetFiles(db, await db.select().from(cAssets)
-      .where(and(eq(cAssets.projectId, projectId), inArray(cAssets.id, imageIds))))).map((r) => [r.id, r]));
+    // 首帧口上的图和拍上选定的视频,按引用一次查出
+    const refIds = [...new Set([
+      ...[...ports.values()].flatMap((p) => firstImageOf(p)?.assetId ?? []),
+      ...shots.flatMap(({ doc }) => doc.beats.flatMap((b) => b.video?.assetId ?? [])),
+    ])].filter((x) => z.uuid().safeParse(x).success);
+    const refs = new Map((refIds.length === 0 ? [] : await hydrateAssetFiles(db, await db.select().from(cAssets)
+      .where(and(eq(cAssets.projectId, projectId), inArray(cAssets.id, refIds))))).map((r) => [r.id, r]));
     const urlOf = (ref: AssetRef | undefined): string | null => {
-      const row = ref ? images.get(ref.assetId) : undefined;
+      const row = ref ? refs.get(ref.assetId) : undefined;
       const key = row ? imageStorageKey(row, ref!.variant) : null;
       return key ? storage.publicUrl(key) : null;
     };
@@ -370,7 +375,16 @@ export class AssetsService implements OnModuleInit {
       )))
       .orderBy(desc(cAssets.createdAt)));
     const rounds = latestRoundByNode(rows);
-    const videos = latestByBeat(rows.filter((r) => r.kind === "video"));
+    const videoRows = rows.filter((r) => r.kind === "video");
+    const videos = latestByBeat(videoRows);
+    // 没选定视频的拍播最新生成好的那段(和播放数据同一条规则,ADR-093)
+    const newest = latestByBeat(videoRows.filter((r) => r.adopted && r.status === "ready" && r.storageKey));
+    const playingOf = (slug: string, beat: ShotDoc["beats"][number]): FrameWallItem["playing"] => {
+      if (beat.video === null) return null;
+      if (beat.video) return { assetId: beat.video.assetId, url: refs.has(beat.video.assetId) ? this.assetUrl(refs.get(beat.video.assetId)!) : null };
+      const row = newest.get(beatKey(slug, beat.id))?.video;
+      return row ? { assetId: row.id, url: this.assetUrl(row) } : null;
+    };
     const brief = (row: AssetRow | undefined): FrameWallAsset | null => row ? {
       id: row.id,
       status: row.status,
@@ -398,15 +412,16 @@ export class AssetsService implements OnModuleInit {
           beatIndex,
           durationMs: beat.durationMs,
           description: beat.description.slice(0, 120),
+          characters: beatCharacters(beat, codex),
           first: wallFirst(port),
           frameUrl: urlOf(firstImageOf(port)),
           candidates: port.kind === "ai" ? (rounds.get(beatKey(slug, port.nodeId)) ?? []).map((r) => brief(r)!) : [],
           video: brief(videos.get(beatKey(slug, beat.id))?.video),
-          ...(beat.video !== undefined ? { beatVideoAssetId: beat.video?.assetId ?? null } : {}),
+          playing: playingOf(slug, beat),
         });
       });
     }
-    return { items, unreadable };
+    return { shots: shots.map(({ slug, title, doc }) => ({ shotId: slug, title: title ?? doc.title ?? null, lead: leads.get(slug) ?? null })), items, unreadable };
   }
 
   /** 可用图资产校验(视频首帧/人物参考共用):ready 单图任务、已采纳图组(tmp 残稿不行)、上传图片 */

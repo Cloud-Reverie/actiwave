@@ -1,31 +1,31 @@
 "use client";
 
 /**
- * 作品概览右上角:主按钮「继续编辑」回到上次停留的编辑页(本机记录,见 lib/last-edit.ts),
- * 「试玩草稿」次按钮;导出 / 导入剧本这类低频操作收进「更多」菜单。
+ * 概览右上角:「试玩」和「更多」。主按钮在「下一步」卡片上(ADR-093),这里不再放一个;
+ * 「更多」里是回到上次编辑的地方(本机记录,见 lib/last-edit.ts)和导出 / 导入剧本。
  */
 import Link from "next/link";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { IconPlay } from "@/components/icons";
 import { ExportScriptButton, ImportScriptButton } from "@/components/script-io";
 import { lastEditOf, type EditPlace } from "@/lib/last-edit";
 
 export function OverviewActions({ projectId, title, revision }: { projectId: string; title: string; revision: number }) {
   const base = `/create/projects/${projectId}`;
-  // 本机记录只在浏览器里读,首屏先给默认去处(剧情分支),避免水合不一致
-  const [place, setPlace] = useState<EditPlace>({ href: `${base}/graph`, label: "剧情分支" });
+  // 本机记录只在浏览器里读,首屏先给默认去处(剧情),避免水合不一致
+  const [place, setPlace] = useState<EditPlace>({ href: `${base}/graph`, label: "剧情" });
   useEffect(() => setPlace(lastEditOf(projectId)), [projectId]);
   return (
     <div className="overview-actions">
       <MoreMenu>
+        <Link className="menu-item" href={place.href}>
+          继续上次编辑：{place.label}
+        </Link>
         <ExportScriptButton projectId={projectId} title={title} className="menu-item" />
         <ImportScriptButton mode="overwrite" projectId={projectId} revision={revision} className="menu-item" />
       </MoreMenu>
       <Link className="btn btn-secondary" href={`${base}/play`}>
-        ▷ 试玩草稿
-      </Link>
-      <Link className="btn btn-primary overview-continue" href={place.href} title={`回到上次编辑的「${place.label}」`}>
-        继续编辑
-        <small>{place.label}</small>
+        <IconPlay size={14} aria-hidden /> 试玩
       </Link>
     </div>
   );

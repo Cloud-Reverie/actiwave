@@ -23,6 +23,17 @@
   color: var(--ink-faint);
   margin-bottom: 8px;
 }
+/* 卡片里的文字链接：不带下划线，可以跟一个小箭头 */
+.text-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--action);
+  text-decoration: none;
+}
+.text-link:hover {
+  text-decoration: underline;
+}
 .panel {
   background: var(--bg-island);
   border: 1px solid var(--line);

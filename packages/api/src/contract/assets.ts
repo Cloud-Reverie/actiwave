@@ -160,7 +160,7 @@ export const assetBeatListEndpoint = defineEndpoint({
   extraErrors: { 404: "作品不存在(或不属于你)" },
 });
 
-/** 首帧墙(整改计划 1.2):一拍一行,带首帧口上的图和视频的状态 */
+/** 「画面与视频」(整改计划 1.2,ADR-093 改名):一拍一行,带首帧口上的图和视频的状态 */
 export const FrameWallAssetSchema = z.object({
   id: z.string(),
   status: AssetStatusSchema,
@@ -192,17 +192,34 @@ export const FrameWallItemSchema = z.object({
   beatIndex: z.number().int(),
   durationMs: z.number(),
   description: z.string(),
+  /** 这一拍出场的人物(设定的 slug) */
+  characters: z.array(z.string()),
   first: FrameWallFirstSchema,
   /** 首帧口上现在的图(就绪、能用才有):AI 节点挑中的、上传的、设定图 */
   frameUrl: z.string().nullable(),
   /** 首帧口上 AI 图片节点最新一轮的候选(按候选编号);不是 AI 节点或还没出过图时为空 */
   candidates: z.array(FrameWallAssetSchema),
-  /** 最新 AI 视频任务(无则 null) */
+  /** 最新 AI 视频任务(无则 null);看任务状态用,玩家看到哪段看 playing */
   video: FrameWallAssetSchema.nullable(),
-  /** 拍上显式引用的视频(ADR-050);null=明确不放视频;缺省=沿用最新生成好的 AI 视频(ADR-093) */
-  beatVideoAssetId: z.string().nullable().optional(),
+  /** 玩家在这一拍看到的视频:拍上选定的那段,没选时是最新生成好的 AI 视频;明确不放视频、还没有视频时为 null */
+  playing: z.object({ assetId: z.string(), url: z.string().nullable() }).nullable(),
 });
 export type FrameWallItem = z.infer<typeof FrameWallItemSchema>;
+
+/** 一镜的标题行:在故事里从哪儿走到这里(按剧情顺序排好);没接进剧情线的 lead 为 null */
+export const FrameWallShotSchema = z.object({
+  shotId: z.string(),
+  title: z.string().nullable(),
+  lead: z.object({
+    start: z.boolean(),
+    ending: z.boolean(),
+    /** 顺着连线接在哪几镜后面 */
+    after: z.array(z.string()),
+    /** 在哪一镜选了什么跳过来 */
+    choices: z.array(z.object({ from: z.string(), label: z.string() })),
+  }).nullable(),
+});
+export type FrameWallShot = z.infer<typeof FrameWallShotSchema>;
 
 /** 读不过校验的分镜(没有改动它,墙上不列它的拍):at 是出错位置,不带内容 */
 export const FrameWallUnreadableSchema = z.object({
@@ -212,14 +229,21 @@ export const FrameWallUnreadableSchema = z.object({
 });
 export type FrameWallUnreadable = z.infer<typeof FrameWallUnreadableSchema>;
 
+export const FrameWallSchema = z.object({
+  shots: z.array(FrameWallShotSchema),
+  items: z.array(FrameWallItemSchema),
+  unreadable: z.array(FrameWallUnreadableSchema),
+});
+export type FrameWall = z.infer<typeof FrameWallSchema>;
+
 export const frameWallEndpoint = defineEndpoint({
   method: "GET",
   path: "/api/creator/projects/{id}/frame-wall",
-  summary: "首帧墙:全部分镜的拍,带首帧口上的节点和图、最新一轮候选与视频状态",
+  summary: "画面与视频:全部分镜的拍(按剧情顺序),带首帧口上的节点和图、最新一轮候选与视频状态",
   tag: "创作端",
   auth: true,
   params: { id: z.uuid() },
-  response: z.object({ items: z.array(FrameWallItemSchema), unreadable: z.array(FrameWallUnreadableSchema).default([]) }),
+  response: FrameWallSchema,
   successStatus: 200,
   extraErrors: { 404: "作品不存在(或不属于你)" },
 });
@@ -731,10 +755,13 @@ export const BoardBatchAnswersSchema = z.object({
 }).strict();
 export type BoardBatchAnswers = z.infer<typeof BoardBatchAnswersSchema>;
 
+/** 一批最多几拍;更长的作品分几批做 */
+export const BOARD_BATCH_MAX = 200;
+
 export const BoardBatchSchema = z.object({
   idempotencyKey: z.string().min(8).max(64),
   kind: z.enum(["frame", "video"]),
-  items: z.array(z.object({ shotId: z.string().min(1).max(64), beatId: z.string().min(1).max(64) }).strict()).min(1).max(50),
+  items: z.array(z.object({ shotId: z.string().min(1).max(64), beatId: z.string().min(1).max(64) }).strict()).min(1).max(BOARD_BATCH_MAX),
   /** true = 只要汇总,不受理 */
   preview: z.boolean().optional(),
   /** 指定从哪种额度池扣(ADR-085);只用它,不够整批不受理。不给 = 逐拍按挑池顺序自动挑 */
@@ -746,6 +773,8 @@ export const BoardBatchSchema = z.object({
    * 不给 = 按各拍节点的设置(节点没选的跟着默认)
    */
   frameModel: z.string().min(1).max(80).optional(),
+  /** 生成视频时这一批统一用哪个视频模型、哪档分辨率;只对这一批有效,不改各拍的设置。不给 = 按各拍和作品的设置 */
+  videoModel: z.object({ key: z.string().min(1).max(80), resolution: z.string().min(1).max(16).optional() }).strict().optional(),
 }).strict();
 export type BoardBatchInput = z.infer<typeof BoardBatchSchema>;
 
@@ -772,6 +801,8 @@ export const BoardBatchSummaryItemSchema = z.object({
   pool: z.object({ id: z.string().uuid(), name: z.string() }).nullable().optional(),
   /** 在创作者自己的电脑上出(我的 Codex,ADR-092):不扣点数,不占额度池 */
   local: z.boolean().optional(),
+  /** 用哪个模型(视频带分辨率),给人看的 */
+  model: z.string().optional(),
 });
 export type BoardBatchSummaryItem = z.infer<typeof BoardBatchSummaryItemSchema>;
 
@@ -786,6 +817,8 @@ export const BoardBatchResultSchema = z.discriminatedUnion("status", [
     totalMpt: z.number().int(), totalListMpt: z.number().int(), shortMpt: z.number().int(),
     /** 能选的额度池(手动发起的挑池顺序里、能用于这个技能的) */
     options: z.array(z.object({ id: z.string().uuid(), name: z.string(), balanceMpt: z.number().int(), discountPermille: z.number().int() })),
+    /** 点数不够一次做完视频时:换成这个模型,整批都做得完(够做完的里面最好的一档);没有合适的为 null */
+    cheaper: z.object({ key: z.string(), resolution: z.string().optional(), label: z.string(), totalMpt: z.number().int() }).nullable().optional(),
     /** 在创作者自己电脑上出的那一组(我的 Codex):几拍、几张,哪台电脑、在不在线;没有时为 null */
     local: z.object({ beats: z.number().int(), amount: z.number().int(), device: z.string().nullable(), online: z.boolean() }).nullable().optional() }),
   z.object({
