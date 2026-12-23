@@ -34,6 +34,13 @@
 .text-link:hover {
   text-decoration: underline;
 }
+button.text-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
 .panel {
   background: var(--bg-island);
   border: 1px solid var(--line);

@@ -289,12 +289,13 @@
 .wz-pv-block {
   margin: 0;
 }
-.wz-done {
-  justify-content: center;
+/* 做完那一步不需要右侧的灵感备忘,正文占满 */
+.creation-workspace.finished {
+  grid-template-columns: minmax(0, 1fr);
 }
-.wz-done .wz-actions {
-  flex: none;
-  margin-top: 28px;
+.creation-step-body > .wz-done {
+  display: grid;
+  margin: auto 0;
 }
 @media (min-width: 1800px) {
   .creation-workspace {

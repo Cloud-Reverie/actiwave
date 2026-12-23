@@ -40,8 +40,12 @@
   color: var(--ink-dim);
 }
 .wz-steps li.done .wz-step-dot {
-  background: var(--wave-deep);
-  color: var(--on-wave);
+  background: color-mix(in srgb, var(--success-glint) 16%, transparent);
+  color: var(--success);
+}
+.wz-steps li.done[aria-current="step"] {
+  color: var(--ink);
+  font-weight: 600;
 }
 .wz-step-dot {
   width: 20px;
@@ -303,29 +307,116 @@
   margin-left: auto;
   text-align: right;
 }
+/* 做完了:左边是作品里那张选择卡的样子,右边先请他玩一遍文字版(ADR-093) */
 .wz-done {
+  display: grid;
+  grid-template-columns: minmax(0, 8fr) minmax(0, 7fr);
+  align-items: center;
+  gap: 44px;
+}
+.wz-done-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 34px 40px 30px;
+  border-radius: 14px;
+  background: linear-gradient(color-mix(in srgb, var(--wave-deep) 26%, var(--scrim-deep)), var(--scrim-deep));
+  color: var(--on-media);
+}
+.wz-done-card small {
+  margin-bottom: 12px;
   text-align: center;
-  padding: 44px 24px;
+  font-size: 13px;
+  letter-spacing: 0.12em;
+  opacity: 0.75;
 }
-.wz-done h2 {
+.wz-done-card p {
+  margin: 0 0 20px;
+  padding: 16px 18px;
+  border: 1px solid color-mix(in srgb, var(--on-media) 14%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--scrim-deep) 70%, transparent);
+  font-size: 14px;
+  line-height: 1.75;
+}
+.wz-done-card > span {
+  padding: 10px 16px;
+  border: 1px solid color-mix(in srgb, var(--on-media) 20%, transparent);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--on-media) 9%, transparent);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+.wz-done-text h2 {
   margin: 0 0 10px;
-  font-size: 20px;
-  background: var(--grad-brand);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  display: inline-block;
+  font-size: 28px;
+  line-height: 1.35;
+  letter-spacing: -0.02em;
 }
-.wz-done-title {
+/* 书名号占一个字宽,往左收半个字,和下面的字对齐 */
+.wz-done-text h2 {
+  text-indent: -0.45em;
+}
+.wz-done-text > p {
+  margin: 0;
   font-size: 15px;
-  color: var(--ink);
-  margin: 0 0 6px;
+  line-height: 1.7;
+  color: var(--ink-dim);
 }
-.wz-done .hint {
-  margin: 0 0 22px;
+.wz-done-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 22px;
 }
-.wz-done .wz-actions {
-  justify-content: center;
+.wz-done-actions .btn {
+  height: 46px;
+  padding: 0 20px;
+  font-size: 15px;
+}
+.wz-done-next {
+  margin-top: 32px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.wz-done-next small {
+  font-size: 12px;
+  color: var(--ink-dim);
+}
+.wz-done-next ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 0;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13.5px;
+}
+.wz-done-next li:not(:last-child)::after {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin: 0 12px 2px 9px;
+  border: solid var(--ink-faint);
+  border-width: 1.4px 1.4px 0 0;
+  transform: rotate(45deg);
+}
+@media (max-width: 900px) {
+  .wz-done {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 26px;
+  }
+  .wz-done-card {
+    padding: 22px 18px;
+  }
+  .wz-done-text h2 {
+    font-size: 23px;
+  }
+  .wz-done-actions .btn {
+    flex: 1 1 auto;
+  }
 }
 
 /* ---------- 向导生成进度轨道(三节点分段,完成即点亮) ---------- */

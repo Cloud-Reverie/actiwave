@@ -2,6 +2,7 @@
 import { useUnsavedChanges } from "@/lib/unsaved-changes";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, useMe } from "@actiwave/api/react";
@@ -11,14 +12,16 @@ import {
 } from "@actiwave/api/react";
 import { Modal } from "@/components/modal";
 import { BrandLogo } from "@/components/brand-logo";
+import { IconCheck, IconPlay } from "@/components/icons";
 import type { WizardPolishResult } from "@actiwave/api";
 import { useToken } from "@/lib/token";
 import { loginHref } from "@/lib/login-redirect";
+import { readableText } from "@/lib/media-wall";
 
 /**
  * 新建项目 AI 引导向导(ADR-038):四步 + 预览确认 + 完成去向。
  * ①故事灵感(叙事根+画风,可 AI 润色)→ ②风格模板 → ③命名 → ④AI 生成(SSE 两段 skill,
- * 失败不自动重试,手动重试/跳过 AI 空白创建)→ ⑤落库成功,引导去「我的作品」编辑。
+ * 失败不自动重试,手动重试/跳过 AI 空白创建)→ ⑤落库成功,先玩一遍文字版,再由概览的「下一步」带着做完(ADR-093)。
  * AI 产物先进预览,确认才创建(agents.md §3.6)。
  */
 
@@ -297,22 +300,31 @@ export default function WizardPage() {
   return (
     <main className="page wizard-page">
       <header className="wz-head">
-        <div className="eyebrow">A STORY STARTS WITH YOU</div>
-        <h1>让你的故事，从这里开始。</h1>
-        <p className="hint">把一个念头交给画布，让角色、场景与选择慢慢生长。</p>
+        {step === 5 ? (
+          <h1>新建作品</h1>
+        ) : (
+          <>
+            <div className="eyebrow">A STORY STARTS WITH YOU</div>
+            <h1>让你的故事，从这里开始。</h1>
+            <p className="hint">把一个念头交给画布，让角色、场景与选择慢慢生长。</p>
+          </>
+        )}
       </header>
 
-      <div className="creation-workspace">
+      <div className={`creation-workspace${step === 5 ? " finished" : ""}`}>
         <div className="creation-main">
           <ol className="wz-steps" aria-label="向导步骤">
             {STEPS.map((label, i) => (
               <li
                 key={label}
                 className={
-                  step === i + 1 ? "active" : step > i + 1 ? "done" : undefined
+                  step > i + 1 || step === 5 ? "done" : step === i + 1 ? "active" : undefined
                 }
+                aria-current={step === i + 1 ? "step" : undefined}
               >
-                <span className="wz-step-dot">{i + 1}</span>
+                <span className="wz-step-dot">
+                  {step > i + 1 || step === 5 ? <IconCheck size={13} aria-label="已完成" /> : i + 1}
+                </span>
                 <span className="wz-step-label">{label}</span>
               </li>
             ))}
@@ -655,40 +667,43 @@ export default function WizardPage() {
               </section>
             )}
 
-            {step === 5 && createdId && (
+            {step === 5 && createdId && template && (
               <section className="wz-card wz-done">
-                <h2>作品已创建</h2>
-                <p className="wz-done-title">
-                  《{title}》已进入你的作品库，梦起千章 ✦
-                </p>
-                <p className="hint">
-                  设定集、5
-                  个分镜、双结局与变量已就位——进入概览，续写你的故事。
-                </p>
-                <div className="wz-actions">
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    onClick={() =>
-                      router.push(`/create/projects/${createdId}/overview`)
-                    }
-                  >
-                    进入作品，开始创作
-                  </button>
-                  <span className="spacer" />
-                  <button
-                    type="button"
-                    className="btn btn-ghost"
-                    onClick={() => router.push(`/create/projects/${createdId}`)}
-                  >
-                    直接打开画布 →
-                  </button>
+                <div className="wz-done-card" aria-hidden>
+                  <small>{title}</small>
+                  <p>{readableText(template.story.choice.narration)}</p>
+                  {template.story.choice.options.map((o) => (
+                    <span key={o.label}>{o.label}</span>
+                  ))}
+                </div>
+                <div className="wz-done-text">
+                  <h2>《{title}》已经能玩了</h2>
+                  <p>
+                    {template.design.entities.filter((e) => e.type === "character").length} 个人物、{template.story.shots.length + template.story.endings.length} 个分镜、
+                    {template.story.endings.length} 个结局都写好了。先玩一遍文字版，看看故事顺不顺，画面可以晚点再做。
+                  </p>
+                  <div className="wz-done-actions">
+                    <Link className="btn btn-primary" href={`/create/projects/${createdId}/play`}>
+                      <IconPlay size={17} /> 先玩一遍文字版
+                    </Link>
+                    <Link className="btn btn-secondary" href={`/create/projects/${createdId}/overview`}>
+                      进入作品
+                    </Link>
+                  </div>
+                  <div className="wz-done-next">
+                    <small>玩完以后，概览页会带你一步步做完</small>
+                    <ol>
+                      {["定人物长相", "出首帧", "出视频", "发布"].map((t) => (
+                        <li key={t}>{t}</li>
+                      ))}
+                    </ol>
+                  </div>
                 </div>
               </section>
             )}
           </div>
         </div>
-        <aside className="creation-companion">
+        {step < 5 && <aside className="creation-companion">
           <div className="creation-summary">
             <div className="eyebrow">YOUR STORY AT A GLANCE</div>
             <h2>灵感备忘</h2>
@@ -723,7 +738,7 @@ export default function WizardPage() {
           <div className="creation-tip">
             生成结果会先展示供你确认。只有点击「确认创建作品」后，才会保存到作品库。
           </div>
-        </aside>
+        </aside>}
       </div>
       {polishPreview && (
         <Modal

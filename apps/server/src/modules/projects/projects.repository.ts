@@ -691,5 +691,6 @@ function toProjectDetail(row: CProjectRow): ProjectDetail {
     chapters: readChapters(row.chapters),
     languages: readLanguages(row.languages),
     genDefaults: readGenDefaults(row.genDefaults),
+    publishedVersion: row.publishedVersion,
   };
 }

@@ -7,12 +7,15 @@
 import type { ReactNode } from "react";
 import { WorkEyebrow } from "./work-eyebrow";
 
-export function WorkPageHead({ projectId, title, tabs, actions }: { projectId: string; title: string; tabs?: ReactNode; actions?: ReactNode }) {
+export function WorkPageHead({ projectId, title, note, tabs, actions }: { projectId: string; title: string; note?: string; tabs?: ReactNode; actions?: ReactNode }) {
   return (
     <header className="work-head">
       <WorkEyebrow projectId={projectId} />
       <div className="work-head-row">
-        <h1>{title}</h1>
+        <div>
+          <h1>{title}</h1>
+          {note && <p>{note}</p>}
+        </div>
         {tabs}
         {actions && <div className="work-head-actions">{actions}</div>}
       </div>

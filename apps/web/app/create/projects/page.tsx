@@ -12,7 +12,6 @@ import { useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { PublishModal } from "./[id]/publish-modal";
 import {
   CollectionControls,
   useCollectionPreferences,
@@ -46,9 +45,6 @@ export default function MyProjectsPage() {
   const { data, isLoading, isError } = query;
   const deleteProject = useCreatorDeleteProject();
   const [actionError, setActionError] = useState<string | null>(null);
-  const [publishTarget, setPublishTarget] = useState<ProjectSummary | null>(
-    null,
-  );
   const [deleteTarget, setDeleteTarget] = useState<ProjectSummary | null>(null);
   const [remixBusy, setRemixBusy] = useState<string | null>(null);
   useEffect(() => {
@@ -99,13 +95,9 @@ export default function MyProjectsPage() {
       <details className="card-more">
         <summary aria-label={`《${p.title}》的更多操作`}>•••</summary>
         <div className="card-more-menu">
-          <button
-            type="button"
-            className="row-action"
-            onClick={() => setPublishTarget(p)}
-          >
+          <Link className="row-action" href={`/create/projects/${p.id}/publish`}>
             {p.status === "published" ? "发布新版" : "发布"}
-          </button>
+          </Link>
           <button
             type="button"
             className="row-action"
@@ -340,14 +332,6 @@ export default function MyProjectsPage() {
             },
             { key: "actions", header: "操作", render: actions },
           ]}
-        />
-      )}
-      {publishTarget && (
-        <PublishModal
-          key={publishTarget.id}
-          open
-          onClose={() => setPublishTarget(null)}
-          id={publishTarget.id}
         />
       )}
       {deleteTarget && (

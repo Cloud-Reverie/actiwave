@@ -9,7 +9,7 @@ import { use, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, useCreatorProject } from "@actiwave/api/react";
+import { api, creatorProjectsQueryRoot, useCreatorProject } from "@actiwave/api/react";
 import type { LocalizationView, ProjectDetail } from "@actiwave/api";
 import { CONTENT_LANGS } from "@actiwave/dsl";
 import { Loading } from "@/components/loading";
@@ -36,6 +36,7 @@ import { VoiceSection } from "./voice-section";
 import { Tabs } from "@/components/tabs";
 import { IconPlay } from "@/components/icons";
 
+type Languages = NonNullable<ProjectDetail["languages"]>;
 type Filter = "all" | RowState | "issues" | "novoice";
 
 const FILTERS: Array<[Filter, string]> = [
@@ -107,7 +108,7 @@ function NoLanguage({ project, onAdded }: { project: ProjectDetail; onAdded: () 
   return (
     <div className="list-state">
       <h2>这部作品还只有{langName(source)}</h2>
-      <p>加上一种语言后，这里会列出全部要翻译的文字和素材。加上不会马上给玩家看，发布页里「对玩家开放」打开后才会。</p>
+      <p>加上一种语言后，这里会列出全部要翻译的文字和素材。加上不会马上给玩家看，译好以后打开「对玩家开放」，再发布一次才会。</p>
       {options.map((l) => (
         <button key={l} type="button" className="btn btn-primary" disabled={busy} onClick={() => void add(l)}>
           加上{langName(l)}版
@@ -125,6 +126,7 @@ function LanguageBoard({ id, project, lang }: { id: string; project: ProjectDeta
   const label = `${langName(lang)}版`;
   const [filter, setFilter] = useState<Filter>("all");
   const [q, setQ] = useState("");
+  const [langBusy, setLangBusy] = useState(false);
   const fileInput = useRef<HTMLInputElement | null>(null);
   const list = useRef<HTMLDivElement | null>(null);
 
@@ -232,6 +234,20 @@ function LanguageBoard({ id, project, lang }: { id: string; project: ProjectDeta
   if (error || !view) return <p className="form-error">{error?.message ?? "读不到译文"}</p>;
   const todo = aiTodoCount(view);
   const live = view.languages.targets.find((t) => t.lang === lang)?.live;
+  /** 对玩家开放、去掉这种语言都改作品的语言设置;去掉不删译文,再加回来还在 */
+  const setTargets = async (next: (targets: Languages["targets"]) => Languages["targets"], done: string) => {
+    const langs = project.languages ?? view.languages;
+    setLangBusy(true);
+    try {
+      await api.creatorUpdateProject(id, { languages: { ...langs, targets: next(langs.targets) }, baseRevision: project.revision });
+      await Promise.all([qc.invalidateQueries({ queryKey: [...creatorProjectsQueryRoot, id] }), refresh()]);
+      setNotice({ text: done });
+    } catch (err) {
+      setNotice({ text: (err as Error).message || "没有存上，刷新后再试", error: true });
+    } finally {
+      setLangBusy(false);
+    }
+  };
   const aiInView = filter === "ai" ? shown.filter((u) => rowState(u) === "ai").length : 0;
 
   return (
@@ -247,9 +263,27 @@ function LanguageBoard({ id, project, lang }: { id: string; project: ProjectDeta
               配音 {view.units.filter((u) => voiceState(u) === "ready").length} / {view.units.filter((u) => u.speaker).length}
             </a>
           ) : null}
-          <span className="dim">· {live ? `${label}已对玩家开放` : `${label}还没对玩家开放（在发布页打开）`}</span>
         </div>
         <div className="paths-actions">
+          <span className="tr-live">
+            对玩家开放
+            <button
+              type="button"
+              role="switch"
+              aria-checked={Boolean(live)}
+              aria-label={`对玩家开放${label}`}
+              className="ai-switch"
+              disabled={langBusy}
+              onClick={() =>
+                void setTargets(
+                  (targets) => targets.map((t) => (t.lang === lang ? { ...t, live: !live } : t)),
+                  live ? `${label}不再对玩家开放，下次发布后生效。` : `${label}对玩家开放了，下次发布后生效。${view.counts.missing ? `还有 ${view.counts.missing} 条没译，译完才能发布。` : ""}`,
+                )
+              }
+            >
+              <span />
+            </button>
+          </span>
           {ai.running ? (
             <button type="button" className="btn btn-secondary btn-sm" onClick={ai.stop}>
               停下
@@ -356,6 +390,14 @@ function LanguageBoard({ id, project, lang }: { id: string; project: ProjectDeta
       <VoiceSection projectId={id} view={view} busy={busy} generating={voicing} onPickVoice={(who, v) => void pickVoice(who, v)} onGenerate={generateVoices} />
 
       <MediaSection projectId={id} view={view} langLabel={label} variantUrl={(a) => urlOf.get(a) ?? null} onPick={pickVariant} />
+
+      <p className="tr-remove">
+        不做{label}了？
+        <button type="button" className="text-link" disabled={langBusy} onClick={() => void setTargets((targets) => targets.filter((t) => t.lang !== lang), `${label}去掉了，译文都留着，再加回来还在。`)}>
+          去掉{label}
+        </button>
+        译文会留着，再加回来还在。
+      </p>
     </>
   );
 }

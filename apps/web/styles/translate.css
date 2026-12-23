@@ -487,3 +487,18 @@
   border: 1px solid color-mix(in srgb, var(--danger) 45%, transparent);
   vertical-align: middle;
 }
+.tr-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink-dim);
+  font-size: 13px;
+}
+.tr-remove {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin: 24px 0 0;
+  color: var(--ink-dim);
+  font-size: 13px;
+}

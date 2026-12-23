@@ -116,6 +116,8 @@ export const ProjectDetailSchema = ProjectSummarySchema.extend({
   languages: ProjectLanguages.optional(),
   /** 作品生成默认(第 2B 期);存量响应可缺 = 全部用后台的 */
   genDefaults: ProjectGenDefaultsSchema.optional(),
+  /** 发布过的最新一版(下线了也还是它);0 = 没发布过 */
+  publishedVersion: z.number().int(),
 });
 export type ProjectDetail = z.infer<typeof ProjectDetailSchema>;
 

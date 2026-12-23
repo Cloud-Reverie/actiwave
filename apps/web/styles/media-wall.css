@@ -14,6 +14,11 @@
   font-size: 28px;
   letter-spacing: -0.04em;
 }
+.work-head-row p {
+  margin: 4px 0 0;
+  color: var(--ink-dim);
+  font-size: 13px;
+}
 .work-head-actions {
   display: flex;
   flex-wrap: wrap;

@@ -341,3 +341,38 @@ export function IslandIcon({ name, size = 18, ...rest }: SVGProps<SVGSVGElement>
     </svg>
   );
 }
+
+/** 语言和翻译 */
+export const IconLanguage = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="m5 8 6 6" />
+    <path d="m4 14 6-6 2-3" />
+    <path d="M2 5h12M7 2h1" />
+    <path d="m22 22-5-10-5 10M14 18h6" />
+  </Icon>
+);
+
+/** 标题图、标题文字 */
+export const IconTitle = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M5 7.5V5h14v2.5M12 5v14M9 19h6" />
+  </Icon>
+);
+
+/** 剧情回廊:走过的岔路 */
+export const IconGallery = (p: IconProps) => (
+  <Icon {...p}>
+    <circle cx="6" cy="6" r="2.5" />
+    <circle cx="18" cy="6" r="2.5" />
+    <circle cx="12" cy="18.5" r="2.5" />
+    <path d="M6 8.5c0 4 6 3 6 7.5M18 8.5c0 4-6 3-6 7.5" />
+  </Icon>
+);
+
+/** 提醒:不拦,但该知道 */
+export const IconInfo = (p: IconProps) => (
+  <Icon {...p}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M12 11v5M12 8h.01" />
+  </Icon>
+);

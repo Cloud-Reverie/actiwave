@@ -1606,7 +1606,9 @@ export class ProjectsService {
     const codex = await this.repo.listCodex(id), shotRows = await this.repo.listShotRows(id), lines = await this.repo.listStorylineRows(id);
     // 画布板(第 2A 期):已连线的部分进源快照,它引用的图收进这个版本的文件清单和快照素材,只供改编复制,不进发布包。
     // 发布时不能用的图(没就绪、删了、还在生成)不拦发布,这条线不进快照;能不能用和生成时取图同一条规则,文件要已登记
-    const boardRefIds = [...new Set(shotRows.flatMap(s => boardImageRefs(readShotDoc(s.id, { doc: s.doc, board: s.board }).board).map(r => r.assetId)))].filter(x => ASSET_ID_RE.test(x));
+    // 封面和标题图也可以直接用出好的画面(ADR-093):不用先采纳
+    const pictureIds = [owned.coverAssetId, owned.titleImageAssetId].filter((x): x is string => Boolean(x));
+    const boardRefIds = [...new Set([...pictureIds, ...shotRows.flatMap(s => boardImageRefs(readShotDoc(s.id, { doc: s.doc, board: s.board }).board).map(r => r.assetId))])].filter(x => ASSET_ID_RE.test(x));
     const boardRows = boardRefIds.length ? await this.repo.conn.select().from(cAssets).where(and(eq(cAssets.projectId, id), inArray(cAssets.id, boardRefIds))) : [];
     const boardFiles = await assetFileRows(this.repo.conn, boardRows.map(a => a.id));
     const fileOf = <F extends { assetId: string; slot: string }>(files: F[], assetId: string, slot?: string): F | undefined => {
@@ -1620,7 +1622,7 @@ export class ProjectsService {
     const snapshotBoards = new Map(shotRows.map(s => [s.id, wiredBoardOf(readShotDoc(s.id, { doc: s.doc, board: s.board }).board, boardUsable)]));
     const boardRequests = [...snapshotBoards.values()].flatMap(b => boardImageRefs(b));
     const adoptedAssets = await this.repo.conn.select().from(cAssets).where(and(eq(cAssets.projectId, id), eq(cAssets.status, 'ready'), eq(cAssets.adopted, true)));
-    const allAssets = [...adoptedAssets, ...boardRows.filter(a => !adoptedAssets.some(x => x.id === a.id) && boardRequests.some(r => r.assetId === a.id))];
+    const allAssets = [...adoptedAssets, ...boardRows.filter(a => !adoptedAssets.some(x => x.id === a.id) && (boardRequests.some(r => r.assetId === a.id) || (pictureIds.includes(a.id) && imageUsable(a))))];
     const allReferences = await assetFileRows(this.repo.conn, allAssets.map(a => a.id));
     // 纹样包素材(B2c)不属于作品资产,不参与下面的引用核对,另行绑定
     const packUrls = new Set(Object.values(bundle.skin?.assets ?? {}).flatMap(a => Object.values(a ?? {})));

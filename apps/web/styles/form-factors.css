@@ -337,10 +337,10 @@
     min-width: 0;
     gap: 6px;
   }
-  .wz-steps li:not(.active) .wz-step-label {
+  .wz-steps li:not([aria-current="step"]) .wz-step-label {
     display: none;
   }
-  .wz-steps li.active .wz-step-label {
+  .wz-steps li[aria-current="step"] .wz-step-label {
     font-size: 13px;
     font-weight: 600;
   }
