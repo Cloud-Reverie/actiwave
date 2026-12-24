@@ -10,7 +10,7 @@
  * - 问询选项(ADR-063 C5)不逐一排列组合:每张问询卡只分两种走法——不问直接离开,或按卡上顺序全部问一遍再离开;
  *   全部问完变量与没问时一样(问询不影响去向),第二种就不再记,避免同一结局重复计数。
  */
-import { varKeyOf, type Condition, type VarEffect, type VarValue } from "@actiwave/dsl";
+import { varKeyOf, visitKeyOf, type Condition, type VarEffect, type VarValue } from "@actiwave/dsl";
 import {
   applyVarEffects,
   askedKey,
@@ -219,12 +219,14 @@ export interface PathOptions {
 
 // ---------- 后面还会读到哪些变量 ----------
 
+/** 一个条件读到的变量,连同「去过某章」在变量表里的那一项 */
 export function readVars(cond: Condition | undefined, into: Set<string>): void {
   if (!cond) return;
   for (const c of cond.all ?? []) readVars(c, into);
   for (const c of cond.any ?? []) readVars(c, into);
   if (cond.not) readVars(cond.not, into);
   if (cond.var !== undefined) into.add(varKeyOf(cond.entity, cond.var));
+  if (cond.visited !== undefined) into.add(visitKeyOf(cond.visited));
 }
 
 /** 每一幕往后(不经过选路页)会读到的变量;endsTo 是会走到「本章结束」的幕 */
@@ -710,7 +712,7 @@ export function analyzePaths(bundle: PlayBundle, opts: PathOptions = {}): PathRe
         else locked.push(stop.chapter);
         const reads = new Set<string>();
         readVars(stop.condition, reads);
-        for (const k of reads) if (at.vars[k] !== undefined) hit.spans.set(k, (hit.spans.get(k) ?? new Span()).add(at.vars[k]!));
+        for (const k of reads) if (k in initial) hit.spans.set(k, (hit.spans.get(k) ?? new Span()).add(at.vars[k]!));
       }
       if (!view.stops.some((x) => x.state === "open")) {
         const from = view.from;
@@ -719,7 +721,7 @@ export function analyzePaths(bundle: PlayBundle, opts: PathOptions = {}): PathRe
         for (const c of locked) {
           const reads = new Set<string>();
           readVars(line.route.stops.find((x) => x.chapter === c)?.condition, reads);
-          for (const k of reads) if (at.vars[k] !== undefined) stall.spans.set(k, (stall.spans.get(k) ?? new Span()).add(at.vars[k]!));
+          for (const k of reads) if (k in initial) stall.spans.set(k, (stall.spans.get(k) ?? new Span()).add(at.vars[k]!));
         }
       }
     }

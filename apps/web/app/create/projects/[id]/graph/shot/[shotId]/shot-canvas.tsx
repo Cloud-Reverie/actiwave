@@ -367,8 +367,11 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
   }, [shown, genModels, genSettings, portModels]);
   const issues = useMemo(() => {
     if (!shown) return [];
-    return shotIssues(shown, { codex, variables, shotIds: new Set(shotSummaries.map((x) => x.id)) });
-  }, [shown, codex, variables, shotSummaries]);
+    return shotIssues(shown, {
+      codex, variables, shotIds: new Set(shotSummaries.map((x) => x.id)),
+      ...(project ? { chapterIds: new Set((project.chapters ?? []).map((c) => c.id)) } : {}),
+    });
+  }, [shown, codex, variables, shotSummaries, project]);
   const issueNodes = useMemo(() => new Set(issues.filter((i) => i.level === "issue").map((i) => formatNodeRef(i.node))), [issues]);
 
   // ---------- 网址:选中和弹层 ----------

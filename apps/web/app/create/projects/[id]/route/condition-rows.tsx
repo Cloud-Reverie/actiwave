@@ -2,14 +2,14 @@
 
 /**
  * 开启条件(ADR-097):一条一行,变量用创作者写的说明当名字,比较用「至少」「最多」这样的说法。
- * 几条之间可以是都要满足,或满足一条就行;更复杂的条件(导入、AI 写的)在这里改不了,只显示读法,可以清掉重设。
+ * 除了变量,也能写「去过某章」。几条之间可以是都要满足,或满足一条就行;更复杂的条件(导入、AI 写的)在这里改不了,只显示读法,可以清掉重设。
  */
-import { varKeyOf, type Condition, type VariableDecl } from "@actiwave/dsl";
+import { varKeyOf, visitKeyOf, type Condition, type VariableDecl } from "@actiwave/dsl";
 import { IslandIcon } from "@/components/icons";
 import { Select } from "@/components/select";
 import { Tabs } from "@/components/tabs";
-import { conditionText, type EntityName } from "../graph/chapter-view";
-import { conditionRows, rowsCondition } from "./route-view";
+import { conditionText, type ChapterNames, type EntityName } from "../graph/chapter-view";
+import { conditionRows, leafKey, rowsCondition } from "./route-view";
 
 type Op = NonNullable<Condition["op"]>;
 const NUMBER_OPS: Array<{ value: Op; label: string }> = [
@@ -29,12 +29,15 @@ const MAX_ROWS = 6;
 export function ConditionRows({
   value,
   variables,
+  chapters,
   titleOf,
   entityName,
   onChange,
 }: {
   value: Condition | undefined;
   variables: readonly VariableDecl[];
+  /** 能写「去过」的章 */
+  chapters: ChapterNames;
   titleOf: (key: string) => string;
   entityName: EntityName;
   onChange: (next: Condition | undefined) => void;
@@ -43,7 +46,7 @@ export function ConditionRows({
   if (!parsed)
     return (
       <div className="route-cond-row">
-        <span className="route-cond-text">{conditionText(value!, entityName)}</span>
+        <span className="route-cond-text">{conditionText(value!, entityName, chapters)}</span>
         <button type="button" className="route-icon-btn" aria-label="清掉这个条件" title="清掉这个条件；组合条件在这里改不了，清掉后可以重新加" onClick={() => onChange(undefined)}>
           <IslandIcon name="close" size={16} />
         </button>
@@ -57,14 +60,18 @@ export function ConditionRows({
     op: d.type === "number" ? "gte" : "eq",
     value: d.type === "number" ? Number(d.initial ?? 0) + 1 : d.type === "boolean" ? true : String(d.initial ?? ""),
   });
+  const items: Array<{ key: string; leaf: () => Condition }> = [
+    ...variables.map((v) => ({ key: keyOf(v), leaf: () => first(v) })),
+    ...chapters.map((c) => ({ key: visitKeyOf(c.id), leaf: () => ({ visited: c.id, value: true }) })),
+  ];
   const put = (next: readonly Condition[], how = mode) => onChange(rowsCondition(how, next));
   const patch = (i: number, p: Partial<Condition>) => put(rows.map((r, at) => (at === i ? { ...r, ...p } : r)));
 
-  if (variables.length === 0) return <p className="route-hint">作品还没有变量。先到「概览」的「编辑设定」里点「添加」，加一个玩法变量，比如「信任」。</p>;
+  if (items.length === 0) return <p className="route-hint">作品还没有变量。先到「概览」的「编辑设定」里点「添加」，加一个玩法变量，比如「信任」。</p>;
   return (
     <>
       {rows.map((leaf, i) => {
-        const key = varKeyOf(leaf.entity, leaf.var);
+        const key = leafKey(leaf);
         const decl = variables.find((v) => keyOf(v) === key);
         const type = decl?.type ?? (typeof leaf.value as "number" | "boolean" | "string");
         return (
@@ -73,19 +80,19 @@ export function ConditionRows({
               size="sm"
               value={key}
               title={titleOf(key)}
-              ariaLabel="看哪个变量"
+              ariaLabel="看哪个变量，或者去过哪一章"
               onChange={(k) => {
-                const d = variables.find((v) => keyOf(v) === k);
-                if (d) put(rows.map((r, at) => (at === i ? first(d) : r)));
+                const item = items.find((x) => x.key === k);
+                if (item) put(rows.map((r, at) => (at === i ? item.leaf() : r)));
               }}
-              options={[...(decl ? [] : [{ value: key, label: `${key}（已删除）` }]), ...variables.map((v) => ({ value: keyOf(v), label: titleOf(keyOf(v)) }))]}
+              options={[...(items.some((x) => x.key === key) ? [] : [{ value: key, label: leaf.visited ? "去过已删除的章" : `${key}（已删除）` }]), ...items.map((x) => ({ value: x.key, label: titleOf(x.key) }))]}
             />
             {type === "boolean" ? (
               <Select<"yes" | "no">
                 size="sm"
                 value={(leaf.value === true) === (leaf.op !== "ne") ? "yes" : "no"}
                 ariaLabel="要是还是否"
-                onChange={(v) => patch(i, { op: "eq", value: v === "yes" })}
+                onChange={(v) => patch(i, leaf.visited ? { value: v === "yes" } : { op: "eq", value: v === "yes" })}
                 options={[
                   { value: "yes", label: "是" },
                   { value: "no", label: "否" },
@@ -121,7 +128,7 @@ export function ConditionRows({
         />
       )}
       {rows.length < MAX_ROWS && (
-        <button type="button" className={rows.length ? "route-more" : "graph-btn route-add-cond"} onClick={() => put([...rows, first(variables.find((v) => !rows.some((r) => varKeyOf(r.entity, r.var) === keyOf(v))) ?? variables[0]!)])}>
+        <button type="button" className={rows.length ? "route-more" : "graph-btn route-add-cond"} onClick={() => put([...rows, (items.find((x) => !rows.some((r) => leafKey(r) === x.key)) ?? items[0]!).leaf()])}>
           <IslandIcon name="plus" size={16} />
           {rows.length ? "再加一个" : "加一个条件"}
         </button>

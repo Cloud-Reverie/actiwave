@@ -15,9 +15,9 @@ import {
   type RouteShape,
   type RouteShot,
 } from "./route";
-import { routeProblems, deadEnds } from "./play-problems";
-import { chapterCoverageIssues, validateRoute } from "./validate";
-import type { ChapterRoute, Graph, Project } from "./types";
+import { describeIssue, routeProblems, deadEnds } from "./play-problems";
+import { chapterCoverageIssues, validateRoute, validateShotChoices } from "./validate";
+import { Condition, Shot, type ChapterRoute, type Graph, type Project } from "./types";
 
 /** 她给的例子:A - (B - C, D) - E */
 const voyage: RouteShape = {
@@ -219,5 +219,26 @@ describe("路线走不通的地方", () => {
     const gated = stops({ stops: [{ chapter: "a" }, { chapter: "b", condition: { var: "trust", op: "gte", value: 2 } }] });
     expect(validateRoute(gated, [])).toHaveLength(1);
     expect(validateRoute(gated, [{ key: "trust", type: "number", initial: 0 }])).toEqual([]);
+  });
+});
+
+describe("条件里写「去过某章」", () => {
+  const shot = (condition: unknown) =>
+    Shot.parse({
+      id: "s1", beats: [{ id: "beat_1", description: "开场" }],
+      choices: [{ id: "card", anchorBeat: "beat_1", options: [{ id: "o1", label: "走开" }, { id: "o2", label: "提起那艘船", condition }] }],
+    });
+
+  it("读得进来,要写清去过还是没去过;章删掉了查得出来,不给章的名单就不查", () => {
+    const s = shot({ all: [{ visited: "ch_wreck", value: true }, { visited: "ch_gone", value: false }] });
+    const ctx = { variables: [], shotIds: new Set(["s1"]) };
+    expect(validateShotChoices(s, ctx)).toEqual([]);
+    expect(validateShotChoices(s, { ...ctx, chapterIds: new Set(["ch_wreck"]) }).map((i) => i.message)).toEqual(['条件里要去过的章节 "ch_gone" 不存在']);
+    expect(Condition.safeParse({ visited: "ch_wreck" }).success).toBe(false);
+  });
+
+  it("发布前的说法不露标识", () => {
+    const p = describeIssue({ at: "chapters.ch1.recap.quotes[0].condition", message: '条件里要去过的章节 "ch_gone" 不存在' }, { codex: [], storylines: [], shots: [], chapters: [] });
+    expect(p).toMatchObject({ title: "章节结算里有个条件要去过一章，那一章已经删掉了", action: "去改这里", target: { kind: "chapters" } });
   });
 });

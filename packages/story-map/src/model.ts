@@ -59,6 +59,8 @@ export interface ScrollModelInput<S> {
   choices?: ChoiceEdge[];
   /** 不画出来、但玩家会这么走的下一幕（章节路线带来的，ADR-097）：只算走得到和先后，按节点 id 给出 */
   hops?: readonly ReachLink[];
+  /** 条件闸上「去过某章」写的章名 */
+  chapterTitle?: (id: string) => string | undefined;
   /** 编辑器 / 发布包里的已存坐标；缺的节点按 autoLayout 补（与编辑器同一套规则，选择线参与） */
   layout?: LayoutMap;
   /** 源端出发方位偏好（ADR-023），以稳定边 key 为索引 */
@@ -368,7 +370,7 @@ export function buildScrollModel<S = undefined>(input: ScrollModelInput<S>): Scr
           const limit = end - dir * (w / 2 + 4);
           track.label.x = dir > 0 ? Math.max(longest.mid.x, Math.min(want, limit)) : Math.min(longest.mid.x, Math.max(want, limit));
         }
-        gates.push({ edge: edge.key, edgeIndex: edge.edgeIndex, x: at.x, y: at.y, textSide, text: conditionText(edge.guard), guard: edge.guard, tier });
+        gates.push({ edge: edge.key, edgeIndex: edge.edgeIndex, x: at.x, y: at.y, textSide, text: conditionText(edge.guard, input.chapterTitle), guard: edge.guard, tier });
       }
       if (tier === "idle" && !track.label && !edge.guard && longest && longest.length >= MEANDER_MIN) track.meander = longest.mid;
       tracks.push(track);

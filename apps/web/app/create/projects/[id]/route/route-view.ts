@@ -14,6 +14,7 @@ import {
   routeUpstream,
   startChapter,
   varKeyOf,
+  visitKeyOf,
   type Chapter,
   type ChapterRoute,
   type Condition,
@@ -101,16 +102,18 @@ export function freeSpot(route: Pick<ChapterRoute, "stops" | "links">): Pos {
 
 // ---------- 开启条件 ----------
 
-type Leaf = Condition & { var: string };
-const isLeaf = (c: Condition): c is Leaf => c.var !== undefined;
+const isLeaf = (c: Condition) => c.var !== undefined || c.visited !== undefined;
+
+/** 一条条件看的是哪一项:变量,或者「去过某章」 */
+export const leafKey = (leaf: Condition): string => (leaf.visited ? visitKeyOf(leaf.visited) : varKeyOf(leaf.entity, leaf.var ?? ""));
 
 /** 编辑器能逐条改的条件:一条,或几条都要满足 / 满足一条;更复杂的(导入、AI 写的)为 null,只能看和清掉 */
-export function conditionRows(cond: Condition | undefined): { mode: "all" | "any"; rows: Leaf[] } | null {
+export function conditionRows(cond: Condition | undefined): { mode: "all" | "any"; rows: Condition[] } | null {
   if (!cond) return { mode: "all", rows: [] };
   if (isLeaf(cond)) return { mode: "all", rows: [cond] };
   const mode = cond.all ? "all" : cond.any ? "any" : null;
   const rows = mode ? cond[mode]! : [];
-  return mode && rows.every(isLeaf) ? { mode, rows: rows as Leaf[] } : null;
+  return mode && rows.every(isLeaf) ? { mode, rows } : null;
 }
 
 export function rowsCondition(mode: "all" | "any", rows: readonly Condition[]): Condition | undefined {
@@ -125,7 +128,8 @@ export function conditionBadge(cond: Condition, titleOf: (key: string) => string
   if (!parsed) return "有开启条件";
   if (parsed.rows.length !== 1) return `要${parsed.mode === "any" ? "满足任意 1 个" : `满足 ${parsed.rows.length} 个`}条件`;
   const leaf = parsed.rows[0]!;
-  const name = titleOf(varKeyOf(leaf.entity, leaf.var));
+  const name = titleOf(leafKey(leaf));
+  if (leaf.visited) return `要${leaf.value === false ? "没" : ""}${name}`;
   if (typeof leaf.value === "boolean") return leaf.value === (leaf.op !== "ne") ? `要${name}` : `要没有${name}`;
   return `要${name} ${SYMBOL[leaf.op ?? "eq"]} ${String(leaf.value)}`;
 }
@@ -263,8 +267,15 @@ export function openedRoute(route: ChapterRoute | null, ctx: RouteContext): Chap
   return defaultRoute(ctx.graph, ctx.chapters.map((c) => c.id), shotLookup(ctx.shots));
 }
 
-/** 变量键 → 给创作者看的名字 */
-export function varTitles(variables: ReadonlyArray<{ entity?: string; key: string; description?: string }>, entityName: (id: string) => string | undefined): (key: string) => string {
-  const titles = new Map(variables.map((v) => [varKeyOf(v.entity, v.key), variableTitle(v, entityName)]));
+/** 变量键(连同「去过某章」)→ 给创作者看的名字 */
+export function varTitles(
+  variables: ReadonlyArray<{ entity?: string; key: string; description?: string }>,
+  entityName: (id: string) => string | undefined,
+  chapters: ReadonlyArray<{ id: string; title: string }> = [],
+): (key: string) => string {
+  const titles = new Map([
+    ...variables.map((v) => [varKeyOf(v.entity, v.key), variableTitle(v, entityName)] as const),
+    ...chapters.map((c) => [visitKeyOf(c.id), `去过「${c.title}」`] as const),
+  ]);
   return (key) => titles.get(key) ?? key;
 }

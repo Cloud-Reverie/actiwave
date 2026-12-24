@@ -174,6 +174,9 @@ describe("章节视图（ADR-064 E2）", () => {
     expect(conditionText({ all: [{ var: "met", entity: "su", op: "eq", value: true }, { var: "trust", entity: "ghost", op: "gte", value: 2 }] }, names)).toBe(
       "苏小小.met = true 且 ghost.trust ≥ 2",
     );
+    // 「去过某章」写章名;章删掉了按 id
+    const chapters = [{ id: "ch_wreck", title: "瓦尼科罗沉船" }];
+    expect(conditionText({ any: [{ visited: "ch_wreck", value: true }, { visited: "ch_gone", value: false }] }, names, chapters)).toBe("去过「瓦尼科罗沉船」 或 没去过「ch_gone」");
   });
 
   it("评语配音状态与兜底提醒：只有带条件评语的说话人要补一条不带条件的", () => {

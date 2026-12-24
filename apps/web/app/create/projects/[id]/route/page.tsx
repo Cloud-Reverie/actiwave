@@ -12,7 +12,7 @@ import {
 } from "@actiwave/api/react";
 import type { ProjectDetail, ProjectGraph } from "@actiwave/api";
 import { MAX_ROUTE_LINKS, routeProblems, startChapter, type ChapterRoute, type Graph } from "@actiwave/dsl";
-import { playFrom, routePlayProblems, routeSummary, routeWalker, type EngineState, type WalkStep } from "@actiwave/runtime-core";
+import { playFrom, routeOrderNotes, routePlayProblems, routeSummary, routeWalker, type EngineState, type WalkStep } from "@actiwave/runtime-core";
 import { ScrollBackdrop, ScrollThemeScope } from "@actiwave/runtime-react/scroll";
 import { DEFAULT_THEME } from "@actiwave/theme";
 import { Panel, ReactFlowProvider } from "@xyflow/react";
@@ -122,7 +122,7 @@ function RouteEditor({ projectId, line, lineTitle, backdropUrl, project, data, i
   const theme = project.theme ?? DEFAULT_THEME;
   const { data: codex } = useCreatorCodex(projectId);
   const entityName = useCallback((slug: string) => codex?.entities.find((e) => e.slug === slug)?.name, [codex]);
-  const titleOf = useMemo(() => varTitles(project.variables, entityName), [project.variables, entityName]);
+  const titleOf = useMemo(() => varTitles(project.variables, entityName, project.chapters ?? []), [project.variables, project.chapters, entityName]);
   const { playdata, run, refresh } = usePathReport(projectId);
   const draft = useRouteDraft(projectId, line, data, refresh);
 
@@ -179,6 +179,7 @@ function RouteEditor({ projectId, line, lineTitle, backdropUrl, project, data, i
   }, [local, report, playdata.data, line]);
   const bad = useMemo(() => new Set(problems.flatMap((p) => (p.target.kind === "route" && p.target.chapter ? [p.target.chapter] : []))), [problems]);
   const covers = run.state === "done" ? run.report.stops : [];
+  const orderNotes = useMemo(() => (playdata.data ? routeOrderNotes(playdata.data).filter((n) => n.storyline === line) : []), [playdata.data, line]);
 
   const badges = useMemo(
     () =>
@@ -287,6 +288,7 @@ function RouteEditor({ projectId, line, lineTitle, backdropUrl, project, data, i
           cover: covers.find((c) => c.storylineId === line && c.chapter === stop.chapter),
           stale: !report,
           jumps: jumps.filter((j) => j.from === stop.chapter),
+          notes: orderNotes.filter((n) => n.chapter === stop.chapter),
           onPatch: (patch, key) => change(patchStop(shown, stop.chapter, patch), key),
           onPicture: (assetId, url) => {
             if (url) setFresh((f) => ({ ...f, [assetId]: url }));
@@ -488,7 +490,7 @@ function RouteEditor({ projectId, line, lineTitle, backdropUrl, project, data, i
                 <>
                   <Island className="route-phone-bar" role="toolbar" aria-label="章节路线">
                     {addMenu}
-                    <IslandButton icon="image" label="选路页" aria-label="选路页样式" onClick={openLook} />
+                    <IslandButton icon="image" aria-label="选路页样式" title="选路页样式" onClick={openLook} />
                     {walkButton}
                     <IslandButton icon="undo" aria-label="撤销上一步" disabled={!undo} onClick={() => undo?.()} />
                     <IslandSep />

@@ -5,7 +5,7 @@
  */
 import type { ChoiceLine, ShotSummary } from "@actiwave/api";
 import type { Condition, Graph, GraphNode } from "@actiwave/dsl";
-import { LAYER_GAP, layoutStory, type ChoiceEdge, type LayoutMap } from "@actiwave/story-map";
+import { conditionText, LAYER_GAP, layoutStory, type ChoiceEdge, type LayoutMap } from "@actiwave/story-map";
 import type { Node } from "@xyflow/react";
 
 export type { LayoutMap };
@@ -58,16 +58,6 @@ export function loadLocalPrefs(key: string): Record<string, EdgePref> {
 
 // ---------- 守卫条件 → 人类可读 ----------
 
-const OP_SYMBOL: Record<string, string> = { eq: "=", ne: "≠", gt: ">", gte: "≥", lt: "<", lte: "≤" };
-
-export function conditionText(c: Condition): string {
-  if (c.all) return c.all.map(conditionText).join(" 且 ");
-  if (c.any) return c.any.map(conditionText).join(" 或 ");
-  if (c.not) return `非（${conditionText(c.not)}）`;
-  const value = typeof c.value === "boolean" ? (c.value ? "真" : "假") : c.value;
-  return `${c.var} ${OP_SYMBOL[c.op ?? ""] ?? c.op} ${value}`;
-}
-
 /** 递归收集守卫里引用的变量名(对照变量声明表,未声明标红) */
 export function collectVars(c: Condition, acc: Set<string>) {
   if (c.all) c.all.forEach((x) => collectVars(x, acc));
@@ -76,8 +66,8 @@ export function collectVars(c: Condition, acc: Set<string>) {
   if (c.var) acc.add(c.var);
 }
 
-export function edgeLabel(e: { label?: string; guard?: Condition }): string {
-  const guard = e.guard ? conditionText(e.guard) : "";
+export function edgeLabel(e: { label?: string; guard?: Condition }, chapterTitle?: (id: string) => string | undefined): string {
+  const guard = e.guard ? conditionText(e.guard, chapterTitle) : "";
   if (e.label && guard) return `${e.label} · ${guard}`;
   return e.label ?? guard;
 }

@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
-import type { Beat, ChoiceCard, GraphEdge, VarEffect } from "@actiwave/dsl";
+import type { Beat, ChoiceCard, Condition, GraphEdge, VarEffect } from "@actiwave/dsl";
 import { outcomeMark, playFrom, routeWalker, type RouteWalk } from "./route-walk";
 import { analyzePaths } from "./paths";
-import type { PlayBundle, PlayRoute, PlayShot } from "./engine";
+import { deserialize, serialize, type PlayBundle, type PlayRoute, type PlayShot } from "./engine";
+import { routeOrderNotes, routePlayProblems } from "./play-check";
 
 const beat = (id: string): Beat => ({ id, durationMs: 1000, description: id, shotSize: "中景", cameraMove: "固定", lighting: "", dialogue: [], sfx: "" });
 const TRUST = "$global.trust";
@@ -210,5 +211,70 @@ describe("不去一章会少什么", () => {
     b.shots.e1!.choices[0]!.options[1]!.lockedDisplay = "hide";
     expect(lossOf(b, "c")!.options[0]).toMatchObject({ hidden: true });
     expect(analyzePaths(b, { maxStates: 3 }).stops.every((s) => s.loss === undefined)).toBe(true);
+  });
+});
+
+describe("条件里写「去过某章」", () => {
+  const been = (chapter: string, value = true): Condition => ({ visited: chapter, value });
+  /** 船名那个选项改成去过沉船才出现,不再用变量记 */
+  const echo = () => {
+    const b = sea({ shots: { c1: { choices: [ask("c1")] } } });
+    b.shots.e1!.choices[0]!.options[1]!.condition = been("c");
+    return b;
+  };
+
+  it("去过才满足,没去过的反过来;存档读回来一样,只记有条件读到的章", () => {
+    const { walk } = steps(echo(), "b", "c", "e");
+    expect(walk.steps.at(-1)!.outcomes.map((o) => o.state.endingShot).sort()).toEqual(["fin", "home"]);
+    const skipped = steps(echo(), "d", "e");
+    expect(skipped.walk.steps.at(-1)!.outcomes.map((o) => o.state.endingShot)).toEqual(["fin"]);
+
+    const at = steps(echo(), "b", "c").walk.state;
+    expect(Object.keys(at.vars).filter((k) => k.startsWith("$visited"))).toEqual(["$visited.c"]);
+    expect(deserialize(serialize(at), echo())!.state).toEqual(at);
+    // 旧存档里没有这一项:按去过的章补上;说去过、其实没去过的去掉
+    const { "$visited.c": _, ...vars } = at.vars;
+    expect(deserialize(serialize({ ...at, vars }), echo())!.state.vars["$visited.c"]).toBe(true);
+    expect(deserialize(serialize({ ...skipped.walk.steps[1]!.outcomes[0]!.state, vars: at.vars }), echo())!.state.vars).not.toHaveProperty("$visited.c");
+    expect(Object.keys(steps(sea(), "b", "c").walk.state.vars).some((k) => k.startsWith("$visited"))).toBe(false);
+  });
+
+  it("用在开启条件上:没去过森林才开的图书室,去了森林就锁上;走不到的照样查得出来", () => {
+    const gated = (condition: Condition) => sea({ route: { ...ROUTE, stops: ROUTE.stops.map((s) => (s.chapter === "lib" ? { ...s, condition } : s)) } });
+    const b = gated(been("b", false));
+    expect(states(steps(b).walk).lib).toBe("open");
+    expect(states(steps(b, "b").walk).lib).toBe("locked");
+    expect(routePlayProblems(b, analyzePaths(b))).toEqual([]);
+    // 图书室要去过亚特兰蒂斯,可去了那里它就关上了
+    const never = gated(been("e"));
+    expect(routePlayProblems(never, analyzePaths(never)).map((p) => p.title)).toEqual(["「lib」永远打不开"]);
+  });
+
+  it("不去会少什么、到这里时的数值里不把它当变量列出来", () => {
+    const b = echo();
+    expect(analyzePaths(b).stops.find((s) => s.chapter === "c")!.loss).toMatchObject({ options: [{ optionId: "names" }], endings: ["home"], helps: [TRUST] });
+    expect(routeWalker(b, "main")!.reads).toEqual([TRUST]);
+    expect(Object.keys(routeWalker(b, "main")!.shortest("e")!.vars)).toEqual([TRUST]);
+  });
+});
+
+describe("先后能自己挑的章里把数设死", () => {
+  const set = (value: number): VarEffect => ({ key: "trust", op: "set", value });
+
+  it("别的先后随便的章也改这个数时说一声,指到设的那张卡;前后由连线定死的、没人读的数不说", () => {
+    const b = sea({ shots: { d1: { choices: [ask("d1", [set(3)])] } } });
+    expect(routeOrderNotes(b)).toEqual([{
+      storyline: "main",
+      chapter: "d",
+      title: "「d」把「trust」直接设成 3",
+      detail: "玩家先去过「b」「c」的话，在那里攒的「trust」会被盖掉。先后能自己挑的章里，用加减更稳。",
+      action: "去看看",
+      target: { kind: "shot", shot: "d1", storyline: "main", ref: "choice:d1_c" },
+    }]);
+    // 沉船总在森林后面;采珠场没改信任时,没有谁会被盖掉
+    expect(routeOrderNotes(sea({ shots: { d1: { choices: [] }, c1: { choices: [ask("c1", [set(3)])] } } }))).toEqual([]);
+    const mood: VarEffect = { key: "mood", op: "set", value: 1 };
+    expect(routeOrderNotes(sea({ shots: { d1: { choices: [ask("d1", [mood])] }, b1: { effects: [mood] } } }))).toEqual([]);
+    expect(routeOrderNotes(sea())).toEqual([]);
   });
 });

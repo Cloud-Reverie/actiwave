@@ -2,9 +2,9 @@
  * 「走一遍」和「从这一章试玩」怎么写(ADR-097 第三期):还差多少、这一章能把变量改成几种、走到这里数值可能是多少、
  * 不来一章会少什么。走法本身由 runtime-core 的 routeWalker 跑引擎算出来。纯函数,页面与测试共用。
  */
-import { varKeyOf, type Condition, type VarValue } from "@actiwave/dsl";
+import { type Condition, type VarValue } from "@actiwave/dsl";
 import { outcomeMark, spanText, type StopLoss, type VarSpan, type WalkedChapter, type WalkStep, type WalkStop } from "@actiwave/runtime-core";
-import { conditionBadge, conditionRows } from "./route-view";
+import { conditionBadge, conditionRows, leafKey } from "./route-view";
 
 type Name = (id: string) => string;
 
@@ -14,7 +14,7 @@ const yesNo = (v: VarValue | undefined) => (typeof v === "boolean" ? (v ? "是" 
 function numberLeaf(cond: Condition) {
   const only = conditionRows(cond)?.rows;
   const leaf = only?.length === 1 ? only[0]! : null;
-  return leaf && typeof leaf.value === "number" ? { key: varKeyOf(leaf.entity, leaf.var), op: leaf.op ?? "eq", value: leaf.value } : null;
+  return leaf && typeof leaf.value === "number" ? { key: leafKey(leaf), op: leaf.op ?? "eq", value: leaf.value } : null;
 }
 
 /** 图上锁着的那张卡:「信任 1，要 2」 */

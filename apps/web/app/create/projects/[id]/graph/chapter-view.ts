@@ -278,12 +278,21 @@ export type EntityName = (id: string) => string | undefined;
 export const varLabel = (entity: string | undefined, key: string, entityName?: EntityName): string =>
   displayVar(entity ? (entityName?.(entity) ?? entity) : undefined, key);
 
-/** 条件的读法(结算评语、AI 草稿预览、组合守卫):trust ≥ 1、苏小小.met = true;组合写成「且」「或」「非」 */
-export function conditionText(cond: Condition, entityName?: EntityName): string {
-  const sub = (c: Condition) => conditionText(c, entityName);
+/** 「去过某章」的条件里能选的章 */
+export type ChapterNames = ReadonlyArray<{ id: string; title: string }>;
+
+/** 「去过某章」的读法(ADR-097):去过「锡兰采珠场」 */
+export function visitedText(id: string, chapters: ChapterNames | undefined, been = true): string {
+  return `${been ? "" : "没"}去过「${chapters?.find((c) => c.id === id)?.title ?? id}」`;
+}
+
+/** 条件的读法(结算评语、AI 草稿预览、组合守卫):trust ≥ 1、苏小小.met = true、去过「锡兰采珠场」;组合写成「且」「或」「非」 */
+export function conditionText(cond: Condition, entityName?: EntityName, chapters?: ChapterNames): string {
+  const sub = (c: Condition) => conditionText(c, entityName, chapters);
   if (cond.all) return cond.all.map((c) => (c.any ? `（${sub(c)}）` : sub(c))).join(" 且 ");
   if (cond.any) return cond.any.map((c) => (c.all ? `（${sub(c)}）` : sub(c))).join(" 或 ");
   if (cond.not) return `非（${sub(cond.not)}）`;
+  if (cond.visited) return visitedText(cond.visited, chapters, cond.value !== false);
   return `${varLabel(cond.entity, cond.var ?? "?", entityName)} ${OP_TEXT[cond.op ?? "eq"] ?? cond.op} ${String(cond.value)}`;
 }
 

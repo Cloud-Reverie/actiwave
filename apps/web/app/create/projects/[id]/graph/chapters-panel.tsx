@@ -182,6 +182,7 @@ export function ChaptersPanel({
         <RecapEditor
           projectId={projectId}
           chapter={recapChapter}
+          chapters={chapters}
           heading={headingOf(recapIndex)}
           saved={!dirty}
           entities={entities}

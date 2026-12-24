@@ -8,7 +8,7 @@ import type { GraphHistoryItem, ShotSummary } from "@actiwave/api";
 import type { Chapter, Condition, VariableDecl } from "@actiwave/dsl";
 import { Select } from "@/components/select";
 import { useDraftSettled } from "@/components/draft-change";
-import { chapterLabel, type EntityName } from "./chapter-view";
+import { chapterLabel, type ChapterNames, type EntityName } from "./chapter-view";
 import { ConditionEditor } from "./condition-editor";
 import { useState } from "react";
 
@@ -248,6 +248,7 @@ export function EdgeEditPanel({
   guard,
   variables,
   entityName,
+  chapters,
   onPatch,
   onDelete,
   onClose,
@@ -258,6 +259,8 @@ export function EdgeEditPanel({
   guard: Condition | undefined;
   variables: VariableDecl[];
   entityName?: EntityName;
+  /** 条件里能写「去过某章」的章 */
+  chapters?: ChapterNames;
   onPatch: (patch: { label?: string; guard?: Condition }) => void;
   onDelete: () => void;
   onClose: () => void;
@@ -286,6 +289,7 @@ export function EdgeEditPanel({
           value={guard}
           variables={variables}
           entityName={entityName}
+          chapters={chapters}
           onChange={(next) => onPatch({ guard: next })}
           removeTitle="移除守卫（变为无条件兜底边）"
         />

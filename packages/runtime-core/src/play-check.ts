@@ -2,7 +2,7 @@
  * 路径表算完之后才知道的问题(ADR-097):章节路线上永远打不开的章、走完一章却哪儿都去不了。
  * 只看怎么接的问题(没有开头、绕成圈)不用算路径,在 dsl 的 routeProblems。
  */
-import { deadEnds, routeNeighbors, routeProblems, varKeyOf, type Condition, type PlayProblem, type VarValue } from "@actiwave/dsl";
+import { deadEnds, routeNeighbors, routeProblems, routeUpstream, varKeyOf, walkCondition, type Condition, type PlayProblem, type VarEffect, type VarValue } from "@actiwave/dsl";
 import type { PlayBundle, PlayStoryline } from "./engine";
 import type { PathReport, VarSpan } from "./paths";
 
@@ -106,6 +106,68 @@ export function routePlayProblems(bundle: PlayBundle, report: PathReport): PlayP
   }
   const seen = new Set<string>();
   return out.filter((p) => !seen.has(p.title) && seen.add(p.title));
+}
+
+/** 发布不拦、但值得说一声的:玩家先去哪一章,数值会不一样 */
+export interface OrderNote extends PlayProblem {
+  storyline: string;
+  /** 把数设死的那一章 */
+  chapter: string;
+}
+
+/**
+ * 先后能由玩家挑的两章,一章把一个数「设为」多少,另一章也改这个数:先去另一章的话,那边改的会被盖掉。
+ * 只看条件会读到的数;谁在前谁在后已经由连线定死的(一章排在另一章前面)不算。
+ */
+export function routeOrderNotes(bundle: PlayBundle): OrderNote[] {
+  const names = new Map(bundle.codex.map((e) => [e.id, e.name]));
+  const numbers = new Map(bundle.variables.flatMap((v) => (v.type === "number" ? [[varKeyOf(v.entity, v.key), variableTitle(v, (id) => names.get(id))] as const] : [])));
+  const read = new Set<string>();
+  const look = (cond: Condition | undefined) => cond && walkCondition(cond, "", (leaf) => leaf.var && read.add(varKeyOf(leaf.entity, leaf.var)));
+  for (const line of bundle.storylines) {
+    for (const e of line.graph.edges) look(e.guard);
+    for (const s of line.route?.stops ?? []) look(s.condition);
+  }
+  for (const shot of Object.values(bundle.shots)) for (const o of shot.choices.flatMap((c) => c.options)) look(o.condition);
+
+  const titleOf = (id: string) => quote(bundle.chapters?.find((c) => c.id === id)?.title ?? "这一章");
+  const out: OrderNote[] = [];
+  for (const line of bundle.storylines) {
+    if (!line.route) continue;
+    /** 变量 → 各章怎么改它 */
+    const writes = new Map<string, Map<string, Array<{ effect: VarEffect; shot: string; card?: string }>>>();
+    for (const n of line.graph.nodes) {
+      const shot = n.kind === "start" ? undefined : bundle.shots[n.shot];
+      if (!shot?.chapter) continue;
+      const mine = [...shot.effects.map((effect) => ({ effect, shot: shot.id })), ...shot.choices.flatMap((c) => c.options.flatMap((o) => o.effects.map((effect) => ({ effect, shot: shot.id, card: c.id }))))];
+      for (const w of mine) {
+        const key = varKeyOf(w.effect.entity, w.effect.key);
+        if (!numbers.has(key) || !read.has(key)) continue;
+        const by = writes.get(key) ?? new Map();
+        by.set(shot.chapter, [...(by.get(shot.chapter) ?? []), w]);
+        writes.set(key, by);
+      }
+    }
+    const stops = line.route.stops.map((s) => s.chapter);
+    const upstream = new Map(stops.map((c) => [c, routeUpstream(line.route!, c)]));
+    const free = (a: string, b: string) => a !== b && !upstream.get(a)!.has(b) && !upstream.get(b)!.has(a);
+    for (const [key, by] of writes)
+      for (const chapter of stops) {
+        const fixed = by.get(chapter)?.find((w) => w.effect.op === "set");
+        const others = fixed ? stops.filter((c) => by.has(c) && free(chapter, c)) : [];
+        if (!fixed || others.length === 0) continue;
+        const name = numbers.get(key)!;
+        out.push({
+          storyline: line.id,
+          chapter,
+          title: `${titleOf(chapter)}把${quote(name)}直接设成 ${String(fixed.effect.value)}`,
+          detail: `玩家先去过${others.map(titleOf).join("")}的话，在那里攒的${quote(name)}会被盖掉。先后能自己挑的章里，用加减更稳。`,
+          action: "去看看",
+          target: { kind: "shot", shot: fixed.shot, storyline: line.id, ...(fixed.card ? { ref: `choice:${fixed.card}` } : {}) },
+        });
+      }
+  }
+  return out;
 }
 
 /** 有人去过,或者就是故事开始的那一章 */

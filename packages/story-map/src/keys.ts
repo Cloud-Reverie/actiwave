@@ -23,10 +23,12 @@ export function stableEdgeKeys(edges: ReadonlyArray<{ from: string; to: string }
 const OP_SYMBOL: Record<string, string> = { eq: "=", ne: "≠", gt: ">", gte: "≥", lt: "<", lte: "≤" };
 
 /** 守卫条件 → 人类可读（创作端条件闸文字；玩家端只给提示，不显示变量） */
-export function conditionText(c: Condition): string {
-  if (c.all) return c.all.map(conditionText).join(" 且 ");
-  if (c.any) return c.any.map(conditionText).join(" 或 ");
-  if (c.not) return `非(${conditionText(c.not)})`;
+export function conditionText(c: Condition, chapterTitle?: (id: string) => string | undefined): string {
+  const sub = (x: Condition) => conditionText(x, chapterTitle);
+  if (c.all) return c.all.map(sub).join(" 且 ");
+  if (c.any) return c.any.map(sub).join(" 或 ");
+  if (c.not) return `非(${sub(c.not)})`;
+  if (c.visited) return `${c.value === false ? "没" : ""}去过「${chapterTitle?.(c.visited) ?? c.visited}」`;
   const value = typeof c.value === "boolean" ? (c.value ? "真" : "假") : c.value;
   return `${c.var} ${OP_SYMBOL[c.op ?? ""] ?? c.op} ${value}`;
 }

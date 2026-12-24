@@ -26,6 +26,11 @@ export function varKeyOf(entity: string | undefined, key: string): string {
   return `${entity ?? GLOBAL_SCOPE}.${key}`;
 }
 
+/** 「去过某章」在引擎的变量表里的键(ADR-097);和 $global 一样,不会与实体变量撞 */
+export function visitKeyOf(chapterId: string): string {
+  return `$visited.${chapterId}`;
+}
+
 /** 求值类型兼容:守卫比较值与声明类型一致(add 效果仅 number) */
 function typeOf(v: unknown): "number" | "boolean" | "string" | "unknown" {
   if (typeof v === "number") return "number";
@@ -34,23 +39,31 @@ function typeOf(v: unknown): "number" | "boolean" | "string" | "unknown" {
   return "unknown";
 }
 
-/** 遍历条件树,收集叶子(带路径) */
-interface CondLeaf {
-  var?: string;
-  entity?: string;
-  op?: string;
-  value?: unknown;
-}
-function walkCondition(cond: Condition, path: string, visit: (leaf: CondLeaf, path: string) => void): void {
+/** 遍历条件树的叶子(带路径) */
+export function walkCondition(cond: Condition, path: string, visit: (leaf: Condition, path: string) => void): void {
   if ("all" in cond && cond.all) {
     cond.all.forEach((c, i) => walkCondition(c, `${path}.all[${i}]`, visit));
   } else if ("any" in cond && cond.any) {
     cond.any.forEach((c, i) => walkCondition(c, `${path}.any[${i}]`, visit));
   } else if ("not" in cond && cond.not) {
     walkCondition(cond.not, `${path}.not`, visit);
-  } else if ("var" in cond && cond.var) {
-    visit(cond as CondLeaf, path);
+  } else if (cond.var || cond.visited) {
+    visit(cond, path);
   }
+}
+
+/** 条件里引用得到什么;chapterIds 不传 = 不查「去过某章」(保存图和路线时:章删掉了还存得下,到发布时再拦) */
+interface CondRefs {
+  vars: Map<string, VariableDecl>;
+  chapterIds?: ReadonlySet<string>;
+}
+
+/** 检查一个条件引用的变量与章节 */
+function checkCondition(cond: Condition, refs: CondRefs, issues: ValidationIssue[], at: string): void {
+  walkCondition(cond, at, (leaf, path) => {
+    if (leaf.var) checkVarRef(refs.vars, issues, leaf.var, leaf.value, leaf.op, path, leaf.entity);
+    else if (leaf.visited && refs.chapterIds && !refs.chapterIds.has(leaf.visited)) issues.push({ at: path, message: `条件里要去过的章节 "${leaf.visited}" 不存在` });
+  });
 }
 
 /** 检查一处 var 引用(存在性 + 类型匹配)——模块级:项目校验与图校验共用 */
@@ -81,6 +94,7 @@ export function validateProject(project: Project): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
   const entityIds = new Set(project.codex.map((c) => c.id));
   const shotById = new Map(project.shots.map((s) => [s.id, s]));
+  const chapterIds = new Set((project.chapters ?? []).map((c) => c.id));
 
   // ---------- 1. 变量声明自洽((entity ?? 全局, key) 联合唯一 + 实体引用存在) ----------
   const vars = new Map<string, VariableDecl>();
@@ -208,7 +222,7 @@ export function validateProject(project: Project): ValidationIssue[] {
   // ---------- 5. 每条剧情流各校验:图结构(存在性用项目全集)+ 线内选择卡(goto 限本线镜集合) ----------
   const allShotIds = new Set(shotById.keys());
   for (const line of project.storylines) {
-    checkGraph(line.graph, { vars, shotIds: allShotIds, atPrefix: `storylines.${line.id}` }, issues);
+    checkGraph(line.graph, { vars, chapterIds, shotIds: allShotIds, atPrefix: `storylines.${line.id}` }, issues);
     const lineShots = new Set(
       line.graph.nodes.filter((n) => n.kind === "shot" || n.kind === "ending").map((n) => n.shot),
     );
@@ -216,7 +230,7 @@ export function validateProject(project: Project): ValidationIssue[] {
       const shot = shotById.get(shotId);
       if (!shot) continue;
       issues.push(
-        ...checkShotChoices(shot, { vars, shotIds: lineShots }).map((iss) => ({
+        ...checkShotChoices(shot, { vars, chapterIds, shotIds: lineShots }).map((iss) => ({
           ...iss,
           at: `storylines.${line.id}.shots.${shot.id}.${iss.at}`,
         })),
@@ -245,7 +259,6 @@ export function validateProject(project: Project): ValidationIssue[] {
 
   // ---------- 7. 章节(ADR-064 D5、D6):章节自身 + 分镜归章引用(覆盖检查只在发布时做,见 chapterCoverageIssues) ----------
   issues.push(...checkChapters(project.chapters ?? [], { codex: project.codex, vars, entityNames }));
-  const chapterIds = new Set((project.chapters ?? []).map((c) => c.id));
   for (const shot of project.shots) {
     if (shot.chapter && !chapterIds.has(shot.chapter)) {
       issues.push({ at: `shots.${shot.id}.chapter`, message: `所属章节 "${shot.chapter}" 不存在` });
@@ -255,31 +268,29 @@ export function validateProject(project: Project): ValidationIssue[] {
   // ---------- 8. 章节路线(ADR-097):开启条件引用的变量(关着的路线不查;走不走得通见 routeProblems 与引擎的路线检查) ----------
   for (const line of project.storylines) {
     const route = activeRoute(line.route);
-    if (route) issues.push(...checkRouteConditions(route, vars, `storylines.${line.id}.route`));
+    if (route) issues.push(...checkRouteConditions(route, { vars, chapterIds }, `storylines.${line.id}.route`));
   }
 
   return issues;
 }
 
-function checkRouteConditions(route: ChapterRoute, vars: Map<string, VariableDecl>, at: string): ValidationIssue[] {
+function checkRouteConditions(route: ChapterRoute, refs: CondRefs, at: string): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
   for (const s of route.stops) {
-    if (!s.condition) continue;
-    walkCondition(s.condition, `${at}.stops.${s.chapter}`, (leaf, path) => checkVarRef(vars, issues, leaf.var!, leaf.value, leaf.op, path, leaf.entity));
+    if (s.condition) checkCondition(s.condition, refs, issues, `${at}.stops.${s.chapter}`);
   }
   return issues;
 }
 
 /** 保存章节路线时查的:开启条件引用的变量须已声明且类型相符(断头的连线、已删的章由 cleanRoute 去掉) */
 export function validateRoute(route: ChapterRoute, variables: VariableDecl[]): ValidationIssue[] {
-  return checkRouteConditions(route, new Map(variables.map((v) => [varKeyOf(v.entity, v.key), v])), "route");
+  return checkRouteConditions(route, { vars: new Map(variables.map((v) => [varKeyOf(v.entity, v.key), v])) }, "route");
 }
 
 /** 一个条件里引用的变量都已声明、比较值与算子和声明的类型相符(AI 起草的评语条件用,ADR-064 E3) */
 export function validateCondition(cond: Condition, variables: VariableDecl[], at = "condition"): ValidationIssue[] {
-  const vars = new Map(variables.map((v) => [varKeyOf(v.entity, v.key), v]));
   const issues: ValidationIssue[] = [];
-  walkCondition(cond, at, (leaf, path) => checkVarRef(vars, issues, leaf.var!, leaf.value, leaf.op, path, leaf.entity));
+  checkCondition(cond, { vars: new Map(variables.map((v) => [varKeyOf(v.entity, v.key), v])) }, issues, at);
   return issues;
 }
 
@@ -301,6 +312,7 @@ function checkChapters(
   ctx: { codex: EntityCard[]; vars: Map<string, VariableDecl>; entityNames: Set<string> },
 ): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
+  const chapterIds = new Set(chapters.map((c) => c.id));
   const checkMentions = (text: string, at: string): void => {
     for (const token of extractMentions(text)) {
       if (!ctx.entityNames.has(token)) issues.push({ at, message: `@"${token}" 不在设定集中(引用实体名或 slug)` });
@@ -319,11 +331,7 @@ function checkChapters(
       if (!ent) issues.push({ at: qat, message: `评语的说话人 "${q.speaker}" 不在设定集中` });
       else if (ent.type !== "character") issues.push({ at: qat, message: `评语只能由人物来说("${ent.name}" 是 ${ent.type})` });
       checkMentions(q.text, `${qat}.text`);
-      if (q.condition) {
-        walkCondition(q.condition, `${qat}.condition`, (leaf, leafPath) => {
-          checkVarRef(ctx.vars, issues, leaf.var!, leaf.value, leaf.op, leafPath, leaf.entity);
-        });
-      }
+      if (q.condition) checkCondition(q.condition, { vars: ctx.vars, chapterIds }, issues, `${qat}.condition`);
     });
   }
   return issues;
@@ -502,10 +510,10 @@ export function shotLeads(graphs: readonly Graph[], optionsOf: (shotId: string) 
  *  shotIds = 本图可达的分镜集(每线各自调用;跨线共享分镜=镜象,合法) */
 function checkGraph(
   graph: Graph,
-  ctx: { vars: Map<string, VariableDecl>; shotIds: Set<string>; atPrefix?: string },
+  ctx: CondRefs & { shotIds: Set<string>; atPrefix?: string },
   issues: ValidationIssue[],
 ): void {
-  const { vars, shotIds } = ctx;
+  const { shotIds } = ctx;
   const atPrefix = ctx.atPrefix ?? "graph";
   const nodeIds = new Set(graph.nodes.map((n) => n.id));
   const starts = graph.nodes.filter((n) => n.kind === "start");
@@ -537,11 +545,7 @@ function checkGraph(
     if (!nodeIds.has(e.to)) issues.push({ at, message: `to 节点 "${e.to}" 不存在` });
     if (e.from === e.to) issues.push({ at, message: "自环边" });
     if (endingIds.has(e.from)) issues.push({ at, message: "结局节点不能有出边(结局没有后续)" });
-    if (e.guard) {
-      walkCondition(e.guard, `${at}.guard`, (leaf, leafPath) => {
-        checkVarRef(vars, issues, leaf.var!, leaf.value, leaf.op, leafPath, leaf.entity);
-      });
-    }
+    if (e.guard) checkCondition(e.guard, ctx, issues, `${at}.guard`);
   }
   // 求值按序(首个满足者通行),恒真兜底边之后不得再出现守卫边——否则该守卫永不命中
   const firstUnguarded = new Map<string, number>();
@@ -592,15 +596,15 @@ export function graphSaveIssues(
  */
 export function validateShotChoices(
   shot: Shot,
-  ctx: { variables: VariableDecl[]; shotIds: Set<string> },
+  ctx: { variables: VariableDecl[]; shotIds: Set<string>; chapterIds?: ReadonlySet<string> },
 ): ValidationIssue[] {
   const vars = new Map(ctx.variables.map((v) => [varKeyOf(v.entity, v.key), v]));
-  return checkShotChoices(shot, { vars, shotIds: ctx.shotIds });
+  return checkShotChoices(shot, { vars, shotIds: ctx.shotIds, chapterIds: ctx.chapterIds });
 }
 
 function checkShotChoices(
   shot: Shot,
-  ctx: { vars: Map<string, VariableDecl>; shotIds: Set<string> },
+  ctx: CondRefs & { shotIds: Set<string> },
 ): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
   const checkEffectList = (effects: Shot["effects"], at: string): void => {
@@ -641,11 +645,7 @@ function checkShotChoices(
         issues.push({ at: oat, message: `跳转目标分镜 "${opt.goto}" 不存在(或不在本剧情流中)` });
       }
       checkEffectList(opt.effects, oat);
-      if (opt.condition) {
-        walkCondition(opt.condition, `${oat}.condition`, (leaf, leafPath) => {
-          checkVarRef(ctx.vars, issues, leaf.var!, leaf.value, leaf.op, leafPath, leaf.entity);
-        });
-      }
+      if (opt.condition) checkCondition(opt.condition, ctx, issues, `${oat}.condition`);
     }
     // 离开的路(ADR-057、ADR-063 C5):问询选项问完就不再显示,所以要留一个不是问询、也不设出现条件的选项,
     // 否则问完或条件都不满足时玩家卡死

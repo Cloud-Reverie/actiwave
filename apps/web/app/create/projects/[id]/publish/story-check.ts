@@ -3,11 +3,13 @@
  * 拦不拦的规则和服务端发布时同一套(dsl 的 routeProblems、runtime-core 的 routePlayProblems)。纯函数,页面与测试共用。
  */
 import type { PlayProblem } from "@actiwave/dsl";
-import { bundleProblems, routePlayProblems, routeSummary, type PathReport, type PlayBundle } from "@actiwave/runtime-core";
+import { bundleProblems, routeOrderNotes, routePlayProblems, routeSummary, type PathReport, type PlayBundle } from "@actiwave/runtime-core";
 
 export interface StoryVerdict {
   /** 章节路线上要先改好的,一处一条 */
   problems: PlayProblem[];
+  /** 不拦发布、说一声的:先后能自己挑的章里把数设死了 */
+  notes: PlayProblem[];
   /** 走不到结局的选法数 */
   lost: number;
   ways: number;
@@ -22,7 +24,8 @@ export interface StoryVerdict {
 /** report 为 null = 没算出来:只给不用算就知道的 */
 export function storyVerdict(bundle: PlayBundle, report: PathReport | null): StoryVerdict {
   const problems = bundleProblems(bundle).route;
-  if (!report) return { problems, lost: 0, ways: 0, truncated: false, routes: [], routed: false };
+  const notes = routeOrderNotes(bundle);
+  if (!report) return { problems, notes, lost: 0, ways: 0, truncated: false, routes: [], routed: false };
   problems.push(...routePlayProblems(bundle, report));
   const routes = bundle.storylines.flatMap((l) => {
     const s = l.route ? routeSummary(report, l.id) : null;
@@ -30,6 +33,7 @@ export function storyVerdict(bundle: PlayBundle, report: PathReport | null): Sto
   });
   return {
     problems,
+    notes,
     lost: report.ways - report.outcomes.ending,
     ways: report.ways,
     truncated: report.truncated,

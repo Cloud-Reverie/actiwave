@@ -78,7 +78,7 @@ export const VarOperator = z.enum(["eq", "ne", "gt", "gte", "lt", "lte"]);
 export type VarOperator = z.infer<typeof VarOperator>;
 
 /**
- * 条件树(分支边守卫):组合节点 {all|any|not} 递归,叶子 {var, op, value}。
+ * 条件树(分支边守卫):组合节点 {all|any|not} 递归,叶子 {var, op, value} 或 {visited, value}。
  * 刻意不做自由表达式字符串——可校验、可视化编辑、运行时零解析。
  */
 export interface Condition {
@@ -89,6 +89,8 @@ export interface Condition {
   /** 实体变量归属(ADR-028;缺省=全局变量) */
   entity?: EntityId;
   op?: z.infer<typeof VarOperator>;
+  /** 本局去没去过这一章(ADR-097;章节 id,value 为 true = 去过,false = 没去过);省得为前后呼应专门建变量 */
+  visited?: EntityId;
   value?: VarValue;
 }
 
@@ -98,6 +100,7 @@ export const Condition: z.ZodType<Condition> = z.lazy(() =>
     z.object({ any: z.array(Condition) }),
     z.object({ not: Condition }),
     z.object({ var: VarKey, entity: EntityId.optional(), op: VarOperator, value: VarValue }),
+    z.object({ visited: EntityId, value: z.boolean() }),
   ]),
 );
 

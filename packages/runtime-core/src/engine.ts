@@ -14,7 +14,7 @@
  * 本章写了结算且结局没关掉时同样出结算。本局去过哪些章、按什么先后,记在 visitedChapters。
  * 章节路线(ADR-097):打开了路线的线,一章走完(没有下一幕,或无条件地接到另一章开头)时由路线定下一章:
  * 只有一章可去且没有锁着给人看的,直接进;否则先出本章结算,再停在 route 阶段发 SHOW_ROUTE,玩家 SELECT_CHAPTER 选一章。
- * 开启条件每次到选路页重新求值;带守卫的连线与选项跳转去别的章,照旧按剧情直接走。
+ * 开启条件每次到选路页重新求值,「去过某章」的条件和变量一起求值(withVisits);带守卫的连线与选项跳转去别的章,照旧按剧情直接走。
  * 没有章节、章节没写结算、没有路线的作品,行为与以前一致。
  */
 import {
@@ -25,6 +25,8 @@ import {
   routeGraph,
   stopProgress,
   varKeyOf,
+  visitKeyOf,
+  walkCondition,
   SCHEMA_VERSION,
   RECAP_SHOWN_QUOTES,
   type Beat,
@@ -552,11 +554,44 @@ function clamp(n: number, decl: VariableDecl): number {
   return out;
 }
 
-/** 条件树求值:叶子查复合键变量比较;未声明变量恒 false(防御,bundle 已校验) */
+/** 作品里哪些章被「去过某章」的条件读到(ADR-097) */
+const visitReads = new WeakMap<PlayBundle, ReadonlySet<string>>();
+function chaptersRead(bundle: PlayBundle): ReadonlySet<string> {
+  const known = visitReads.get(bundle);
+  if (known) return known;
+  const read = new Set<string>();
+  const look = (cond: Condition | undefined) => cond && walkCondition(cond, "", (leaf) => leaf.visited && read.add(leaf.visited));
+  for (const line of bundle.storylines) {
+    for (const e of line.graph.edges) look(e.guard);
+    for (const s of line.route?.stops ?? []) look(s.condition);
+  }
+  for (const shot of Object.values(bundle.shots)) for (const card of shot.choices) for (const o of card.options) look(o.condition);
+  for (const c of bundle.chapters ?? []) for (const q of c.recap?.quotes ?? []) look(q.condition);
+  visitReads.set(bundle, read);
+  return read;
+}
+
+/**
+ * 变量表里补上去过哪些章:条件一律从变量表里求值,「去过某章」也记成表里的一项(visitKeyOf)。
+ * 以 visitedChapters 为准,只记有条件读到的,用不到的作品变量表不变。
+ */
+function withVisits(vars: Record<string, VarValue>, visited: readonly string[], bundle: PlayBundle): Record<string, VarValue> {
+  const read = chaptersRead(bundle);
+  if (read.size === 0) return vars;
+  const out = { ...vars };
+  for (const id of read) {
+    if (visited.includes(id)) out[visitKeyOf(id)] = true;
+    else delete out[visitKeyOf(id)];
+  }
+  return out;
+}
+
+/** 条件树求值:叶子查复合键变量比较;未声明变量恒 false(防御,bundle 已校验);「去过某章」看变量表里记没记 */
 export function evalCondition(cond: Condition, vars: Record<string, VarValue>): boolean {
   if ("all" in cond && cond.all) return cond.all.every((c) => evalCondition(c, vars));
   if ("any" in cond && cond.any) return cond.any.some((c) => evalCondition(c, vars));
   if ("not" in cond && cond.not) return !evalCondition(cond.not, vars);
+  if (cond.visited !== undefined) return (vars[visitKeyOf(cond.visited)] === true) === cond.value;
   if ("var" in cond && cond.var !== undefined && cond.op !== undefined && "value" in cond) {
     const cur = vars[varKeyOf(cond.entity, cond.var)];
     const target = cond.value;
@@ -764,7 +799,7 @@ function reachShot(state: EngineState, bundle: PlayBundle, shotId: string): Engi
   const id = index >= 0 ? bundle.chapters![index]!.id : undefined;
   const next = id && !visited.includes(id) ? [...visited, id] : visited;
   if (next.length === 0 || (next.length === state.visitedChapters?.length && next === visited)) return state;
-  return { ...state, visitedChapters: next };
+  return { ...state, visitedChapters: next, vars: withVisits(state.vars, next, bundle) };
 }
 
 /**
@@ -1386,6 +1421,7 @@ export function deserialize(save: SaveData, bundle: PlayBundle): StepResult | nu
   // 完整性:引用的线/镜必须仍在 bundle 中
   if (state.storylineId && !findStoryline(bundle, state.storylineId)) return null;
   if (state.position && !bundle.shots[state.position.shot]) return null;
+  state.vars = withVisits(state.vars, visitedChapters(state, bundle), bundle);
 
   switch (state.phase) {
     case "select_storyline":

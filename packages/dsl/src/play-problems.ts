@@ -120,6 +120,8 @@ export function describeIssue(issue: ValidationIssue, project: ProjectLike): Pla
   const undeclared = /未声明的变量 "(.+)"/.exec(msg);
   if (undeclared)
     return make(`${where || quote(lineTitle(place.line))}用到了一个还没有的变量`, `${quote(undeclared[1]!)}已经删掉或者改名了。换一个变量，或者去掉这一条。`, "去改这里");
+  if (/^条件里要去过的章节/.test(msg))
+    return make(`${where || (place.chapter ? "章节结算里" : quote(lineTitle(place.line)))}有个条件要去过一章，那一章已经删掉了`, "换成别的章，或者去掉这一条。", "去改这里");
   const missingShot = /^(?:结局|shot)节点引用的分镜 "(.+)" 不存在/.exec(msg);
   if (missingShot) return make("剧情图上有一个空的节点", "它对应的分镜已经删掉了，把这个节点也删掉就好。", "去看看", graph);
   if (msg === "结局节点不能有出边(结局没有后续)") return make("有个结局后面还接着东西", "到了结局故事就结束了，把它后面的连线去掉。", "去看看", graph);

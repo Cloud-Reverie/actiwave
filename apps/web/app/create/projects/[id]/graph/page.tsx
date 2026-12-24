@@ -591,7 +591,7 @@ function ProjectGraphEditor({
         target: e.to,
         sourceHandle: "r",
         targetHandle: "l",
-        label: edgeLabel(e),
+        label: edgeLabel(e, chapterTitle),
         data: {
           danger: undeclared,
           highlight,
@@ -677,6 +677,7 @@ function ProjectGraphEditor({
       graph,
       choices: scrollChoices,
       hops: marks?.hops,
+      chapterTitle,
       layout: Object.fromEntries(nodes.map((n) => [n.id, n.position])),
       edgePrefs,
       targetEdgePrefs,
@@ -693,7 +694,7 @@ function ProjectGraphEditor({
         };
       },
     });
-  }, [graph, scrollChoices, marks, nodes, prefsVersion, edgeDrag, focusId, shotById]);
+  }, [graph, scrollChoices, marks, chapterTitle, nodes, prefsVersion, edgeDrag, focusId, shotById]);
 
   // ---------- 视口(ADR-065):长卷默认横向浏览,「适应画布」整图入屏,底部概览条 ----------
   const [stageSize, setStageSize] = useState<Size | null>(null);
@@ -831,7 +832,7 @@ function ProjectGraphEditor({
       const layout = Object.fromEntries(nodes.map((n) => [n.id, n.position]));
       const firstShot = graph.nodes.find((n) => n.kind === "shot")?.id;
       const focus = focusId ?? firstShot;
-      const base = { graph, choices: scrollChoices, hops: marks?.hops, layout, edgePrefs: prefsRef.current, targetEdgePrefs: targetPrefsRef.current, orientation: "lr" as const, focus };
+      const base = { graph, choices: scrollChoices, hops: marks?.hops, chapterTitle, layout, edgePrefs: prefsRef.current, targetEdgePrefs: targetPrefsRef.current, orientation: "lr" as const, focus };
       const statusOf = (shotId: string): ScrollNodeStatus => {
         const s = shotById.get(shotId);
         return { title: s?.title ?? shotId, thumbUrl: s?.thumbUrl ?? null, beats: s?.beats ?? [], missing: !s };
@@ -1806,7 +1807,7 @@ function ProjectGraphEditor({
                       kind={focusNode.kind}
                       shot={shotById.get(focusNode.shot)}
                       status={scrollModel?.nodes.find((n) => n.id === focusNode.id)?.status}
-                      exits={exitsOf(focusNode.id, graph, focusNode.shot, data.choiceLines ?? [], edgeKeys, nodeTitle, nodeOfShot)}
+                      exits={exitsOf(focusNode.id, graph, focusNode.shot, data.choiceLines ?? [], edgeKeys, nodeTitle, nodeOfShot, chapterTitle)}
                       cast={castOf(focusNode.shot)}
                       {...(marks && focusNode.kind === "shot"
                         ? {
@@ -1940,7 +1941,7 @@ function ProjectGraphEditor({
                   phone={phone}
                   titleOf={nodeTitle}
                   chapterOf={(nid) => chapterAssign.get(nid)?.id}
-                  guardText={(guard) => conditionText(guard, entityName)}
+                  guardText={(guard) => conditionText(guard, entityName, chapters)}
                   onOpen={openShotCanvas}
                   onEdit={openEditShot}
                   onEditEdge={(key) => {
@@ -2102,6 +2103,7 @@ function ProjectGraphEditor({
                   guard={panelEdge.edge.guard}
                   variables={variables}
                   entityName={entityName}
+                  chapters={chapters}
                   onPatch={(patch) => patchEdge(editEdge!, patch)}
                   onDelete={() => {
                     deleteEdgeKeys(new Set([editEdge!]));

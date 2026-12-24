@@ -8,10 +8,11 @@ import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import type { ShotSummary } from "@actiwave/api";
 import { chapterShots, entryCandidates, type Condition, type RouteStop, type VariableDecl } from "@actiwave/dsl";
-import type { StopCoverage, StopLoss } from "@actiwave/runtime-core";
+import type { OrderNote, StopCoverage, StopLoss } from "@actiwave/runtime-core";
 import { IslandIcon } from "@/components/icons";
 import { Select } from "@/components/select";
 import { Tabs } from "@/components/tabs";
+import { problemHref } from "@/lib/play-problems";
 import { AssetPickerOverlay } from "../codex/asset-picker";
 import { coverFrames, type EntityName } from "../graph/chapter-view";
 import { ConditionRows } from "./condition-rows";
@@ -34,6 +35,8 @@ export interface StopPanelProps {
   stale: boolean;
   /** 剧情里直接跳去别的章的:走到这几幕时,不回选路页 */
   jumps: ReadonlyArray<{ to: string; shots: string[] }>;
+  /** 先后能自己挑,这一章却把一个数设死了 */
+  notes: readonly OrderNote[];
   onPatch: (patch: StopPatch, key?: string) => void;
   onPicture: (assetId: string, url: string | null) => void;
   onLink: (from: string, to: string) => void;
@@ -64,7 +67,7 @@ function Block({ title, action, tone, children }: { title: string; action?: Reac
   );
 }
 
-export function StopPanel({ projectId, stop, card, cards, ctx, variables, titleOf, entityName, cover, stale, jumps, onPatch, onPicture, onLink, onUnlink, onOpenStop, onPlayFrom, canPlayFrom, onRemove }: StopPanelProps) {
+export function StopPanel({ projectId, stop, card, cards, ctx, variables, titleOf, entityName, cover, stale, jumps, notes, onPatch, onPicture, onLink, onUnlink, onOpenStop, onPlayFrom, canPlayFrom, onRemove }: StopPanelProps) {
   const [editing, setEditing] = useState(false);
   const [picking, setPicking] = useState(false);
   const shotOf = shotLookup(ctx.shots);
@@ -162,8 +165,8 @@ export function StopPanel({ projectId, stop, card, cards, ctx, variables, titleO
 
       {!card.first && (
         <Block title="开启条件" {...(stop.condition ? { tone: "gate" as const } : {})}>
-          <ConditionRows value={stop.condition} variables={variables} titleOf={titleOf} entityName={entityName} onChange={setCondition} />
-          {!stop.condition && variables.length > 0 && <p className="route-hint">不加条件，走到这一步就能去。</p>}
+          <ConditionRows value={stop.condition} variables={variables} chapters={ctx.chapters.filter((c) => c.id !== stop.chapter)} titleOf={titleOf} entityName={entityName} onChange={setCondition} />
+          {!stop.condition && <p className="route-hint">不加条件，走到这一步就能去。</p>}
           {reach && (
             <p className={`route-reach ${reach.tone}${stale ? " stale" : ""}`} aria-busy={stale}>
               <IslandIcon name={reach.tone === "ok" ? "check" : reach.tone === "bad" ? "warning" : "info"} size={16} />
@@ -239,6 +242,15 @@ export function StopPanel({ projectId, stop, card, cards, ctx, variables, titleO
       </Block>
 
       {cover?.loss && <LossBlock projectId={projectId} loss={cover.loss} stale={stale} titleOf={titleOf} shotTitle={shotTitle} chapterTitle={name} chapterOf={(s) => shotOf(s)?.chapter} onOpenStop={onOpenStop} />}
+
+      {notes.map((n) => (
+        <p key={n.title} className="route-hint warn">
+          {n.title}。{n.detail}{" "}
+          <Link className="text-link" href={problemHref(projectId, n.target)}>
+            {n.action}
+          </Link>
+        </p>
+      ))}
 
       <div className="route-row route-stop-actions">
         <button type="button" className="graph-btn" disabled={!canPlayFrom} title={canPlayFrom ? undefined : "故事还没接完，先看左下角差在哪"} onClick={onPlayFrom}>

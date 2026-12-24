@@ -293,7 +293,7 @@ export interface InspectorExit {
 }
 
 /** 选中分镜的出口与选项（规格 §3.5）：选择卡选项在前；图边按判定顺序，首条无条件边为兜底 */
-export function exitsOf(nodeId: string, graph: Graph, shotOfNode: string | undefined, choiceLines: ChoiceLine[], edgeKeys: string[], titleOf: (id: string) => string, nodeOfShot: Map<string, string>): InspectorExit[] {
+export function exitsOf(nodeId: string, graph: Graph, shotOfNode: string | undefined, choiceLines: ChoiceLine[], edgeKeys: string[], titleOf: (id: string) => string, nodeOfShot: Map<string, string>, chapterTitle?: (id: string) => string | undefined): InspectorExit[] {
   const out: InspectorExit[] = [];
   for (const line of choiceLines) {
     if (line.fromShot !== shotOfNode) continue;
@@ -310,7 +310,7 @@ export function exitsOf(nodeId: string, graph: Graph, shotOfNode: string | undef
       kind: "guard",
       label: e.label ?? "",
       target: titleOf(e.to),
-      ...(e.guard ? { guard: conditionText(e.guard) } : {}),
+      ...(e.guard ? { guard: conditionText(e.guard, chapterTitle) } : {}),
       ...(fallback ? { fallback } : {}),
     });
   });

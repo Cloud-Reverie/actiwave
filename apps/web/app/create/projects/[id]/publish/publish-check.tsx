@@ -241,19 +241,32 @@ function useStoryCheck(id: string): Check & { refresh: () => void } {
       ),
     };
   const { lost, ways, truncated, routes, routed } = verdict;
+  const notes = verdict.notes.map((p) => (
+    <Item key={p.title} tone="info" title={p.title}>
+      <small>
+        {p.detail}
+        <Link className="text-link" href={problemHref(id, p.target)}>
+          {p.action}
+        </Link>
+      </small>
+    </Item>
+  ));
   if (lost > 0)
     return {
       blocking,
       refresh,
       item: (
-        <Item tone="info" title={`有 ${lost.toLocaleString("en-US")} 种选法走不到结局`}>
-          <small>
-            玩家走到那里会停住或绕圈，
-            <Link className="text-link" href={`/create/projects/${id}/paths`}>
-              去路径表看看
-            </Link>
-          </small>
-        </Item>
+        <>
+          <Item tone="info" title={`有 ${lost.toLocaleString("en-US")} 种选法走不到结局`}>
+            <small>
+              玩家走到那里会停住或绕圈，
+              <Link className="text-link" href={`/create/projects/${id}/paths`}>
+                去路径表看看
+              </Link>
+            </small>
+          </Item>
+          {notes}
+        </>
       ),
     };
   return {
@@ -271,6 +284,7 @@ function useStoryCheck(id: string): Check & { refresh: () => void } {
             <small>{r.orders}先后顺序，都能走到结局</small>
           </Item>
         ))}
+        {notes}
       </>
     ),
   };

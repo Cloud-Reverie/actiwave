@@ -87,6 +87,14 @@ describe("开启条件", () => {
     expect(conditionBadge({ not: trust }, names)).toBe("有开启条件");
   });
 
+  it("「去过某章」和变量一样逐条改,读法写章名", () => {
+    const been = { visited: "wreck", value: true };
+    expect(conditionRows({ all: [trust, been] })).toEqual({ mode: "all", rows: [trust, been] });
+    const read = varTitles([{ entity: "nemo", key: "trust", description: "信任" }], () => "尼莫", [{ id: "wreck", title: "瓦尼科罗沉船" }]);
+    expect(conditionBadge(been, read)).toBe("要去过「瓦尼科罗沉船」");
+    expect(conditionBadge({ ...been, value: false }, read)).toBe("要没去过「瓦尼科罗沉船」");
+  });
+
   it("走完几处才开:前面只有一章时不用说", () => {
     expect(openText(undefined, 1)).toBeNull();
     expect(openText(undefined, 3)).toBe("走完任意 1 处就开");
