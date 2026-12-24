@@ -20,7 +20,7 @@ import { Injectable } from "@nestjs/common";
 import { and, asc, eq, max, sql } from "drizzle-orm";
 import { addUsage, runKernel, ZERO_USAGE, type CallEnd, type KernelEvent, type KernelHooks, type KernelMessage, type KernelOutcome, type KernelTool, type KernelUsage } from "@actiwave/assistant-kernel";
 import {
-  applyMemo, askUserOutput, askUserSpec, assetListOutput, assetListSpec, boardAssetIds, buildOutsidePrompt, buildSystemPrompt, contextTokens, estimateTokens, l10nTranslateSpec, mediaGenerateSpec, memoOutput, memoSaveSpec, messageTokens, proposalOf, readActionRecord, resolveAssetQuery, resolveDraft, shotBoardEditSpec, shouldCompact, skillDraftSpec, stageDraft, stagedForMedia, tokensSince, viewHistory,
+  applyMemo, askUserOutput, askUserSpec, assetListOutput, assetListSpec, boardAssetIds, buildOutsidePrompt, buildSystemPrompt, codexGenerateSpec, contextTokens, estimateTokens, l10nTranslateSpec, mediaGenerateSpec, memoOutput, memoSaveSpec, messageTokens, promptsWriteSpec, proposalOf, readActionRecord, resolveAssetQuery, resolveDraft, shotBoardEditSpec, shouldCompact, skillDraftSpec, stageDraft, stagedForMedia, tokensSince, viewHistory,
   BATCH_TOOLS, BOARD_TOOLS, EDIT_TOOLS, L10N_EDIT_TOOLS, L10N_READ_TOOLS, STRUCTURE_TOOLS, VOICE_EDIT_TOOLS, VOICE_READ_TOOLS, parseInput, READ_TOOLS, rebuildWork, runEdit, toJsonSchema, toolError, ToolInputError, voiceOfRun, wikiMissOutput, wikiMissSpec, wikiSearchOutput, wikiSearchSpec,
   type EditState, type GenModels, type ShotBoardEditInput, type StagedChange, type ToolOutput, type ToolSpec, type TurnLimits, type WorkCopy,
 } from "@actiwave/assistant";
@@ -126,7 +126,8 @@ export class AssistantRunner {
         .where(eq(cAssistantRuns.id, runId)).returning();
       await db.update(cAssistantThreads).set({ lastRunAt: now, updatedAt: now }).where(eq(cAssistantThreads.id, run.threadId));
       // 直接应用(ADR-088):这一轮改到的那一批全是文字修改就自动应用,卡片上留着撤销
-      if (!record && status === "completed") {
+      // 批量写的提示词(ADR-096)也是文字修改,同样按这个偏好
+      if ((!record || record.kind === "prompts_write") && status === "completed") {
         const [prefs] = await db.select({ mode: cAssistantPrefs.mode }).from(cAssistantPrefs).where(eq(cAssistantPrefs.userId, run.userId));
         const applied = prefs?.mode === "direct" ? await this.changesets.autoApply(run.userId, run.threadId, run.id) : null;
         if (applied) ctx.emit({ type: "changeset", changeset: applied });
@@ -157,6 +158,10 @@ export class AssistantRunner {
         const done = await this.actions.execute(run, record, {
           signal: local.signal,
           progress: (action) => ctx.emit({ type: "action", action }),
+          edit: async () => {
+            const box = await this.editBox(run);
+            return Object.assign(box, { save: () => this.savePending(box, run, null), publish: () => this.savePending(box, run, ctx) });
+          },
         });
         if (local.signal.aborted) return await stopped();
         return await finish("completed", done.remaining ? "action_partial" : "action_done", null);
@@ -299,12 +304,12 @@ export class AssistantRunner {
     }
   }
 
-  /** 把这一轮的暂存改动写回库里,推一条 changeset 事件;一次一次排着写,写的总是当时最新的整批 */
-  private async savePending(box: EditBox, run: typeof cAssistantRuns.$inferSelect, ctx: RunContext): Promise<void> {
+  /** 把这一轮的暂存改动写回库里,推一条 changeset 事件(ctx 为空时只存不推);一次一次排着写,写的总是当时最新的整批 */
+  private async savePending(box: EditBox, run: typeof cAssistantRuns.$inferSelect, ctx: RunContext | null): Promise<void> {
     const next = box.saving.catch(() => undefined).then(async () => {
       const { base, work, staged } = box.state;
       const changeset = await this.changesets.savePending({ threadId: run.threadId, projectId: run.projectId!, userId: run.userId, runId: run.id, base, work, staged });
-      if (changeset) ctx.emit({ type: "changeset", changeset });
+      if (changeset) ctx?.emit({ type: "changeset", changeset });
     });
     box.saving = next;
     await next;
@@ -431,54 +436,32 @@ export class AssistantRunner {
         return result(out, (out.details as Record<string, unknown> | undefined) ?? {});
       },
     }));
-    const translate: KernelTool = {
-      name: l10nTranslateSpec.name,
-      label: l10nTranslateSpec.label,
-      description: l10nTranslateSpec.description,
-      parameters: toJsonSchema(l10nTranslateSpec.input),
+    // 需确认的工具:出了确认卡,这一轮就到此结束,等用户确认
+    const owner = { userId: run.userId, projectId: run.projectId!, runId: run.id };
+    const confirming = <I>(spec: ToolSpec<I>, what: string, propose: (input: I) => Promise<{ output: ToolOutput; card: boolean }>): KernelTool => ({
+      name: spec.name,
+      label: spec.label,
+      description: spec.description,
+      parameters: toJsonSchema(spec.input),
       sequential: true,
       execute: async (args) => {
-        let out: ToolOutput;
-        let card = false;
+        let r: { output: ToolOutput; card: boolean };
         try {
-          const input = parseInput(l10nTranslateSpec, args);
-          const r = await this.actions.proposeTranslate({ userId: run.userId, projectId: run.projectId!, runId: run.id }, box.state.work.l10n, input.lang);
-          out = r.output;
-          card = r.card;
+          r = await propose(parseInput(spec, args));
         } catch (err) {
-          out = toolError(message(err, "补翻"));
+          r = { output: toolError(message(err, what)), card: false };
         }
-        track(l10nTranslateSpec.name, args, out);
-        if (!card) return result(out, (out.details as Record<string, unknown> | undefined) ?? {});
-        // 出了确认卡:这一轮到此结束,等用户确认
+        track(spec.name, args, r.output);
+        const out = result(r.output, (r.output.details as Record<string, unknown> | undefined) ?? {});
+        if (!r.card) return out;
         state.endedBy = "confirm";
-        return { ...result(out, (out.details as Record<string, unknown> | undefined) ?? {}), terminate: true };
+        return { ...out, terminate: true };
       },
-    };
-    const media: KernelTool = {
-      name: mediaGenerateSpec.name,
-      label: mediaGenerateSpec.label,
-      description: mediaGenerateSpec.description,
-      parameters: toJsonSchema(mediaGenerateSpec.input),
-      sequential: true,
-      execute: async (args) => {
-        let out: ToolOutput;
-        let card = false;
-        try {
-          const input = parseInput(mediaGenerateSpec, args);
-          const r = await this.actions.proposeMedia({ userId: run.userId, projectId: run.projectId!, runId: run.id }, box.state.work.project, input, stagedForMedia(box.state.staged));
-          out = r.output;
-          card = r.card;
-        } catch (err) {
-          out = toolError(message(err, "生成"));
-        }
-        track(mediaGenerateSpec.name, args, out);
-        if (!card) return result(out, (out.details as Record<string, unknown> | undefined) ?? {});
-        // 出了确认卡:这一轮到此结束,等用户确认
-        state.endedBy = "confirm";
-        return { ...result(out, (out.details as Record<string, unknown> | undefined) ?? {}), terminate: true };
-      },
-    };
+    });
+    const translate = confirming(l10nTranslateSpec, "补翻", (input) => this.actions.proposeTranslate(owner, box.state.work.l10n, input.lang));
+    const media = confirming(mediaGenerateSpec, "生成", (input) => this.actions.proposeMedia(owner, box.state.work.project, input, stagedForMedia(box.state.staged)));
+    const entityMedia = confirming(codexGenerateSpec, "生成", (input) => this.actions.proposeEntities(owner, box.state.work.project, input, stagedForMedia(box.state.staged)));
+    const prompts = confirming(promptsWriteSpec, "写提示词", (input) => this.actions.proposePrompts(owner, box.state, input));
     const draft: KernelTool = {
       name: skillDraftSpec.name,
       label: skillDraftSpec.label,
@@ -540,7 +523,7 @@ export class AssistantRunner {
         return result(out, (out.details as Record<string, unknown> | undefined) ?? {});
       },
     };
-    return [...read, assetList, ...write, translate, media, draft, memo];
+    return [...read, assetList, ...write, translate, media, entityMedia, prompts, draft, memo];
   }
 
   /** 起草费用重新从账本上算(每次起草后):写回运行记录,软上限按对话加起草算 */

@@ -53,7 +53,7 @@ function duration(ms: number | null): string {
   const m = Math.floor(s / 60);
   return m < 60 ? `${m} 分 ${s % 60} 秒` : `${Math.floor(m / 60)} 小时 ${m % 60} 分`;
 }
-const ACTION: Record<string, string> = { l10n_translate: "补全译文", media_generate: "生成媒体" };
+const ACTION: Record<string, string> = { l10n_translate: "补全译文", media_generate: "生成媒体", prompts_write: "写视频提示词" };
 
 export default function AssistantUsage() {
   const [month, setMonth] = useState(MONTHS[0]!);

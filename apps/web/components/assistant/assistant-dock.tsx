@@ -621,7 +621,7 @@ function ChatView({
   const messages = useMemo(() => mergeMessages(detail?.messages ?? [], live?.messages ?? []), [detail?.messages, live?.messages]);
   const turns = useMemo(() => groupTurns(messages), [messages]);
   const changesets = useMemo(() => mergeChangesets(detail?.changesets ?? [], live?.changeset), [detail?.changesets, live?.changeset]);
-  const cards = useMemo(() => cardsByTurn(turns, changesets), [turns, changesets]);
+  const cards = useMemo(() => cardsByTurn(turns, changesets, detail?.actions), [turns, changesets, detail?.actions]);
   const compacted = useMemo(() => compactedTurns(turns, [...(detail?.compactions ?? []), ...(live?.compactions ?? [])]), [turns, detail?.compactions, live?.compactions]);
   const [refine, setRefine] = useState(false);
 
@@ -913,6 +913,13 @@ function TurnView({
   );
 }
 
+/** 确认卡执行中的那一轮在做什么、停下来会怎样 */
+const ACTION_RUNNING: Record<NonNullable<AssistantRun["action"]>["kind"], [string, string]> = {
+  l10n_translate: ["正在补翻", "可随时停止，已完成的译文会保留。"],
+  prompts_write: ["正在写视频提示词", "可随时停止，已写好的会保留在改动卡片中。"],
+  media_generate: ["正在受理生成", "受理后在后台生成。"],
+};
+
 function RunProgress({ run, live, now }: { run: AssistantRun; live: LiveRun | null; now: number }) {
   const status = live?.status ?? run.status;
   if (status === "queued") {
@@ -923,10 +930,11 @@ function RunProgress({ run, live, now }: { run: AssistantRun; live: LiveRun | nu
     );
   }
   if (run.action) {
-    // 译了多少在确认卡上
+    // 做了多少在确认卡上
+    const [doing, kept] = ACTION_RUNNING[run.action.kind];
     return (
       <p className="asst-progress">
-        <Spinner /> 正在补翻 · 已进行 {elapsed(run.startedAt ?? run.createdAt, now)}。可随时停止，已完成的译文会保留。
+        <Spinner /> {doing} · 已进行 {elapsed(run.startedAt ?? run.createdAt, now)}。{kept}
       </p>
     );
   }

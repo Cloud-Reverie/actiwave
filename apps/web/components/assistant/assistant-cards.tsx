@@ -9,6 +9,7 @@
  * - 第二期(ADR-088):删除类的项在卡片里单独标出;「直接应用」自动写入的卡片标「已直接应用」,照样能撤销;
  *   确认卡(批量补翻)写明条数、预估点数、扣哪个额度池和余额,点确认才执行,执行中显示进度,结束后显示结果。
  * - 第三期(ADR-089):生成卡(出首帧、生成视频、配音)逐项列出会不会生成,要选的几类在卡上选,受理后显示生成进度。
+ * - 批量生成(ADR-096):生成卡多了定妆照和图组,已经有的、正在出的合成一句;批量写视频提示词的卡,写好的放进改动卡片。
  * 操作按钮的底栏贴在面板底部(卡片比面板高时也看得到)。
  */
 import Link from "next/link";
@@ -24,8 +25,10 @@ import type {
   AssistantThreadDetail,
   LocalPlan,
   MediaAnswers,
+  MediaAskKind,
   MediaKind,
   MediaProposal,
+  PromptsProposal,
   TranslateProposal,
 } from "@actiwave/api";
 import { api } from "@actiwave/api/client";
@@ -45,19 +48,26 @@ import {
   actionResultText,
   cardStatus,
   batchSummary,
-  CARD_FOLD_OVER,
   changeLabel,
   changeLines,
   GROUP_KIND,
+  foldsAtFirst,
   groupChanges,
   groupSummary,
   isRemovalItem,
   MEDIA_AMOUNT,
   MEDIA_CATEGORY,
+  mediaNoun,
   mediaResultText,
+  mediaRows,
+  mediaScopeText,
+  promptsKeptText,
+  promptsResultText,
+  promptsWhyText,
   MEDIA_TITLE,
   MEDIA_UNIT,
   type ActionCardView,
+  type ActionPhase,
   type ChangeGroupView,
   type ChangeLineView,
 } from "@/lib/assistant-view";
@@ -268,8 +278,7 @@ function GroupHead({ g, href, open, onToggle, right }: { g: ChangeGroupView; hre
 
 function PendingGroups({ groups, href, projectId }: { groups: ChangeGroupView[]; href: (g: ChangeGroupView) => string; projectId: string }) {
   // 改动很多时各组先收起来(有删除的组照样展开);点过的组按点的来
-  const total = groups.reduce((n, g) => n + g.items.length, 0);
-  const fold = total > CARD_FOLD_OVER && groups.length > 1;
+  const fold = foldsAtFirst(groups);
   const [toggled, setToggled] = useState<Map<string, boolean>>(() => new Map());
   const voice = useVoicePreview(projectId);
   const isOpen = (g: ChangeGroupView) => toggled.get(g.key) ?? (!fold || g.items.some(isRemovalItem));
@@ -582,10 +591,63 @@ interface ActionCardProps {
   running: boolean;
 }
 
-/** 确认卡:补翻(ADR-088)或生成(出首帧、生成视频、配音,ADR-089) */
+/** 确认卡:补翻(ADR-088)、生成(出首帧、生成视频、配音,ADR-089;定妆照、图组,ADR-096)或批量写提示词(ADR-096) */
 export function ActionCard(props: ActionCardProps) {
   const p = props.card.proposal;
-  return p.kind === "media_generate" ? <MediaActionCard {...props} p={p} /> : <TranslateActionCard {...props} p={p} />;
+  switch (p.kind) {
+    case "media_generate":
+      return <MediaActionCard {...props} p={p} />;
+    case "prompts_write":
+      return <PromptsActionCard {...props} p={p} />;
+    case "l10n_translate":
+      return <TranslateActionCard {...props} p={p} />;
+  }
+}
+
+/** 确认卡的外框:标题、状态、正文、出错提示和底栏 */
+function ConfirmShell({ icon, title, phase, pill, error, running, foot, children }: {
+  icon: React.ComponentProps<typeof Glyph>["name"];
+  title: string;
+  phase: ActionPhase;
+  pill: { label: string; tone: string };
+  error: string | null;
+  running: boolean;
+  foot: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className={`asst-card${phase === "expired" || phase === "declined" ? " faded" : ""}`} aria-label="待确认">
+      <header className="asst-card-head">
+        <Glyph name={icon} />
+        <strong>{title}</strong>
+        <span className="asst-spacer" />
+        <span className={`asst-pill ${pill.tone}`}>{pill.label}</span>
+      </header>
+      {children}
+      {error && (
+        <p className="asst-card-warn" role="alert">
+          {error}
+        </p>
+      )}
+      {running && phase === "awaiting" && <p className="asst-card-hint">小秘书本轮回复结束后即可确认。</p>}
+      {foot && <footer className="asst-card-foot">{foot}</footer>}
+    </section>
+  );
+}
+
+/** 等确认时的底栏:暂不需要、确认 */
+function ConfirmFoot({ busy, off, label, onDecline, onConfirm }: { busy: boolean; off?: boolean; label: string; onDecline: () => void; onConfirm: () => void }) {
+  return (
+    <>
+      <span className="asst-spacer" />
+      <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={onDecline}>
+        暂不需要
+      </button>
+      <button type="button" className="btn btn-primary btn-sm" disabled={busy || off} onClick={onConfirm}>
+        {label}
+      </button>
+    </>
+  );
 }
 
 /** 确认和取消:成功后刷新对话详情;确认时把新开的一轮先放进详情,面板马上订阅它的进度 */
@@ -697,15 +759,12 @@ function TranslateActionCard({ card, p, state, latest, threadId, projectId, runn
     );
     if (phase === "awaiting") {
       foot = (
-        <>
-          <span className="asst-spacer" />
-          <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => (setError(null), decline.mutate())}>
-            暂不需要
-          </button>
-          <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => (setError(null), confirm.mutate({ platform }))}>
-            确认补翻 {p.count.toLocaleString("en-US")} 条
-          </button>
-        </>
+        <ConfirmFoot
+          busy={busy}
+          label={`确认补翻 ${p.count.toLocaleString("en-US")} 条`}
+          onDecline={() => (setError(null), decline.mutate())}
+          onConfirm={() => (setError(null), confirm.mutate({ platform }))}
+        />
       );
     } else {
       foot = (
@@ -743,42 +802,122 @@ function TranslateActionCard({ card, p, state, latest, threadId, projectId, runn
   }
 
   return (
-    <section className={`asst-card${phase === "expired" || phase === "declined" ? " faded" : ""}`} aria-label="待确认">
-      <header className="asst-card-head">
-        <Glyph name="l10n" />
-        <strong>补翻 · {p.langName}</strong>
-        <span className="asst-spacer" />
-        <span className={`asst-pill ${pill.tone}`}>{pill.label}</span>
-      </header>
+    <ConfirmShell icon="l10n" title={`补翻 · ${p.langName}`} phase={phase} pill={pill} error={error} running={running} foot={foot}>
       {body}
-      {error && (
-        <p className="asst-card-warn" role="alert">
-          {error}
-        </p>
-      )}
-      {running && phase === "awaiting" && <p className="asst-card-hint">小秘书本轮回复结束后即可确认。</p>}
-      {foot && <footer className="asst-card-foot">{foot}</footer>}
-    </section>
+    </ConfirmShell>
   );
 }
 
+/**
+ * 确认卡(批量写视频提示词,ADR-096):等确认时写要写几拍、为什么要写、哪些不动、预估点数;点确认开一轮去写(几拍一起写),
+ * 执行中显示进度,写好的在后面的改动卡片里,应用后才写进作品。
+ */
+function PromptsActionCard({ card, p, state, latest, threadId, projectId, running }: ActionCardProps & { p: PromptsProposal }) {
+  const { confirm, decline, error, setError } = useActionMutations(threadId, projectId, card.callId);
+  const [platform, setPlatform] = useState(false);
+  const local = p.local && !platform ? p.local : null;
+  const price = p.local && platform ? { estimateMpt: p.local.platformMpt ?? 0, pool: p.local.pool, short: p.local.short } : p;
+  const phase = actionPhase(state, latest);
+  const pill = phase === "running" ? { label: "写作中", tone: "pending" } : ACTION_PILL[phase];
+  const busy = running || confirm.isPending || decline.isPending;
+  const kept = promptsKeptText(p);
 
-/** 卡上要用户选的三类:问法、两个选项(第一个是缺省) */
-const MEDIA_ASKS: Record<"noImage" | "unusable" | "prefer", { question: (n: number) => string; options: Array<[string, string]> }> = {
+  let body: React.ReactNode;
+  let foot: React.ReactNode = null;
+  if (phase === "awaiting" || phase === "expired" || phase === "declined") {
+    body = (
+      <div className="asst-card-pad">
+        <p className="asst-card-text">按各拍的剧本、设定和画风撰写视频提示词，写好后放入改动卡片，由你查看并应用。</p>
+        <dl className="asst-kv">
+          <dt>要写</dt>
+          <dd>
+            {p.count} 拍 · {promptsWhyText(p)}
+          </dd>
+          <dt>范围</dt>
+          <dd>{p.shots.length === 1 ? `「${p.shots[0]!.title}」` : `${p.shots.length} 镜`}</dd>
+          {p.note && (
+            <>
+              <dt>要求</dt>
+              <dd>{p.note}</dd>
+            </>
+          )}
+          {local && (
+            <>
+              <dt>模型</dt>
+              <dd>{localModelText(local)}</dd>
+            </>
+          )}
+          <dt>预估</dt>
+          <dd>
+            <strong>{local ? "0 点" : `约 ${points(price.estimateMpt)}`}</strong>
+          </dd>
+          <dt>扣点</dt>
+          <dd>{local ? "不扣点数" : price.pool ? `${price.pool.name} · 现有 ${points(price.pool.balanceMpt)}` : "无可用额度池"}</dd>
+        </dl>
+        {kept && <p className="asst-card-hint">{kept}</p>}
+        {p.local && phase === "awaiting" && (
+          <LocalRoute local={p.local} platform={platform} platformMpt={p.local.platformMpt ?? 0} busy={busy} onChange={setPlatform} />
+        )}
+        {price.short && !local && phase === "awaiting" && <Notice>额度可能不足以支付本次预估。确认后点数用尽即停止，已写好的会保留。</Notice>}
+        {phase === "awaiting" && <p className="asst-card-hint">实际花费按写出的字数计算，可能与预估不同。</p>}
+      </div>
+    );
+    foot =
+      phase === "awaiting" ? (
+        <ConfirmFoot
+          busy={busy}
+          label={`确认写 ${p.count} 拍`}
+          onDecline={() => (setError(null), decline.mutate())}
+          onConfirm={() => (setError(null), confirm.mutate({ platform }))}
+        />
+      ) : (
+        <span className="asst-card-foot-text">{phase === "declined" ? "未确认，本次未写。" : "此卡片已过期。如需撰写，请再次告知小秘书。"}</span>
+      );
+  } else {
+    const total = state?.total ?? p.count;
+    const done = state?.done ?? 0;
+    body = (
+      <div className="asst-card-pad">
+        {phase === "running" && (
+          <div className="asst-meter" role="progressbar" aria-label="批量写视频提示词" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done}>
+            <span style={{ width: `${total > 0 ? Math.round(Math.min(1, done / total) * 100) : 0}%` }} />
+          </div>
+        )}
+        <p className="asst-card-text">{state ? promptsResultText(state, (mpt) => points(mpt)) : null}</p>
+      </div>
+    );
+    foot =
+      phase === "running" ? null : (
+        <span className="asst-card-foot-text">{p.local && !state?.platform ? "我的 Codex · 不扣点数" : `预估 ${points(p.local ? (p.local.platformMpt ?? 0) : p.estimateMpt)}`}</span>
+      );
+  }
+
+  return (
+    <ConfirmShell icon="shot" title="写视频提示词" phase={phase} pill={pill} error={error} running={running} foot={foot}>
+      {body}
+    </ConfirmShell>
+  );
+}
+
+/** 卡上要用户选的几类:问法、两个选项(第一个是缺省) */
+const MEDIA_ASKS: Record<MediaAskKind, { question: (n: number) => string; options: Array<[string, string]> }> = {
   prefer: { question: (n) => `${n} 拍同时接了首尾帧和参考图，本次使用哪一种？`, options: [["frames", "使用首尾帧"], ["refs", "使用参考图"]] },
   unusable: { question: (n) => `${n} 拍接了当前模型无法使用的图片：`, options: [["skip", "暂时跳过这几拍"], ["drop", "不使用该图片，照常生成"]] },
   noImage: { question: (n) => `${n} 拍未接任何图片：`, options: [["skip", "暂时跳过这几拍"], ["go", "仅按提示词生成"]] },
+  noAnchor: { question: (n) => `${n} 个人物还没有定妆照，几张图中的样貌可能不一致：`, options: [["skip", "暂时跳过，先选定妆照"], ["go", "不等定妆照，直接生成"]] },
 };
 const MEDIA_LEAD: Record<MediaKind, string> = {
   frame: "按分镜页的设置为这些拍生成首帧图，完成后在分镜页各拍的首帧节点中选择使用哪一张。",
   video: "按分镜页设置的模型、分辨率和所接图片生成视频；未指定成片的拍将播放最新生成的视频。",
   voice: "按设定中的音色为这些台词配音，完成后自动写回台词（期间被修改的台词不写回）。",
+  anchor: "按外观描述和作品画风，为每个人物生成两张定妆照候选，完成后由你在「人物与场景」中选定一张。",
+  imageset: "按外观描述和作品画风补齐设定图组；人物的图组以定妆照为参考。完成后在「任务队列」中采纳，采纳后才写入设定。",
 };
 /** 卡上先列几项,多了收起来 */
 const MEDIA_ROWS = 6;
 
 /**
- * 生成卡(ADR-089):等确认时逐拍(逐句)列出会不会生成、为什么跳过,要选的几类在卡上选(和手动批量生成的缺省一样),
+ * 生成卡(ADR-089、ADR-096):等确认时逐拍(逐句、逐个条目)列出会不会生成、为什么跳过,要选的几类在卡上选(和手动批量生成的缺省一样),
  * 按选的合计预估点数;确认后受理(这一轮不调模型),之后显示各任务的进度,生成中每几秒刷新一次。
  */
 function MediaActionCard({ card, p, state, latest, threadId, projectId, running }: ActionCardProps & { p: MediaProposal }) {
@@ -800,8 +939,15 @@ function MediaActionCard({ card, p, state, latest, threadId, projectId, running 
   const pill = phase === "running" ? { label: "受理中", tone: "pending" as const } : generating ? { label: "生成中", tone: "pending" as const } : ACTION_PILL[phase];
   const busy = running || confirm.isPending || decline.isPending;
   const needPrefer = asks.includes("prefer") && !answers.prefer;
-  const title = p.shots.length === 1 ? `「${p.shots[0]!.title}」` : `${p.shots.length} 镜`;
-  const shotHref = (id: string) => `/create/projects/${projectId}/graph/shot/${encodeURIComponent(id)}`;
+  const { rows: listed, rest } = mediaRows(p);
+  /** 生成之后去哪里看、去哪里挑 */
+  const base = `/create/projects/${projectId}`;
+  const where =
+    p.media === "anchor" ? { href: `${base}/codex?type=character`, label: "去选定妆照" }
+    : p.media === "imageset" ? { href: "/create/tasks", label: "去任务队列采纳" }
+    : p.shots.length === 1 ? { href: `${base}/graph/shot/${encodeURIComponent(p.shots[0]!.id)}`, label: "在分镜页查看" }
+    : p.media === "voice" ? null
+    : { href: `${base}/frames`, label: "在画面与视频中查看" };
 
   // 生成中:每 5 秒刷新一次对话详情(进度从任务状态算,配音写回也在后台)
   useEffect(() => {
@@ -813,7 +959,7 @@ function MediaActionCard({ card, p, state, latest, threadId, projectId, running 
   let body: React.ReactNode;
   let foot: React.ReactNode = null;
   if (phase === "awaiting" || phase === "expired" || phase === "declined") {
-    const rows = all ? p.items : p.items.slice(0, MEDIA_ROWS);
+    const rows = all ? listed : listed.slice(0, MEDIA_ROWS);
     body = (
       <div className="asst-card-pad">
         <p className="asst-card-text">{MEDIA_LEAD[p.media]}</p>
@@ -821,7 +967,7 @@ function MediaActionCard({ card, p, state, latest, threadId, projectId, running 
           {rows.map((it) => {
             const goes = mediaItemGoes(it, answers);
             return (
-              <li key={`${it.shotId}/${it.beatId}/${it.lineId ?? ""}`} className={goes ? "" : "off"}>
+              <li key={it.entityId ?? `${it.shotId}/${it.beatId}/${it.lineId ?? ""}`} className={goes ? "" : "off"}>
                 <span className="asst-media-label">
                   {it.label}
                   {it.text && <span className="asst-media-text">「{it.text}」</span>}
@@ -840,18 +986,19 @@ function MediaActionCard({ card, p, state, latest, threadId, projectId, running 
                       )}
                     </>
                   ) : (
-                    <span className="asst-media-tag">{it.category === "noImage" || it.category === "unusable" || it.category === "prefer" ? "跳过" : MEDIA_CATEGORY[it.category]}</span>
+                    <span className="asst-media-tag">{asks.some((k) => k === it.category) ? "跳过" : MEDIA_CATEGORY[it.category]}</span>
                   )}
                 </span>
               </li>
             );
           })}
         </ul>
-        {p.items.length > MEDIA_ROWS && (
+        {listed.length > MEDIA_ROWS && (
           <button type="button" className="asst-link asst-media-more" onClick={() => setAll(!all)}>
-            {all ? "收起" : `还有 ${p.items.length - MEDIA_ROWS} 项，全部展开`}
+            {all ? "收起" : `还有 ${listed.length - MEDIA_ROWS} 项，全部展开`}
           </button>
         )}
+        {rest && <p className="asst-card-hint">{rest}</p>}
         {phase === "awaiting" &&
           asks.map((k) => {
             const ask = MEDIA_ASKS[k];
@@ -907,20 +1054,13 @@ function MediaActionCard({ card, p, state, latest, threadId, projectId, running 
     );
     if (phase === "awaiting") {
       foot = (
-        <>
-          <span className="asst-spacer" />
-          <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => (setError(null), decline.mutate())}>
-            暂不需要
-          </button>
-          <button
-            type="button"
-            className="btn btn-primary btn-sm"
-            disabled={busy || needPrefer || totals.count === 0}
-            onClick={() => (setError(null), confirm.mutate({ answers, platform }))}
-          >
-            {needPrefer ? "请先选择使用哪一种" : totals.count === 0 ? `没有需要生成的${unit}` : `确认生成 ${totals.count} ${unit}`}
-          </button>
-        </>
+        <ConfirmFoot
+          busy={busy}
+          off={needPrefer || totals.count === 0}
+          label={needPrefer ? "请先选择使用哪一种" : totals.count === 0 ? `没有需要生成的${mediaNoun(p.media)}` : `确认生成 ${totals.count} ${unit}`}
+          onDecline={() => (setError(null), decline.mutate())}
+          onConfirm={() => (setError(null), confirm.mutate({ answers, platform }))}
+        />
       );
     } else {
       foot = (
@@ -948,9 +1088,9 @@ function MediaActionCard({ card, p, state, latest, threadId, projectId, running 
         <>
           <span className="asst-card-foot-text">{p.local && !state?.platform ? "我的 Codex · 不扣点数" : `预估 ${points(p.local ? (p.local.platformMpt ?? 0) : p.estimateMpt)}`}</span>
           <span className="asst-spacer" />
-          {p.shots.length === 1 && (
-            <Link className="asst-link" href={shotHref(p.shots[0]!.id)}>
-              在分镜页查看
+          {where && (
+            <Link className="asst-link" href={where.href}>
+              {where.label}
               <Glyph name="out" />
             </Link>
           )}
@@ -959,24 +1099,9 @@ function MediaActionCard({ card, p, state, latest, threadId, projectId, running 
   }
 
   return (
-    <section className={`asst-card${phase === "expired" || phase === "declined" ? " faded" : ""}`} aria-label="待确认">
-      <header className="asst-card-head">
-        <Glyph name="shot" />
-        <strong>
-          {MEDIA_TITLE[p.media]} · {title}
-        </strong>
-        <span className="asst-spacer" />
-        <span className={`asst-pill ${pill.tone}`}>{pill.label}</span>
-      </header>
+    <ConfirmShell icon={p.entities ? "codex" : "shot"} title={`${MEDIA_TITLE[p.media]} · ${mediaScopeText(p)}`} phase={phase} pill={pill} error={error} running={running} foot={foot}>
       {body}
-      {error && (
-        <p className="asst-card-warn" role="alert">
-          {error}
-        </p>
-      )}
-      {running && phase === "awaiting" && <p className="asst-card-hint">小秘书本轮回复结束后即可确认。</p>}
-      {foot && <footer className="asst-card-foot">{foot}</footer>}
-    </section>
+    </ConfirmShell>
   );
 }
 

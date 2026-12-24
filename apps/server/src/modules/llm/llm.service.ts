@@ -38,8 +38,8 @@ import { generationSlots } from "../../common/generation-stream";
 import type { AiSkillInfo, AiSkillUpdateInput, CodexLinkFallback, ImageModelOption, TextModelOption, VideoModelOption } from "@actiwave/api";
 
 /** 写一次提示词的常见用量(估价用,没有实测):输入约 2500 token,输出约 1500 token */
-const PROMPT_WRITE_INPUT_TOKENS = 2500;
-const PROMPT_WRITE_OUTPUT_TOKENS = 1500;
+export const PROMPT_WRITE_INPUT_TOKENS = 2500;
+export const PROMPT_WRITE_OUTPUT_TOKENS = 1500;
 
 export { decryptApiKey, encryptApiKey, maskApiKey } from "./ai-config.service";
 

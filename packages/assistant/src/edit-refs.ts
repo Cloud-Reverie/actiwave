@@ -3,7 +3,7 @@
  * 条件和变量效果给模型的是扁平写法(变量名、比较、值),这里换成剧本里的条件树和效果,并按变量的声明查类型。
  */
 import { z } from "zod";
-import { newContentId, type Beat, type Chapter, type Condition, type EntityCard, type Project, type Shot, type VarEffect, type VariableDecl } from "@actiwave/dsl";
+import { newContentId, storyShotOrder, type Beat, type Chapter, type Condition, type EntityCard, type Project, type Shot, type VarEffect, type VariableDecl } from "@actiwave/dsl";
 import { candidates, findEntity, findShot } from "./read-tools";
 import { NARRATOR } from "./search";
 import { ToolInputError } from "./tools";
@@ -83,6 +83,23 @@ export function chapterOrThrow(project: Project, ref: string): Chapter {
   const hit = chapters.find((x) => x.id === ref) ?? chapters.find((x) => x.title === ref.trim());
   if (!hit) throw new ToolInputError(`没有找到章节「${ref}」。${chapters.length ? `现有章节:${candidates(chapters.map((x) => `${x.title}(${x.id})`))}` : "这部作品没有分章节,要先用 work_edit_meta 的 addChapters 加章节"}。`);
   return hit;
+}
+
+/** 一次动很多个分镜时的范围(ADR-095):"all" 全部、点名的几个,或某一章的全部;按玩家看到的剧情顺序,没接进剧情的放最后 */
+export function shotsInScope(project: Project, scope: { shots?: "all" | readonly string[]; chapter?: string }): Shot[] {
+  if ((scope.shots === undefined) === (scope.chapter === undefined)) throw new ToolInputError("shots 和 chapter 填一个:全部分镜写 shots=\"all\"。");
+  let picked: Shot[];
+  if (scope.chapter !== undefined) {
+    const chapter = chapterOrThrow(project, scope.chapter);
+    picked = project.shots.filter((s) => s.chapter === chapter.id);
+    if (!picked.length) throw new ToolInputError(`章节「${chapter.title}」里还没有分镜。`);
+  } else if (scope.shots === "all") {
+    picked = project.shots;
+    if (!picked.length) throw new ToolInputError("这部作品还没有分镜。");
+  } else return [...new Set(scope.shots!.map((r) => shotOrThrow(project, r)))];
+  const byId = new Map(picked.map((s) => [s.id, s]));
+  const gotosOf = (id: string) => (project.shots.find((s) => s.id === id)?.choices ?? []).flatMap((c) => c.options).flatMap((o) => (o.goto ? [o.goto] : []));
+  return storyShotOrder(project.storylines.map((l) => l.graph), project.shots.map((s) => s.id), gotosOf).flatMap((id) => byId.get(id) ?? []);
 }
 
 // ---------- 变量、条件、效果 ----------

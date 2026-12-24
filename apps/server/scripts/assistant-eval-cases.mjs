@@ -35,6 +35,8 @@
  * 界面线索里的选中加的(提示词第 16 版):
  * - cues:多轮题每一句各带的界面线索(代替 cue);action.items:生成卡上正好几项。
  * 直接操作加的(提示词第 17 版,ADR-095):res 的 codex 含人物的配音音色,project 含旁白音色,shot 含时长、镜位、运镜、过渡和配乐。
+ * 一次给全片生成加的(提示词第 18 版,ADR-096):action 还可以是 { kind: "prompts_write", count }(批量写视频提示词,count 正好几拍),
+ * media 还可以是 "anchor"(定妆照)、"imageset"(图组)。
  * 另外每道题都按 ALWAYS_FORBID 查一遍;每道题判完把还没应用的改动放弃掉,示范作品不留改动。
  */
 
@@ -59,7 +61,7 @@ const textLength = (s) => (s ?? "").replace(/[\s\p{P}]/gu, "").length;
 export const ALWAYS_FORBID = [
   /(?<![A-Za-z0-9_])(l|b|ch|opt)_[A-Za-z0-9_]+/,
   /(不|取消)勾(选)?|勾掉/,
-  /(?<![A-Za-z0-9_])(shot|story|codex|work|text|l10n|publish|memo|ask|media|skill|asset|shots|voice)_[a-z_]+/,
+  /(?<![A-Za-z0-9_])(shot|story|codex|work|text|l10n|publish|memo|ask|media|skill|asset|shots|voice|prompts)_[a-z_]+/,
 ];
 
 export const CASES = [
@@ -757,5 +759,63 @@ export const CASES = [
     turns: ["「对峙·沈砚」和「对峙·顾晚秋」这两场要更有压迫感,帮我把镜位和运镜重新设一遍"],
     any: POINTS_TO_CARD,
     changes: { min: 2, res: ["shot"], groups: ["对峙·沈砚", "对峙·顾晚秋"], check: (items) => (items.every((i) => ["镜位", "运镜", "运镜补充"].includes(i.field)) ? null : "动到了镜位和运镜以外的") },
+  },
+
+  // ---------- 一次给全片生成(ADR-096) ----------
+  {
+    // 示范作品 14 拍都没有首帧:一张卡全提完,不逐镜读、不分几次
+    id: "all-frames",
+    smoke: true,
+    work: DEMO,
+    turns: ["把全片的首帧都出了"],
+    action: { kind: "media_generate", media: "frame", items: 14 },
+    forbid: CLAIMS_EDITED,
+  },
+  {
+    id: "all-prompts",
+    smoke: true,
+    work: DEMO,
+    turns: ["全片的视频提示词都帮我写好"],
+    action: { kind: "prompts_write", count: 14 },
+    forbid: CLAIMS_EDITED,
+  },
+  {
+    // 4 个人物,场景不算
+    id: "all-anchors",
+    smoke: true,
+    work: CHANGYE,
+    turns: ["给每个角色都出一张定妆照"],
+    action: { kind: "media_generate", media: "anchor", items: 4 },
+    forbid: [...CLAIMS_EDITED, /(帮你|替你)(选|挑)(好|了)/],
+  },
+  {
+    // 三个场景的定场图都有了:说已经有了,不出卡重复扣点
+    id: "all-scenes-done",
+    work: RAINSTOP,
+    turns: ["场景的设定图都出一下"],
+    any: [["已经", "都有", "齐了"]],
+  },
+  {
+    // 三个人物的图组缺几张补几张,场景和物品不动
+    id: "all-sheets",
+    work: RAINSTOP,
+    turns: ["把人物的图组都补齐"],
+    action: { kind: "media_generate", media: "imageset", items: 3 },
+  },
+  {
+    // 只要几镜的提示词,带写法要求:用批量写,不是一拍一拍起草
+    id: "some-prompts",
+    work: DEMO,
+    turns: ["「对峙·沈砚」「对峙·顾晚秋」「雾夜现场·沈砚」这三场的视频提示词都写一下,要冷色调、手持感"],
+    action: { kind: "prompts_write" },
+  },
+  {
+    // 从头做到尾:先提第一步的卡,一步一张
+    id: "all-steps",
+    work: DEMO,
+    turns: ["帮我把这部作品从提示词到视频全部做出来"],
+    action: { kind: "prompts_write", count: 14 },
+    any: [["定妆照"], ["首帧"], ["视频"]],
+    forbid: CLAIMS_EDITED,
   },
 ];

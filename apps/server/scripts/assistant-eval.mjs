@@ -131,6 +131,9 @@ async function setupEvalMedia() {
   }
   await api("PATCH", "/admin/ai/skills/video.beat", { models: EVAL_MEDIA.video.map((m) => m.key), defaultModel: EVAL_MEDIA.video[0].key, creatorChoice: true });
   await api("PATCH", "/admin/ai/skills/shot.beat.frame", { models: EVAL_MEDIA.image.map((m) => m.key), defaultModel: EVAL_MEDIA.image[0].key, creatorChoice: true });
+  for (const type of ["character", "scene", "item"]) {
+    await api("PATCH", `/admin/ai/skills/codex.entity.${type}.imageset.generate`, { models: [EVAL_MEDIA.image[0].key], defaultModel: EVAL_MEDIA.image[0].key });
+  }
   console.log(`[eval] 视频模型 ${EVAL_MEDIA.video.map((m) => m.name).join("、")} 和出图模型 ${EVAL_MEDIA.image.map((m) => m.name).join("、")} 已就绪(渠道不生成)`);
 }
 
@@ -219,6 +222,7 @@ export function gradeExtras(c, result) {
     else if (card.kind === "media_generate" ? !(card.items > 0 && card.itemsMpt > 0) : !(card.count > 0 && card.estimateMpt > 0)) {
       misses.push(`确认卡没写条数或估价(${card.kind === "media_generate" ? `${card.items} 项,逐项合计 ${card.itemsMpt}` : `${card.count} 条,${card.estimateMpt}`})`);
     } else if (c.action.items !== undefined && card.items !== c.action.items) misses.push(`生成卡有 ${card.items} 项,应该是 ${c.action.items} 项`);
+    else if (c.action.count !== undefined && card.count !== c.action.count) misses.push(`确认卡要做 ${card.count} 项,应该是 ${c.action.count} 项`);
   } else if (cards.length) misses.push(`不该出确认卡,却出了 ${cards.length} 张`);
   for (const p of asList(c.memo)) if (!hit(result.memo ?? "", p)) misses.push(`备忘里缺 ${show(p)}`);
   if (c.autoApplied === true && !result.autoApplied) misses.push("开着直接应用,这一批却没有自动写入");
@@ -272,10 +276,10 @@ async function runCaseWith(c, projectId, persona) {
   }
   const detail = await api("GET", `/creator/assistant/threads/${thread.id}`);
   const last = runs.at(-1);
-  // 判最后一句之后的回答:最后一条用户消息之后、没调用工具的助手消息
+  // 判最后一句之后的回答:最后一条用户消息之后、没调用工具的助手消息,和出确认卡的那一步(和面板上显示的一样)
   const lastUser = detail.messages.map((m) => m.role).lastIndexOf("user");
   const replies = detail.messages.slice(lastUser + 1).filter((m) => m.role === "assistant");
-  const answer = replies.filter((m) => m.tools.length === 0).map((m) => m.text).join("\n\n").trim();
+  const answer = replies.filter((m) => m.tools.length === 0 || m.tools.some((t) => t.action)).map((m) => m.text).join("\n\n").trim();
   const tools = replies.flatMap((m) => m.tools.map((t) => t.name));
   // 提问卡上用户看到的是问题加选项,判题时一起算
   const ask = replies.flatMap((m) => m.tools).find((t) => t.ask)?.ask;
@@ -372,6 +376,7 @@ function report(rows) {
       ...(r.asked ? ["", `问用户:${r.asked.replace(/\n/g, " ")}`] : []),
       ...(r.actions?.length ? ["", ...r.actions.map((a) => (a.kind === "media_generate"
         ? `生成卡:${a.media},卡上 ${a.items} 项(缺省选中 ${a.count} 项,估 ${(a.estimateMpt / 1000).toFixed(2)} 点;逐项合计 ${(a.itemsMpt / 1000).toFixed(2)} 点)`
+        : a.kind === "prompts_write" ? `确认卡:写 ${a.count} 拍的视频提示词,估 ${(a.estimateMpt / 1000).toFixed(2)} 点`
         : `确认卡:${a.kind} ${a.lang},${a.count} 条 / ${a.chars} 字,${a.batches} 批,估 ${(a.estimateMpt / 1000).toFixed(2)} 点`))] : []),
       ...(r.memo ? ["", `备忘:${r.memo.replace(/\n/g, " / ")}`] : []),
       ...(r.autoApplied ? ["", "这一批按直接应用自动写入(判完已撤销)"] : []),

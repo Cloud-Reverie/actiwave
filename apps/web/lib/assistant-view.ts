@@ -1,6 +1,6 @@
 /**
  * 小秘书面板的纯逻辑(ADR-086、ADR-087、ADR-088):界面线索、把消息分成一问一答、实时事件归并、改动卡片的分组和状态、
- * 确认卡(补翻;第三期的出首帧、生成视频、配音,ADR-089)的状态、助手正文的轻量排版。不依赖 React,单元测试覆盖。
+ * 确认卡(补翻;出首帧、生成视频、配音,ADR-089;批量写提示词、定妆照、图组,ADR-096)的状态、助手正文的轻量排版。不依赖 React,单元测试覆盖。
  */
 import { proposalScope } from "@actiwave/api";
 import { wikiByTitle, wikiMeta, type WikiMeta } from "@actiwave/wiki/meta";
@@ -8,7 +8,10 @@ import type {
   AssistantActionProposal,
   AssistantActionState,
   MediaItemCategory,
+  MediaItem,
   MediaKind,
+  MediaProposal,
+  PromptsProposal,
   AssistantAsk,
   AssistantChange,
   AssistantChangeset,
@@ -200,23 +203,26 @@ export const EDIT_TOOL_NAMES: readonly string[] = [
 ];
 
 /** 需确认的工具:进度那一行里算「出了几张确认卡」 */
-export const CONFIRM_TOOL_NAMES: readonly string[] = ["l10n_translate", "media_generate"];
+export const CONFIRM_TOOL_NAMES: readonly string[] = ["l10n_translate", "media_generate", "codex_generate", "prompts_write"];
 
 export function toolRows(replies: AssistantMessage[], live: Record<string, LiveTool> = {}): ToolRow[] {
   return replies.flatMap((m) =>
     m.tools.filter((t) => t.name !== ASK_TOOL).map((t, i) => {
       const l = live[t.callId];
       const summary = t.summary ?? l?.summary ?? null;
-      const note = i === 0 && m.text.trim() ? m.text.trim() : null;
+      const note = i === 0 && !endsWithCard(m) && m.text.trim() ? m.text.trim() : null;
       const action = t.action ?? l?.action ?? null;
       return { callId: t.callId, name: t.name, label: t.label, done: t.summary !== null || !!l?.done, isError: t.isError || !!l?.isError, summary, note, action };
     }),
   );
 }
 
-/** 一问的正文:只取没有调用工具的那几步(调用前的过渡话收进读取进度里) */
+/** 出了确认卡的那一步:这一轮到此结束,同一步里说的话就是最后的回答 */
+const endsWithCard = (m: AssistantMessage) => m.tools.some((t) => t.action && !t.isError);
+
+/** 一问的正文:没有调用工具的那几步,和出确认卡的那一步(其余调用前的过渡话收进读取进度里) */
 export function replyTexts(replies: AssistantMessage[]): string[] {
-  return replies.filter((m) => m.tools.length === 0 && m.text.trim()).map((m) => m.text);
+  return replies.filter((m) => (m.tools.length === 0 || endsWithCard(m)) && m.text.trim()).map((m) => m.text);
 }
 
 /** 查 Wiki 的工具(ADR-094):搜文章;记下没有答案的问题 */
@@ -325,24 +331,84 @@ export function actionResultText(state: AssistantActionState, langName: string, 
   }
 }
 
-// ---------- 生成卡(出首帧、生成视频、配音,ADR-089) ----------
+// ---------- 批量写提示词的卡(ADR-096) ----------
 
-export const MEDIA_TITLE: Record<MediaKind, string> = { frame: "出首帧", video: "生成视频", voice: "配音" };
-/** 一项是什么:拍或句 */
-export const MEDIA_UNIT: Record<MediaKind, string> = { frame: "拍", video: "拍", voice: "句" };
+/** 要写的拍按为什么要写合计:「12 拍还没有 · 3 拍剧本改过」 */
+export function promptsWhyText(p: Pick<PromptsProposal, "beats">): string {
+  const n = (why: PromptsProposal["beats"][number]["why"]) => p.beats.filter((b) => b.why === why).length;
+  return [n("none") && `${n("none")} 拍还没有`, n("stale") && `${n("stale")} 拍写好后剧本又改过`, n("redo") && `${n("redo")} 拍重写`].filter(Boolean).join(" · ");
+}
+
+/** 不动的几拍写成一句;没有时为空 */
+export function promptsKeptText(p: Pick<PromptsProposal, "own" | "fresh">): string {
+  const parts = [p.own ? `${p.own} 拍是你自己写的` : "", p.fresh ? `${p.fresh} 拍已由 AI 写好` : ""].filter(Boolean);
+  return parts.length ? `另有 ${parts.join("、")}，保持不变。` : "";
+}
+
+/** 写提示词那一轮进行中、结束后的一句话 */
+export function promptsResultText(state: AssistantActionState, points: (mpt: number) => string): string {
+  const done = state.done;
+  const left = state.remaining ?? 0;
+  const spent = state.spentMpt > 0 ? `花了 ${points(state.spentMpt)}` : "没花点数";
+  const kept = done ? `写好 ${done} 拍，已放进改动卡片` : "没有写成";
+  const rest = left ? `，还有 ${left} 拍没写` : "";
+  const again = left ? "要接着写，跟小秘书说一声，只会写剩下的。" : "";
+  switch (state.status) {
+    case "queued":
+    case "running":
+      return state.total == null ? "正在准备…" : `已写 ${done} / ${state.total} 拍${state.spentMpt > 0 ? ` · ${spent}` : ""}`;
+    case "done":
+      if (!done && !left) return `这些拍已经不用写了。${spent}。`;
+      return left ? `${kept}${rest}${state.error ? `（${state.error}）` : ""}。${again}${spent}。` : `${kept}，应用后写进作品。${spent}。`;
+    case "stopped":
+      return `已停止：${kept}${rest}。${again}${spent}。`;
+    case "failed":
+      return `出错了：${state.error ?? "写提示词的服务暂时用不了"}。${kept}。${spent}。`;
+    case "interrupted":
+      return `被服务更新打断了：${kept}${rest}。${again}${spent}。`;
+    case "declined":
+      return "你没有确认，这次没有写。";
+  }
+}
+
+// ---------- 生成卡(出首帧、生成视频、配音,ADR-089;定妆照、图组,ADR-096) ----------
+
+export const MEDIA_TITLE: Record<MediaKind, string> = { frame: "出首帧", video: "生成视频", voice: "配音", anchor: "出定妆照", imageset: "出图组" };
+/** 一项的单位 */
+export const MEDIA_UNIT: Record<MediaKind, string> = { frame: "拍", video: "拍", voice: "句", anchor: "个人物", imageset: "个条目" };
+/** 单位当名词用:「没有需要生成的人物」 */
+export const mediaNoun = (media: MediaKind) => MEDIA_UNIT[media].replace(/^个/, "");
 /** 数量的单位:张图、秒视频、个字 */
-export const MEDIA_AMOUNT: Record<MediaKind, string> = { frame: "张", video: "秒", voice: "字" };
+export const MEDIA_AMOUNT: Record<MediaKind, string> = { frame: "张", video: "秒", voice: "字", anchor: "张", imageset: "张" };
 
 export const MEDIA_CATEGORY: Record<MediaItemCategory, string> = {
   go: "生成",
   noImage: "没接图",
   unusable: "图用不上",
   prefer: "要选一边",
+  noAnchor: "没有定妆照",
   blocked: "生成不了",
   skip: "不用出图",
-  done: "已配好",
+  done: "不重出",
   noVoice: "配不了",
 };
+
+/**
+ * 卡上逐条列的和合成一句的:已经有的、正在出的不逐条列(全片一起提时会有几十拍),按原因合计写成一句。
+ * 例:「另有 12 拍已经有首帧、3 拍正在出图，不重复生成。」;没有时 rest 为空。
+ */
+export function mediaRows(p: Pick<MediaProposal, "media" | "items">): { rows: MediaItem[]; rest: string } {
+  const why = new Map<string, number>();
+  for (const i of p.items) if (i.category === "done") why.set(i.message ?? "已经有了", (why.get(i.message ?? "已经有了") ?? 0) + 1);
+  const parts = [...why].map(([text, n]) => `${n} ${MEDIA_UNIT[p.media]}${text}`);
+  return { rows: p.items.filter((i) => i.category !== "done"), rest: parts.length ? `另有 ${parts.join("、")}，不重复生成。` : "" };
+}
+
+/** 卡的标题里写涉及什么:一镜写标题,几镜写镜数;设定条目同理 */
+export function mediaScopeText(p: Pick<MediaProposal, "media" | "shots"> & { entities?: MediaProposal["entities"] | undefined }): string {
+  const names = p.entities ? p.entities.map((e) => e.name) : p.shots.map((s) => s.title);
+  return names.length === 1 ? `「${names[0]!}」` : `${names.length} ${p.entities ? MEDIA_UNIT[p.media] : "镜"}`;
+}
 
 /** 生成卡受理之后的一句话(卡片正文用) */
 export function mediaResultText(state: AssistantActionState, media: MediaKind, points: (mpt: number) => string): string {
@@ -363,16 +429,20 @@ export function mediaResultText(state: AssistantActionState, media: MediaKind, p
       break;
   }
   const total = state.total ?? 0;
-  if (total === 0) return `按你选的,这次没有要生成的${unit}(都跳过了),没扣点数。`;
+  if (total === 0) return `按你选的,这次没有要生成的${mediaNoun(media)}(都跳过了),没扣点数。`;
   const p = state.progress ?? { ready: 0, failed: 0, pending: total, written: 0, changed: 0 };
   const skipped = state.remaining ? `,跳过 ${state.remaining} ${unit}` : "";
   const head = `受理了 ${total} 个任务${skipped}`;
   const failed = p.failed ? `,失败 ${p.failed} 个` : "";
   if (p.pending > 0) return `${head}:出好 ${p.ready} 个${failed},还有 ${p.pending} 个在生成。${spent}。`;
-  const tail = media === "voice"
-    ? `已写回台词 ${p.written} 句${p.changed ? `,${p.changed} 句生成好时台词已经改了,没写回(音频在素材库里)` : ""}`
-    : media === "frame" ? "到分镜页各拍的首帧节点上挑用哪张" : "没指定成片的拍会播最新生成的这段";
-  return `${head},都结束了:出好 ${p.ready} 个${failed}。${tail}。${spent}。`;
+  const tail: Record<MediaKind, string> = {
+    voice: `已写回台词 ${p.written} 句${p.changed ? `,${p.changed} 句生成好时台词已经改了,没写回(音频在素材库里)` : ""}`,
+    frame: "到分镜页各拍的首帧节点上挑用哪张",
+    video: "没指定成片的拍会播最新生成的这段",
+    anchor: "到「人物与场景」给每个人物从两张里挑一张",
+    imageset: "到「任务队列」采纳后才写进设定",
+  };
+  return `${head},都结束了:出好 ${p.ready} 个${failed}。${tail[media]}。${spent}。`;
 }
 
 export const ACTION_PILL: Record<ActionPhase, { label: string; tone: "info" | "pending" | "applied" | "danger" | "muted" }> = {
@@ -416,12 +486,16 @@ export function mergeChangesets(stored: AssistantChangeset[], live: AssistantCha
   return [...rest, live].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 }
 
-/** 每一问下面显示哪几张卡片:按最后改到它的那一轮;找不到那一轮的放在最后一问下面 */
-export function cardsByTurn(turns: Turn[], changesets: AssistantChangeset[]): Map<string, AssistantChangeset[]> {
+/**
+ * 每一问下面显示哪几张卡片:按最后改到它的那一轮;确认卡执行的那一轮没有自己的消息(批量写提示词,ADR-096),
+ * 归到出那张确认卡的一问;都找不到的放在最后一问下面
+ */
+export function cardsByTurn(turns: Turn[], changesets: AssistantChangeset[], actions: AssistantActionState[] = []): Map<string, AssistantChangeset[]> {
   const out = new Map<string, AssistantChangeset[]>();
   const last = turns.at(-1);
   for (const cs of changesets) {
-    const turn = turns.find((t) => t.runIds.includes(cs.runId)) ?? last;
+    const callId = actions.find((a) => a.runId === cs.runId)?.callId;
+    const turn = turns.find((t) => t.runIds.includes(cs.runId) || (callId && t.replies.some((m) => m.tools.some((x) => x.callId === callId)))) ?? last;
     if (!turn) continue;
     out.set(turn.key, [...(out.get(turn.key) ?? []), cs]);
   }
@@ -521,8 +595,14 @@ export function batchSummary(items: AssistantChange[]): string {
   return `${parts.slice(0, 4).join("、")}${parts.length > 4 ? " 等" : ""}`;
 }
 
-/** 一批改动超过这么多项时,卡片上各组先收起来,只留每组一行的小结 */
-export const CARD_FOLD_OVER = 30;
+/** 一批改动超过这么多项,或者写出来超过这么多字(比如全片的视频提示词)时,卡片上各组先收起来,只留每组一行的小结 */
+const CARD_FOLD_ITEMS = 30;
+const CARD_FOLD_CHARS = 4000;
+export function foldsAtFirst(groups: ReadonlyArray<{ items: AssistantChange[] }>): boolean {
+  if (groups.length < 2) return false;
+  const items = groups.flatMap((g) => g.items);
+  return items.length > CARD_FOLD_ITEMS || items.reduce((n, i) => n + (i.before?.length ?? 0) + (i.after?.length ?? 0), 0) > CARD_FOLD_CHARS;
+}
 
 export type CardTone = "pending" | "applied" | "danger" | "muted";
 

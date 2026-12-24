@@ -291,7 +291,7 @@ describe("小秘书走我的 Codex", () => {
 
     // 卡上改用平台模型:按平台模型重算、受理,从额度池扣
     const other = await newThread();
-    const card2 = await proposeVia(other, "第一镜再出一版首帧", frame);
+    const card2 = await proposeVia(other, "第一镜再出一版首帧", { ...frame, args: { ...frame.args, redo: true } });
     if (card2.action.kind !== "media_generate") throw new Error("不是生成卡");
     const done2 = await settled((await confirmCard(other, card2.callId, { route: "platform" })).json().id);
     expect(done2.status).toBe("completed");
