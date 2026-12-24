@@ -58,7 +58,7 @@ describe("发布前检查的故事部分", () => {
     const gated = { ...route, stops: route.stops.map((s) => (s.chapter === "d" ? { ...s, condition: { var: "trust", op: "gte" as const, value: 0 } } : s)) };
     const b = bundle(gated);
     b.shots.c1!.effects = [{ key: "trust", op: "set", value: 2 }];
-    expect(check(b)).toMatchObject({ problems: [], notes: [{ title: "「c 章」把「trust」直接设成 2", target: { kind: "shot", shot: "c1" } }] });
+    expect(check(b)).toMatchObject({ problems: [], notes: [{ title: "「c 章」把「trust」直接设为 2", target: { kind: "shot", shot: "c1" } }] });
     expect(check(bundle(gated)).notes).toEqual([]);
   });
 });
