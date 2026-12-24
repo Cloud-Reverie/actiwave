@@ -287,7 +287,8 @@
 .isl-pill[data-kind="codex"] {
   background: var(--realm-codex);
 }
-.isl-pill[data-kind="graph"] {
+.isl-pill[data-kind="graph"],
+.isl-pill[data-kind="route"] {
   background: var(--realm-graph);
 }
 .isl-pill[data-kind="shot"] {

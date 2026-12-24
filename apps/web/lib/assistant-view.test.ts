@@ -45,6 +45,7 @@ describe("pageCue", () => {
     expect(pageCue("/create/projects/p1")).toBe("作品结构");
     expect(pageCue("/create/projects/p1/")).toBe("作品结构");
     expect(pageCue("/create/projects/p1/graph")).toBe("剧情");
+    expect(pageCue("/create/projects/p1/route")).toBe("章节路线");
     expect(pageCue("/create/projects/p1/graph/shot/s1")).toBe("分镜");
     expect(pageCue("/create/projects/p1/codex")).toBe("人物与场景");
     expect(pageCue("/create/projects/p1/translate")).toBe("翻译");

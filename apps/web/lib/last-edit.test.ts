@@ -20,6 +20,7 @@ describe("editPlaceOf", () => {
     expect(editPlaceOf("/create/projects/p1")).toEqual({ projectId: "p1", label: "作品结构" });
     expect(editPlaceOf("/create/projects/p1/codex")?.label).toBe("人物与场景");
     expect(editPlaceOf("/create/projects/p1/graph/")?.label).toBe("剧情");
+    expect(editPlaceOf("/create/projects/p1/route")?.label).toBe("章节路线");
     expect(editPlaceOf("/create/projects/p1/graph/shot/s0_prologue")?.label).toBe("分镜工作台");
     expect(editPlaceOf("/create/projects/p1/frames")?.label).toBe("画面与视频");
     expect(editPlaceOf("/create/projects/p1/translate")?.label).toBe("翻译");

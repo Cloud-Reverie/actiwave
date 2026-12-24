@@ -11,6 +11,9 @@ describe("deriveCanvasStack 由 URL 推导画布栈", () => {
     expect(layers.map((l) => l.kind)).toEqual(["project", "graph", "shot"]);
     expect(layers[2]!.url).toBe("/create/projects/p1/graph/shot/s9");
   });
+  it("章节路线和剧情画布并排，都在作品结构之上", () => {
+    expect(deriveCanvasStack("/create/projects/p1/route")).toMatchObject({ depth: 1, layers: [{ kind: "project" }, { kind: "route", url: "/create/projects/p1/route" }] });
+  });
   it("分镜下面再多一段不是画布栈", () => {
     expect(deriveCanvasStack("/create/projects/p1/graph/shot/s9/next").depth).toBe(-1);
   });

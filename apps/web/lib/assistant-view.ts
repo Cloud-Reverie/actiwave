@@ -27,6 +27,7 @@ const PAGES: Array<[RegExp, string]> = [
   [/^$/, "作品结构"],
   [/^\/codex$/, "人物与场景"],
   [/^\/graph$/, "剧情"],
+  [/^\/route$/, "章节路线"],
   [/^\/graph\/shot\/[^/]+$/, "分镜"],
   [/^\/frames$/, "画面与视频"],
   [/^\/paths$/, "路径表"],

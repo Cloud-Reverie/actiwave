@@ -353,6 +353,24 @@ const ISLAND_PATHS = {
       <path d="M2.5 14L10 18l7.5-4" />
     </>
   ),
+  // 章节路线(ADR-095)与它带来的标记
+  route: (
+    <>
+      <circle cx="4.5" cy="4.5" r="2" />
+      <circle cx="15.5" cy="15.5" r="2" />
+      <path d="M6.5 4.5h6a2.75 2.75 0 0 1 0 5.5h-5a2.75 2.75 0 0 0 0 5.5h6" />
+    </>
+  ),
+  list: <path d="M7.5 5H17M7.5 10H17M7.5 15H17M3.5 5h.01M3.5 10h.01M3.5 15h.01" />,
+  flag: <path d="M5 17V3.5M5 4h9.5l-2 3.25 2 3.25H5" />,
+  entry: <path d="M7 5l7 5-7 5z" />,
+  lock: (
+    <>
+      <rect x="4" y="9" width="12" height="8" rx="1.8" />
+      <path d="M6.5 9V6.5a3.5 3.5 0 0 1 7 0V9" />
+    </>
+  ),
+  warning: <path d="M10 3.5L2.5 16.5h15zM10 8.5v3.5M10 14.3v.1" />,
   // 手机版分镜(方案第 6 期)用到的
   next: <path d="M8 4l6 6-6 6" />,
   up: <path d="M4 12l6-6 6 6" />,

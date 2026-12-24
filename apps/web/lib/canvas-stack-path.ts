@@ -4,12 +4,13 @@
  */
 import type { IslandIconName } from "@/components/icons";
 
-export type CanvasKind = "project" | "codex" | "graph" | "shot";
+export type CanvasKind = "project" | "codex" | "route" | "graph" | "shot";
 
 /** 每层的名字与图标；当前层胶囊用潮域色（--realm-*） */
 export const LAYER: Record<CanvasKind, { name: string; icon: IslandIconName }> = {
   project: { name: "作品结构", icon: "hub" },
   codex: { name: "人物与场景", icon: "codex" },
+  route: { name: "章节路线", icon: "route" },
   graph: { name: "剧情", icon: "graph" },
   shot: { name: "分镜", icon: "shot" },
 };
@@ -25,17 +26,18 @@ export function deriveCanvasStack(pathname: string): {
   layers: CanvasLayer[];
   depth: number;
 } {
-  // /create/projects/{id}[/graph[/shot/{shotId}] | /codex]
+  // /create/projects/{id}[/graph[/shot/{shotId}] | /route | /codex]
   const m = pathname.match(
-    /^\/create\/projects\/([^/]+)(\/graph|\/codex)?(\/shot\/([^/]+))?\/?$/,
+    /^\/create\/projects\/([^/]+)(\/graph|\/route|\/codex)?(\/shot\/([^/]+))?\/?$/,
   );
   if (!m) return { layers: [], depth: -1 };
   const projectId = m[1]!;
-  const branch = m[2]; // "/graph" | "/codex" | undefined
+  const branch = m[2]; // "/graph" | "/route" | "/codex" | undefined
   const shotId = m[4];
   const base = `/create/projects/${projectId}`;
   const layers: CanvasLayer[] = [{ kind: "project", url: base, label: LAYER.project.name }];
   if (branch === "/codex") layers.push({ kind: "codex", url: `${base}/codex`, label: LAYER.codex.name });
+  if (branch === "/route") layers.push({ kind: "route", url: `${base}/route`, label: LAYER.route.name });
   if (branch === "/graph") layers.push({ kind: "graph", url: `${base}/graph`, label: LAYER.graph.name });
   if (shotId) layers.push({ kind: "shot", url: `${base}/graph/shot/${shotId}`, label: LAYER.shot.name });
   return { layers, depth: layers.length - 1 };

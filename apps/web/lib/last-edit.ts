@@ -1,6 +1,6 @@
 /**
  * 概览「继续编辑」:记住每部作品最后停留的编辑页(本机 localStorage,不上服务器)。
- * 只记编辑类页面:作品结构、人物与场景、剧情、分镜工作台、画面与视频、翻译;
+ * 只记编辑类页面:作品结构、人物与场景、剧情、章节路线、分镜工作台、画面与视频、翻译;
  * 概览、试玩、路径表、发布不算「编辑到哪儿了」。没记录时回到剧情。
  */
 
@@ -28,13 +28,15 @@ export function editPlaceOf(pathname: string): { projectId: string; label: strin
         ? "人物与场景"
         : rest === "/graph"
           ? "剧情"
-          : /^\/graph\/shot\/[^/]+$/.test(rest)
-            ? "分镜工作台"
-            : rest === "/frames"
-              ? "画面与视频"
-              : rest === "/translate"
-                ? "翻译"
-                : null;
+          : rest === "/route"
+            ? "章节路线"
+            : /^\/graph\/shot\/[^/]+$/.test(rest)
+              ? "分镜工作台"
+              : rest === "/frames"
+                ? "画面与视频"
+                : rest === "/translate"
+                  ? "翻译"
+                  : null;
   return label ? { projectId: m[1]!, label } : null;
 }
 

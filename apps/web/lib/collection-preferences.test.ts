@@ -72,8 +72,8 @@ describe("surface routing", () => {
     ])
       expect(isImmersivePath(path)).toBe(false);
   });
-  it("overview and publish are pages, all four editors stay canvas workspaces", () => {
-    for (const suffix of ["", "/codex", "/graph", "/graph/shot/s1"])
+  it("overview and publish are pages, all editors stay canvas workspaces", () => {
+    for (const suffix of ["", "/codex", "/graph", "/route", "/graph/shot/s1"])
       expect(isCanvasPath(`/create/projects/abc${suffix}`)).toBe(true);
     for (const suffix of [
       "/overview",

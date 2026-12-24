@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * 画布栈导航（ADR-017，ADR-071 改为「航标岛」）：作品结构 → 剧情 → 分镜 的层级画布。
+ * 画布栈导航（ADR-017，ADR-071 改为「航标岛」）：作品结构 → 剧情（画布或章节路线） → 分镜 的层级画布。
  * 关键设计：**栈是 URL 的函数**——层级已编码在路由里（/graph/shot/x ⊃ /graph ⊃ /project/id），
  * 无需独立栈状态：当前 URL 推导栈，点球=导航，刷新/分享可无损重建。
  * 航标岛从左到右：后退 | 祖先球 - - 当前层胶囊（▾ 切换同级） | 航线图（整棵画布树 + 最近）。
@@ -38,6 +38,9 @@ function readRecent(projectId: string): RecentEntry[] {
     return [];
   }
 }
+
+/** 跟着剧情线走的两层：章节路线与剧情画布，换线时留在同一种看法里 */
+const onLine = (kind: CanvasKind) => kind === "graph" || kind === "route";
 
 // ---------- 转场坐标 ----------
 
@@ -113,7 +116,7 @@ export function CanvasStackNav({
 
   /** 每层胶囊/球上的副标题：剧情=当前线，分镜=分镜名 */
   const subOf = (kind: CanvasKind) =>
-    kind === "graph" ? lineTitle ?? undefined : kind === "shot" ? titles?.shot : undefined;
+    onLine(kind) ? lineTitle ?? undefined : kind === "shot" ? titles?.shot : undefined;
   const fullName = (kind: CanvasKind) => {
     const sub = subOf(kind);
     return sub ? `${LAYER[kind].name} · ${sub}` : LAYER[kind].name;
@@ -137,7 +140,7 @@ export function CanvasStackNav({
       setTransitionPoints(points.expand, points.collapse);
       const target = new URL(url, window.location.origin);
       const storyline = new URLSearchParams(window.location.search).get("storyline");
-      if (target.pathname.endsWith("/graph") && storyline && !target.searchParams.has("storyline"))
+      if (/\/(graph|route)$/.test(target.pathname) && storyline && !target.searchParams.has("storyline"))
         target.searchParams.set("storyline", storyline);
       router.push(target.pathname + target.search);
     },
@@ -147,7 +150,7 @@ export function CanvasStackNav({
   // 记最近
   const current = layers[depth];
   const currentHref = current
-    ? current.kind === "graph" && lineSlug
+    ? onLine(current.kind) && lineSlug
       ? `${current.url}?storyline=${encodeURIComponent(lineSlug)}`
       : current.url
     : "";
@@ -177,7 +180,7 @@ export function CanvasStackNav({
 
   if (depth < 0 || !current) return null;
 
-  const siblings = current.kind === "graph" && lines.length > 1 ? lines : [];
+  const siblings = onLine(current.kind) && lines.length > 1 ? lines : [];
   const hasMenu = siblings.length > 0 || (actions?.length ?? 0) > 0;
   const pillCenter = () => currentLayerCenter();
   const jump = (href: string) => {
@@ -250,7 +253,7 @@ export function CanvasStackNav({
               aria-current="page"
               aria-haspopup="menu"
               aria-expanded={menu === "pill"}
-              title={current.kind === "graph" ? "切换剧情线、改名" : undefined}
+              title={onLine(current.kind) ? "切换剧情线" : undefined}
               onClick={() => setMenu((m) => (m === "pill" ? null : "pill"))}
             >
               {pillInner}
@@ -268,10 +271,10 @@ export function CanvasStackNav({
                     aria-current={l.slug === lineSlug ? "true" : undefined}
                     onClick={() => {
                       if (l.slug === lineSlug) return setMenu(null);
-                      jump(`${base}/graph?storyline=${encodeURIComponent(l.slug)}`);
+                      jump(`${current.url}?storyline=${encodeURIComponent(l.slug)}`);
                     }}
                   >
-                    <IslandIcon name="graph" />
+                    <IslandIcon name={LAYER[current.kind].icon} />
                     <span>
                       <strong>{l.title}</strong>
                     </span>
@@ -391,6 +394,7 @@ function CanvasTree({
           {item("hub", base, LAYER.project.icon, LAYER.project.name, current.kind === "project", 0)}
           <ul>
             <li>{item("codex", `${base}/codex`, LAYER.codex.icon, LAYER.codex.name, current.kind === "codex", 1)}</li>
+            <li>{item("route", `${base}/route`, LAYER.route.icon, LAYER.route.name, current.kind === "route", 1)}</li>
             <li>
               {item(
                 "graph",
