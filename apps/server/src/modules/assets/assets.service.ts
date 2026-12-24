@@ -133,6 +133,9 @@ const ANCHOR_COMPOSITION = "半身肖像:画面从头顶到腰部,腰部以下(�
 /** 有定妆照时,图组各槽位追加的一致性要求(参考图本身经 subject_reference 下发) */
 const ANCHOR_CONSISTENCY = "人物的相貌、发型、服装与参考图是同一个人,保持一致";
 
+/** 给一个设定条目出图:缺省全套槽位;target=anchor 出定妆照候选 */
+export interface ImagesetInput { entitySlug: string; slots?: string[]; target?: "anchor" }
+
 /** 对白配音的路由键(admin 为它配 modality=audio 的模型;价格「输入」一栏记每千字符) */
 const VOICE_SKILL = "tts.dialogue";
 
@@ -213,7 +216,7 @@ export class AssetsService implements OnModuleInit {
   }
 
   /** 归属校验(所有项目域入口共用):不存在或不属于当前用户一律 404 */
-  private async assertOwnedProject(user: AuthUser, projectId: string): Promise<{ id: string; title: string }> {
+  private async assertOwnedProject(user: Pick<AuthUser, "id">, projectId: string): Promise<{ id: string; title: string }> {
     const row = (
       await db
         .select({ id: cProjects.id, title: cProjects.title })
@@ -242,13 +245,16 @@ export class AssetsService implements OnModuleInit {
    * 用 skill 配置(代码默认+admin 覆盖)渲染每槽位 prompt。**一个任务一套图**(ADR-022 修订):
    * 单行 c_assets,provenance.items 携带每槽位 prompt/尺寸,agent 循环生成、整组 ready/failed、采纳整组回填。
    */
-  async generateImageset(
-    user: AuthUser,
+  async generateImageset(user: AuthUser, projectId: string, input: ImagesetInput): Promise<{ id: string; slots: string[] }> {
+    const [made] = await this.generateImagesets(user, projectId, [input]);
+    return { id: made!.id, slots: made!.slots };
+  }
 
-    projectId: string,
-    input: { entitySlug: string; slots?: string[]; target?: "anchor" },
-  ): Promise<{ id: string; slots: string[] }> {
-
+  /**
+   * 一次给几个设定条目出图(小秘书的 codex_generate,ADR-096):每个条目一个任务,同一事务受理,额度不够整批不受理。
+   * originRunId:小秘书的来源运行 id,记在那一轮名下,按小秘书发起的挑池顺序扣。
+   */
+  async generateImagesets(user: Pick<AuthUser, "id">, projectId: string, inputs: ImagesetInput[], opts: { originRunId?: string } = {}): Promise<Array<{ id: string; entitySlug: string; slots: string[] }>> {
     const project = (
       await db
         .select({ id: cProjects.id, stylePrompt: cProjects.stylePrompt })
@@ -257,18 +263,25 @@ export class AssetsService implements OnModuleInit {
         .limit(1)
     )[0];
     if (!project) throw new NotFoundException("作品不存在(或不属于你)");
-    const entity = (
-      await db
-        .select()
-        .from(cCodexEntities)
-        .where(and(eq(cCodexEntities.projectId, projectId), eq(cCodexEntities.slug, input.entitySlug)))
-        .limit(1)
-    )[0];
-    if (!entity) throw new NotFoundException("实体卡不存在");
-    const parsed = EntityCard.safeParse(entity.doc);
-    if (!parsed.success) throw new NotFoundException("实体卡数据损坏,无法生成");
-    const card = parsed.data;
+    const rows = await db.select().from(cCodexEntities)
+      .where(and(eq(cCodexEntities.projectId, projectId), inArray(cCodexEntities.slug, inputs.map((i) => i.entitySlug))));
+    const docs = new Map(rows.map((r) => [r.slug, r.doc]));
+    const made: Array<{ entitySlug: string; slots: string[]; provenance: Record<string, unknown> }> = [];
+    for (const input of inputs) {
+      if (!docs.has(input.entitySlug)) throw new NotFoundException("实体卡不存在");
+      const parsed = EntityCard.safeParse(docs.get(input.entitySlug));
+      if (!parsed.success) throw new NotFoundException("实体卡数据损坏,无法生成");
+      made.push({ entitySlug: input.entitySlug, ...(await this.imagesetPlan(projectId, project.stylePrompt, parsed.data, input)) });
+    }
+    const assets = await this.acceptAssets(made.map((m) => ({
+      projectId, kind: "image" as const, status: "pending" as const, createdBy: user.id,
+      provenance: { ...m.provenance, ...(opts.originRunId ? { originRunId: opts.originRunId } : {}) },
+    })), assetGenerateJob, inputs.length > 1 ? "整批未受理:" : "");
+    return made.map((m, i) => ({ id: assets[i]!.id, entitySlug: m.entitySlug, slots: m.slots }));
+  }
 
+  /** 一个条目这次出哪几张、每张的提示词 */
+  private async imagesetPlan(projectId: string, stylePrompt: string, card: EntityCard, input: ImagesetInput): Promise<{ slots: string[]; provenance: Record<string, unknown> }> {
     const skillKey = IMAGESET_SKILL_OF_TYPE[card.type];
     const def = SKILLS[skillKey]!;
     const override = await this.llm.skillSettings(skillKey);
@@ -300,38 +313,59 @@ export class AssetsService implements OnModuleInit {
       profile: [facts, visualPrompt ? "" : tail(card.profile.trim().slice(0, 300))].filter(Boolean).join(";"),
       visualPrompt,
       // 画风从项目继承(ADR-022:skill 不写死画风);空串由 skill variables 兜底
-      stylePrompt: tail(project.stylePrompt.trim()),
+      stylePrompt: tail(stylePrompt.trim()),
     };
-    const row = await this.acceptAsset({
-        projectId,
-        kind: "image",
-        status: "pending",
-        provenance: {
-          skill: skillKey,
-          entitySlug: input.entitySlug,
-          ...(anchorMode ? { target: "anchor" } : {}),
-          ...(anchor ? { referenceAssetId: anchor.assetId, referenceVariant: anchor.variant } : {}),
-          items: slots.map((slot) => ({
-            slot,
-            // tidyPrompt:空 visualPrompt/profile 的实体卡会渲染出「。。 ,」类连续句读,污染图片 prompt
-            prompt: tidyPrompt(renderTemplate(userTemplate, {
-              ...vars,
-              compositionHint: anchor ? `${hintOf.get(slot)!}。${ANCHOR_CONSISTENCY}` : hintOf.get(slot)!,
-            })),
-            ...imagesetSizeOf(slot),
+    return {
+      slots,
+      provenance: {
+        skill: skillKey,
+        entitySlug: input.entitySlug,
+        ...(anchorMode ? { target: "anchor" } : {}),
+        ...(anchor ? { referenceAssetId: anchor.assetId, referenceVariant: anchor.variant } : {}),
+        items: slots.map((slot) => ({
+          slot,
+          // tidyPrompt:空 visualPrompt/profile 的实体卡会渲染出「。。 ,」类连续句读,污染图片 prompt
+          prompt: tidyPrompt(renderTemplate(userTemplate, {
+            ...vars,
+            compositionHint: anchor ? `${hintOf.get(slot)!}。${ANCHOR_CONSISTENCY}` : hintOf.get(slot)!,
           })),
-        },
-        createdBy: user.id,
-      }, assetGenerateJob);
-    const assetId = row.id;
-    return { id: assetId, slots };
+          ...imagesetSizeOf(slot),
+        })),
+      },
+    };
+  }
+
+  /**
+   * 各设定条目正在出的、出好还没采纳的图(小秘书出卡前查,免得重复花点数,ADR-096):
+   * 定妆照和图组各看最近一次任务;失败的、已经采纳的不算。slots 是那次任务出的槽位。
+   */
+  async openImagesets(projectId: string): Promise<Array<{ entitySlug: string; anchor: boolean; ready: boolean; slots: string[] }>> {
+    const rows = await db.select({ status: cAssets.status, adopted: cAssets.adopted, provenance: cAssets.provenance }).from(cAssets)
+      .where(and(eq(cAssets.projectId, projectId), eq(cAssets.kind, "image"), sql`${cAssets.provenance} ? 'entitySlug'`, inArray(cAssets.status, ["pending", "generating", "ready"])))
+      .orderBy(desc(cAssets.createdAt));
+    const seen = new Set<string>();
+    const out: Array<{ entitySlug: string; anchor: boolean; ready: boolean; slots: string[] }> = [];
+    for (const r of rows) {
+      const p = r.provenance as { entitySlug?: unknown; target?: unknown };
+      if (typeof p.entitySlug !== "string") continue;
+      const anchor = p.target === "anchor";
+      const ready = r.status === "ready";
+      const slots = this.itemsOf(r.provenance).map((i) => i.slot);
+      // 出好的只看最近一次:挑过、采纳过新的以后,更早没采纳的不再算
+      const key = `${p.entitySlug}:${anchor}`;
+      const latest = !seen.has(key);
+      seen.add(key);
+      if (ready && (r.adopted || !latest)) continue;
+      out.push({ entitySlug: p.entitySlug, anchor, ready, slots });
+    }
+    return out;
   }
 
   /**
    * 「画面与视频」(整改计划 1.2;第 2A 期改成画布板口径):全部分镜的拍(按剧情顺序,ADR-094),
    * 每拍带首帧口上的节点和图、那个 AI 图片节点最新一轮的候选、最新视频任务。墙上挑图、重出都是对那个节点操作。
    */
-  async frameWall(user: AuthUser, projectId: string): Promise<FrameWall> {
+  async frameWall(user: Pick<AuthUser, "id">, projectId: string): Promise<FrameWall> {
     await this.assertOwnedProject(user, projectId);
     const reads = (
       await db.select({ slug: cShots.slug, title: cShots.title, doc: cShots.doc, board: cShots.board }).from(cShots)

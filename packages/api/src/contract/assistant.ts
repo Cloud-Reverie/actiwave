@@ -124,7 +124,7 @@ export const AssistantRunSchema = z.object({
 export type AssistantRun = z.infer<typeof AssistantRunSchema>;
 
 /**
- * 确认卡(ADR-088、ADR-089):小秘书想做要花点数的批量动作(批量补翻;出首帧、生成视频、配音)时出的卡,
+ * 确认卡(ADR-088、ADR-089):小秘书想做要花点数的批量动作(批量补翻;批量写视频提示词;出首帧、生成视频、配音、定妆照、图组)时出的卡,
  * 写着数量、预估点数、扣哪个额度池和余额;用户点确认才执行。点数都是千分之一点。
  */
 export const AssistantActionProposalSchema = ActionProposalSchema;
@@ -132,10 +132,9 @@ export type AssistantActionProposal = z.infer<typeof AssistantActionProposalSche
 /** 网页按卡上的回答合计、判断哪张卡还算数,和服务端用同一份 */
 export {
   MEDIA_KINDS, mediaAsks, mediaItemGoes, mediaTotals, proposalScope,
-  type LocalPlan, type MediaAnswers, type MediaItem, type MediaItemCategory, type MediaKind, type MediaProposal, type TranslateProposal,
+  type LocalPlan, type MediaAnswers, type MediaAskKind, type MediaItem, type MediaItemCategory, type MediaKind, type MediaProposal, type PromptsProposal, type TranslateProposal,
 } from "@actiwave/assistant/contract";
 
-/** 确认一张卡:媒体生成卡上用户选的回答(没接图、接的图用不上、首尾帧和参考图二选一) */
 /** 确认一张卡:媒体生成卡上的回答;route = 选了「改用平台模型」(这次不交给我的 Codex,ADR-092 第四期) */
 export const AssistantActionConfirmSchema = z.object({ answers: MediaAnswersSchema.optional(), route: z.enum(["platform"]).optional() }).strict();
 export type AssistantActionConfirm = z.infer<typeof AssistantActionConfirmSchema>;
@@ -155,7 +154,7 @@ export const AssistantActionStateSchema = z.object({
   status: z.enum(["declined", "queued", "running", "done", "stopped", "failed", "interrupted"]),
   /** 执行它的那一轮;点取消的也有一条(没有执行) */
   runId: z.uuid(),
-  /** 补翻:确认时要译的条数、已译、结束时还剩、有提醒的条数;媒体生成:受理的任务数、跳过的项数 */
+  /** 补翻:确认时要译的条数、已译、结束时还剩、有提醒的条数;写提示词:要写的拍数、写好的、没写成的;媒体生成:受理的任务数、跳过的项数 */
   total: z.number().int().nullable(),
   done: z.number().int(),
   remaining: z.number().int().nullable(),

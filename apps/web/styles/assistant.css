@@ -1879,12 +1879,17 @@
   border-radius: 10px;
 }
 .asst-media-ask legend {
-  padding: 0 4px;
+  /* 浮动后标题排在框里面:换行时不压住上边框 */
+  float: left;
+  width: 100%;
+  margin-bottom: 4px;
+  padding: 0;
   font-size: 13px;
   font-weight: 600;
   color: var(--ink);
 }
 .asst-media-choice {
+  clear: both;
   display: flex;
   /* 全局的 label 是竖排的 */
   flex-direction: row;

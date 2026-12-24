@@ -8,6 +8,8 @@ import { ChangesetService } from "./changesets";
 import { ActionService } from "./actions";
 import { MediaActions } from "./media";
 import { AssistantDrafts } from "./drafts";
+import { ChatPricing } from "./chat-price";
+import { PromptActions } from "./prompts";
 import { AssistantAssets } from "./assets";
 import { AssistantCompactor } from "./compaction";
 import { AssistantRunner } from "./runner";
@@ -23,7 +25,7 @@ import { WikiService } from "../wiki/wiki.service";
  */
 @Module({
   imports: [LlmModule, ProjectsModule, DraftsModule, AssetsModule, CodexLinkModule],
-  providers: [AssistantRunner, AssistantCompactor, ChangesetService, ActionService, MediaActions, AssistantDrafts, AssistantAssets, AssistantWiki, WikiQuestions, WikiService, WorkSnapshots],
+  providers: [AssistantRunner, AssistantCompactor, ChangesetService, ActionService, ChatPricing, PromptActions, MediaActions, AssistantDrafts, AssistantAssets, AssistantWiki, WikiQuestions, WikiService, WorkSnapshots],
   exports: [LlmModule, CodexLinkModule, AssistantRunner, ChangesetService, ActionService, MediaActions, AssistantDrafts, AssistantAssets, WorkSnapshots],
 })
 export class AssistantCoreModule {}

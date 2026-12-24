@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import type { AssistantActionState, AssistantChange, AssistantChangeset, AssistantMessage, AssistantRun, MediaProposal, TranslateProposal } from "@actiwave/api";
+import type { AssistantActionProposal, AssistantActionState, AssistantChange, AssistantChangeset, AssistantMessage, AssistantRun, MediaProposal, TranslateProposal } from "@actiwave/api";
 import {
   ACTION_PILL, actionCardsOf, actionPhase, actionResultText, actionStateOf, applyEvent, askOf, blocks, cardStatus, cardsByTurn, batchSummary, changeLabel, changeLines, elapsed,
-  compactedTurns, groupChanges, groupSummary, groupTurns, inlines, isActive, isRemovalItem, latestActionCalls, memoLines, memoProblem, mergeChangesets, mergeMessages, pageCue,
-  mediaResultText, replyTexts, splitSources, startLive, toolRows, toolsLine,
+  compactedTurns, foldsAtFirst, groupChanges, groupSummary, groupTurns, inlines, isActive, isRemovalItem, latestActionCalls, memoLines, memoProblem, mergeChangesets, mergeMessages, pageCue,
+  mediaResultText, mediaRows, mediaScopeText, promptsKeptText, promptsResultText, promptsWhyText, replyTexts, splitSources, startLive, toolRows, toolsLine,
 } from "./assistant-view";
 import { mediaAsks, mediaTotals } from "@actiwave/api";
 
@@ -278,6 +278,14 @@ describe("改动卡片", () => {
     expect(changeLabel(change("x", { where: "夜里点灯", field: "标题" }))).toBe("标题");
   });
 
+  it("项数多或者字数多的一批先收起来;只有一组的不收", () => {
+    const of = (n: number, after: string) => Array.from({ length: n }, (_, i) => ({ items: [change(`c${i}`, { before: null, after })] }));
+    expect(foldsAtFirst(of(3, "一段提示词".repeat(120)))).toBe(false);
+    expect(foldsAtFirst(of(14, "一段提示词".repeat(120)))).toBe(true);
+    expect(foldsAtFirst(of(31, "7 秒"))).toBe(true);
+    expect(foldsAtFirst([{ items: of(31, "7 秒").flatMap((g) => g.items) }])).toBe(false);
+  });
+
   it("设置类的项写成一行,同一镜里改法一样的几拍合成一行;文字类的项照旧", () => {
     const beat = (id: string, n: number, extra: Partial<AssistantChange> = {}) => change(id, { where: `第 ${n} 拍`, field: "时长", before: "6 秒", after: "5 秒", notes: ["提示词会标「剧本已改」"], ...extra });
     const lines = changeLines([
@@ -476,6 +484,22 @@ describe("第三期:生成卡(ADR-089)", () => {
     expect(mediaResultText(state({ total: 0, progress: null, spentMpt: 0 }), "video", pts)).toBe("按你选的,这次没有要生成的拍(都跳过了),没扣点数。");
     expect(mediaResultText(state({ status: "running", total: null, progress: null }), "video", pts)).toBe("正在受理…");
   });
+  it("已经有的、正在出的合成一句,不逐条列;标题写一镜的名字、几镜或几个人物(ADR-096)", () => {
+    const items = [item("1", "go"), { ...item("2", "done", null), message: "已经有首帧" }, { ...item("3", "done", null), message: "正在出图" }, { ...item("4", "done", null), message: "已经有首帧" }];
+    const r = mediaRows({ media: "frame", items });
+    expect(r.rows.map((i) => i.beatId)).toEqual(["1"]);
+    expect(r.rest).toBe("另有 2 拍已经有首帧、1 拍正在出图，不重复生成。");
+    expect(mediaRows({ media: "frame", items: [item("1", "go")] }).rest).toBe("");
+    expect(mediaScopeText({ media: "video", shots: [{ id: "a", title: "点灯" }] })).toBe("「点灯」");
+    expect(mediaScopeText({ media: "video", shots: [{ id: "a", title: "点灯" }, { id: "b", title: "天亮" }] })).toBe("2 镜");
+    expect(mediaScopeText({ media: "anchor", shots: [], entities: [{ id: "a", name: "老周" }, { id: "b", name: "小满" }] })).toBe("2 个人物");
+  });
+  it("定妆照、图组受理后说清楚去哪里挑(ADR-096)", () => {
+    const done = { ready: 2, failed: 0, pending: 0, written: 0, changed: 0 };
+    expect(mediaResultText(state({ media: "anchor", remaining: 1, progress: done }), "anchor", pts))
+      .toBe("受理了 2 个任务,跳过 1 个人物,都结束了:出好 2 个。到「人物与场景」给每个人物从两张里挑一张。目前记在这次名下 4 点。");
+    expect(mediaResultText(state({ media: "imageset", total: 0, progress: null, spentMpt: 0 }), "imageset", pts)).toBe("按你选的,这次没有要生成的条目(都跳过了),没扣点数。");
+  });
   it("进度那一行:生成卡算确认卡,没出卡的算读;改画布板算改", () => {
     const row = (callId: string, name: string, label: string, action: MediaProposal | null) =>
       ({ callId, name, label, done: true, isError: false, summary: "好", note: null, action });
@@ -485,5 +509,41 @@ describe("第三期:生成卡(ADR-089)", () => {
       row("3", "media_generate", "生成图片、视频或配音", card()),
       row("4", "media_generate", "生成图片、视频或配音", null),
     ])).toBe("读了 2 次、改了 1 次、出了 1 张确认卡:看分镜、改画布板、生成图片、视频或配音");
+  });
+});
+
+describe("批量写提示词的卡(ADR-096)", () => {
+  const pts = (mpt: number) => `${mpt / 1000} 点`;
+  const state = (extra: Partial<AssistantActionState> = {}): AssistantActionState => ({
+    callId: "p1", kind: "prompts_write", lang: null, media: null, status: "done", runId: "00000000-0000-4000-8000-00000000000a",
+    total: 12, done: 12, remaining: 0, issues: 0, progress: null, spentMpt: 3000, error: null, ...extra,
+  });
+  it("卡上写为什么要写、哪些不动", () => {
+    const beat = (why: "none" | "stale" | "redo") => ({ shotId: "s", beatId: why, label: "", why });
+    expect(promptsWhyText({ beats: [beat("none"), beat("none"), beat("stale")] })).toBe("2 拍还没有 · 1 拍写好后剧本又改过");
+    expect(promptsWhyText({ beats: [beat("redo")] })).toBe("1 拍重写");
+    expect(promptsKeptText({ own: 2, fresh: 3 })).toBe("另有 2 拍是你自己写的、3 拍已由 AI 写好，保持不变。");
+    expect(promptsKeptText({ own: 0, fresh: 0 })).toBe("");
+  });
+  it("结果一句话:写完、没写完、停止、一拍都没写成", () => {
+    expect(promptsResultText(state({ status: "running", done: 5, remaining: 7 }), pts)).toBe("已写 5 / 12 拍 · 花了 3 点");
+    expect(promptsResultText(state(), pts)).toBe("写好 12 拍，已放进改动卡片，应用后写进作品。花了 3 点。");
+    expect(promptsResultText(state({ done: 5, remaining: 7, error: "点数不够" }), pts)).toBe("写好 5 拍，已放进改动卡片，还有 7 拍没写（点数不够）。要接着写，跟小秘书说一声，只会写剩下的。花了 3 点。");
+    expect(promptsResultText(state({ status: "stopped", done: 1, remaining: 11 }), pts)).toMatch(/^已停止：写好 1 拍/);
+    expect(promptsResultText(state({ status: "failed", done: 0, remaining: 12, spentMpt: 0, error: "渠道没响应" }), pts)).toBe("出错了：渠道没响应。没有写成。没花点数。");
+    expect(promptsResultText(state({ done: 0, remaining: 0, spentMpt: 0 }), pts)).toBe("这些拍已经不用写了。没花点数。");
+  });
+  it("出确认卡的那一步说的话算回答,不收进读取进度;别的工具之前的过渡话照旧收起", () => {
+    const action: AssistantActionProposal = { kind: "prompts_write", shots: [], beats: [], own: 0, fresh: 0, count: 1, estimateMpt: 1, pool: null, short: false };
+    const read = msg(2, "assistant", { text: "先看一下", tools: [{ callId: "r1", name: "shot_get", label: "看分镜", summary: "ok", isError: false }] as never });
+    const card = msg(3, "assistant", { text: "先写提示词，后面还有定妆照和首帧。", tools: [{ callId: "p1", name: "prompts_write", label: "批量写视频提示词", summary: "等你确认", isError: false, action }] as never });
+    expect(replyTexts([read, card])).toEqual(["先写提示词，后面还有定妆照和首帧。"]);
+    expect(toolRows([read, card]).map((r) => r.note)).toEqual(["先看一下", null]);
+  });
+  it("确认卡执行的那一轮改出的卡片,归到出卡的那一问,之后又说话也不挪走", () => {
+    const tool = { callId: "p1", name: "prompts_write", label: "批量写视频提示词", summary: "等你确认", isError: false };
+    const turns = groupTurns([msg(1, "user", { runId: "run-1" }), msg(2, "assistant", { runId: "run-1", tools: [tool] as never }), msg(3, "user", { runId: "run-2" }), msg(4, "assistant", { runId: "run-2" })]);
+    const byTurn = cardsByTurn(turns, [changeset({ id: "a", runId: state().runId })], [state()]);
+    expect(byTurn.get(turns[0]!.key)!.map((c) => c.id)).toEqual(["a"]);
   });
 });
