@@ -946,12 +946,14 @@ function handOver(state: EngineState, bundle: PlayBundle, line: PlayStoryline): 
   return settle(state, bundle, { route: true }) ?? arriveAtRoute(state, bundle);
 }
 
-/** 这条连线是不是「本章结束」:无条件地接到另一章(本局还没去过)的开头 */
-export function endsChapter(state: EngineState, bundle: PlayBundle, line: PlayStoryline, fromShot: string, edge: { guard?: Condition }, target: string): boolean {
+/**
+ * 这条连线是不是「本章结束」:无条件地接到另一章的开头。那一章这局去没去过都算:
+ * 原来一章接一章的连线留着,玩家先去了后面那章再回头走完这一章时,不能顺着老连线又玩一遍
+ */
+export function endsChapter(bundle: PlayBundle, line: PlayStoryline, fromShot: string, edge: { guard?: Condition }, target: string): boolean {
   if (!line.route || edge.guard) return false;
   const to = bundle.shots[target]?.chapter;
-  if (!to || to === bundle.shots[fromShot]?.chapter || entryOf(line, to) !== target) return false;
-  return !visitedChapters(state, bundle).includes(to);
+  return to !== undefined && to !== bundle.shots[fromShot]?.chapter && entryOf(line, to) === target;
 }
 
 /** 进入剧情线:定位 start 节点的出边(按序求守卫)→ 进首镜 */
@@ -1054,7 +1056,7 @@ function routeFromShot(
   if (!edge) return (line.route && handOver(state, bundle, line)) || deadEnd(); // 死胡同(组装期校验应已拦截):按到达结局处理,避免玩家卡死
   const target = line.graph.nodes.find((n) => n.id === edge.to)!;
   if (target.kind === "start") return deadEnd(); // 回到 start 无意义,同样按死胡同处理
-  if (endsChapter(state, bundle, line, shotId, edge, target.shot)) return handOver(state, bundle, line) ?? deadEnd();
+  if (endsChapter(bundle, line, shotId, edge, target.shot)) return handOver(state, bundle, line) ?? deadEnd();
   return advanceTo(state, bundle, storylineId, target.shot);
 }
 
@@ -1194,7 +1196,7 @@ export function peekNextBeat(
   const edge = pickEdge(line, node.id, state.vars);
   const target = edge ? line.graph.nodes.find((n) => n.id === edge.to)! : undefined;
   if (target?.kind === "start") return null;
-  if (edge && target && !endsChapter(state, bundle, line, shotId, edge, target.shot)) return beatViewOf(bundle, target.shot, 0);
+  if (edge && target && !endsChapter(bundle, line, shotId, edge, target.shot)) return beatViewOf(bundle, target.shot, 0);
   // 本章结束:只有一章可去时就是那一章;要玩家选的,由 peekRoute 给各章的开头
   const ahead = peekRoute(state, bundle);
   return ahead.length === 1 ? ahead[0]! : null;

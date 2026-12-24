@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { varKeyOf, type Beat, type ChoiceCard, type GraphEdge } from "@actiwave/dsl";
 import { analyzePaths, type PathReport } from "./paths";
-import { routePlayProblems, routeSummary } from "./play-check";
+import { bundleProblems, routePlayProblems, routeSummary, spanPhrase } from "./play-check";
 import type { PlayBundle, PlayRoute, PlayShot, PlayStoryline } from "./engine";
 
 const beat = (id: string): Beat => ({
@@ -275,6 +275,13 @@ describe("路径表:章节路线", () => {
     expect([never.open, never.entered]).toEqual([0, 0]);
   });
 
+  it("画布上接到下一章的连线交给路线以后不走:单独标出来,不算没人走过", () => {
+    const b = voyage();
+    b.storylines[0]!.graph.edges.push({ from: "n_a1", to: "n_d1" }, { from: "n_b1", to: "n_f1", guard: { var: "trust", op: "gte", value: 9 } });
+    const r = analyzePaths(b);
+    expect(r.edges.map((e) => [`${e.fromShot ?? "s"}>${e.toShot}`, !!e.byRoute, e.taken > 0])).toEqual([["s>a1", false, true], ["a1>d1", true, false], ["b1>f1", false, false]]);
+  });
+
   it("走完一章却哪儿都去不了:停在哪一章、差哪几处、当时的变量", () => {
     // E 也要信任 ≥ 1,而 B、C、D 可以一次都不帮
     const b = voyage();
@@ -284,6 +291,13 @@ describe("路径表:章节路线", () => {
     expect(r.outcomes.dead_end).toBeGreaterThan(0);
     expect(r.stalls.map((s) => [s.chapter, s.locked])).toContainEqual(["c", ["f", "e"]]);
     expect(r.stalls[0]!.vars["$global.trust"]).toMatchObject({ min: 0, max: 0 });
+  });
+
+  it("变量在玩家那里可能是多少的说法", () => {
+    expect(spanPhrase("信任", { values: [0, 1, 3], min: 0, max: 3 })).toBe("信任可能是 0 到 3");
+    expect(spanPhrase("信任", { values: [0], min: 0, max: 0 })).toBe("信任只能是 0");
+    expect(spanPhrase("信任", { values: [0, 1], min: 0, max: 1 }, true)).toBe("信任 0 到 1");
+    expect([spanPhrase("救过人", { values: [true] }), spanPhrase("救过人", { values: [false] }), spanPhrase("救过人", { values: [true, false] })]).toEqual(["救过人", "没有救过人", null]);
   });
 
   it("发布前说人话:够不到的条件、可能哪儿都去不了;都没问题时没有话", () => {
@@ -297,6 +311,9 @@ describe("路径表:章节路线", () => {
 
     const shut = voyage();
     shut.storylines[0]!.route!.stops.find((s) => s.chapter === "e")!.condition = { var: "trust", op: "gte", value: 1 };
+    expect(bundleProblems(shut)).toEqual({ loose: [], route: [] });
+    const cut = voyage({ links: [{ from: "a", to: "d" }, { from: "d", to: "e" }] });
+    expect(bundleProblems(cut).route.map((p) => p.title)).toEqual(["「B」谁也进不去", "「C」谁也进不去", "「F」谁也进不去"]);
     expect(say(shut)[0]).toEqual(["走完「C」可能一章都打不开", "「F」「E」都有条件，trust 0 的玩家哪儿都去不了。至少留一处不带条件。", "去放开一处", { kind: "route", storyline: "main", chapter: "f" }]);
   });
 });

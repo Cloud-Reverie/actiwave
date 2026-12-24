@@ -3,7 +3,7 @@
  * 规则只有一套,在 validate.ts;这里只负责把一条校验结果翻成人话并认出位置。没有专门写法的,退回「位置 + 原来的说明」。
  * 另外找出「走到这里就断了」的分镜(validateProject 不拦:草稿可以先玩到断的地方)。
  */
-import { activeRoute, chapterExits, directJumps, routeCycles, routeEntries, routeHops, routeNeighbors, startChapter } from "./route";
+import { activeRoute, chapterExits, directJumps, routeCycles, routeEntries, routeHops, routeNeighbors, startChapter, type RouteShot } from "./route";
 import type { ChapterRoute, Graph, Project, Shot } from "./types";
 import { lineGotos, reachableShots, type ValidationIssue } from "./validate";
 
@@ -201,7 +201,9 @@ export function deadEnds(input: DeadEndInput): PlayProblem[] {
 }
 
 /** 找章节路线问题要用的最少内容 */
-export interface RouteInput extends DeadEndInput {
+export interface RouteInput {
+  storylines: DeadEndInput["storylines"];
+  shots: ReadonlyArray<RouteShot & { id: string }>;
   chapters?: ReadonlyArray<{ id: string; title: string }>;
 }
 

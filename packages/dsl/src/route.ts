@@ -5,7 +5,7 @@
  * - 开放:走完一章(离开它),路线上接在后面的章就开;前面有几章的,缺省走完任意一章即可(RouteStop.open)。
  * - 去过:每章一局去一次。
  * - 错过:进了某一章,路线上排在它前面、还没去的章就关了。
- * - 本章结束:一幕走完没有下一幕(也不是结局),或者下一条连线无条件地接到另一章的开头。
+ * - 本章结束:一幕走完没有下一幕(也不是结局),或者下一条连线无条件地接到另一章的开头(那一章去没去过都算)。
  *   带守卫的连线、选项直接跳去别的章,是剧情自己决定的去向,照旧直接走过去,不出选路页。
  */
 import type { ChapterRoute, Condition, Graph, RouteStop } from "./types";
@@ -284,7 +284,7 @@ export function routeGraph(graph: Graph, route: RouteShape | undefined, shotOf: 
 
 /**
  * 第一次打开时的路线:这条线上有幕的章都在,按现在的走法连好(无条件地接到下一章的连线),玩起来和原来一样。
- * 往回接的、会绕成圈的不连(那是倒叙,照旧按剧情走)。还没人接的章接在它前一章后面,前提是前一章还没有下一章。
+ * 往回接的、会绕成圈的不连(每章一局去一次,回不去)。还没人接的章接在它前一章后面,前提是前一章还没有下一章。
  */
 export function defaultRoute(graph: Graph, chapterIds: readonly string[], shotOf: RouteShotOf): ChapterRoute {
   const stops = chapterIds.filter((c) => chapterShots(graph, c, shotOf).length > 0).map((chapter): RouteStop => ({ chapter }));

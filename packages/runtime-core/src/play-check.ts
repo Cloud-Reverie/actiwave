@@ -2,7 +2,7 @@
  * 路径表算完之后才知道的问题(ADR-095):章节路线上永远打不开的章、走完一章却哪儿都去不了。
  * 只看怎么接的问题(没有开头、绕成圈)不用算路径,在 dsl 的 routeProblems。
  */
-import { routeNeighbors, varKeyOf, type Condition, type PlayProblem, type VarValue } from "@actiwave/dsl";
+import { deadEnds, routeNeighbors, routeProblems, varKeyOf, type Condition, type PlayProblem, type VarValue } from "@actiwave/dsl";
 import type { PlayBundle, PlayStoryline } from "./engine";
 import type { PathReport, VarSpan } from "./paths";
 
@@ -23,6 +23,17 @@ export function spanText(span: VarSpan | undefined): string {
   return span.values.map(one).join("、") || "—";
 }
 
+/**
+ * 一个变量在玩家那里可能是什么,写成半句话:「信任可能是 0 到 3」「救过采珠人」「没有救过采珠人」;
+ * brief 只写名字和值:「信任 0 到 3」。是和否都有的说不出什么,为 null
+ */
+export function spanPhrase(name: string, span: VarSpan, brief = false): string | null {
+  if (span.values.some((v) => typeof v === "boolean")) return span.values.length > 1 ? null : span.values[0] ? name : `没有${name}`;
+  if (brief) return `${name} ${spanText(span)}`;
+  const one = span.min !== undefined ? span.min === span.max : span.values.length === 1;
+  return `${name}${one ? "只能是" : "可能是"} ${spanText(span)}`;
+}
+
 /** 只比一个数的条件 */
 function numberNeed(cond: Condition | undefined): { key: string; op: "gte" | "gt" | "lte" | "lt"; value: number } | null {
   if (!cond) return null;
@@ -33,13 +44,21 @@ function numberNeed(cond: Condition | undefined): { key: string; op: "gte" | "gt
 
 const SYMBOL = { gte: "≥", gt: ">", lte: "≤", lt: "<" } as const;
 
+/** 不用算路径就看得出来的、还没接完的地方:断头、没接好的选项、章节路线怎么接的问题。试玩与发布前检查用 */
+export function bundleProblems(bundle: PlayBundle): { loose: PlayProblem[]; route: PlayProblem[] } {
+  // 发布包里只有打开了的路线
+  const storylines = bundle.storylines.map(({ route, ...line }) => ({ ...line, ...(route ? { route: { ...route, on: true } } : {}) }));
+  const input = { storylines, shots: Object.values(bundle.shots), ...(bundle.chapters ? { chapters: bundle.chapters } : {}) };
+  return { loose: deadEnds(input), route: routeProblems(input) };
+}
+
 export function routePlayProblems(bundle: PlayBundle, report: PathReport): PlayProblem[] {
   // 没算完时说不准,不拦
   if (report.truncated) return [];
   const names = new Map(bundle.codex.map((e) => [e.id, e.name]));
   const varName = new Map(bundle.variables.map((v) => [varKeyOf(v.entity, v.key), variableTitle(v, (id) => names.get(id))]));
   const titleOf = (id: string) => quote(bundle.chapters?.find((c) => c.id === id)?.title ?? "这一章");
-  const spans = (vars: Record<string, VarSpan>) => Object.entries(vars).map(([k, s]) => `${varName.get(k) ?? k} ${spanText(s)}`).join("、");
+  const spans = (vars: Record<string, VarSpan>) => Object.entries(vars).flatMap(([k, s]) => spanPhrase(varName.get(k) ?? k, s, true) ?? []).join("、");
   const out: PlayProblem[] = [];
   for (const line of bundle.storylines) {
     if (!line.route) continue;
@@ -77,7 +96,7 @@ export function routePlayProblems(bundle: PlayBundle, report: PathReport): PlayP
         stall.locked.length
           ? {
               title: `走完${at}可能一章都打不开`,
-              detail: `${stall.locked.map(titleOf).join("")}都有条件，${spans(stall.vars) || "有些"} 的玩家哪儿都去不了。至少留一处不带条件。`,
+              detail: `${stall.locked.map(titleOf).join("")}${stall.locked.length > 1 ? "都" : ""}有条件，${spans(stall.vars) || "有些"}${/\d$/.test(spans(stall.vars)) ? " " : ""}的玩家哪儿都去不了。至少留一处不带条件。`,
               action: "去放开一处",
               target: to(stall.locked[0]),
             }

@@ -21,6 +21,7 @@ import {
   nodeOfShot,
   optionOpen,
   pickEdge,
+  playGraph,
   routeView,
   transition,
   visitedChapters,
@@ -109,6 +110,8 @@ export interface EdgeCoverage {
   toShot?: string;
   label?: string;
   guarded: boolean;
+  /** 本章结束那一幕接到下一章的连线:打开章节路线后,下一章去哪由路线定,这条线不走 */
+  byRoute?: true;
   /** 有几种走法走过这条连线(只算到这里为止的选择) */
   taken: number;
 }
@@ -340,8 +343,9 @@ export function analyzePaths(bundle: PlayBundle, opts: PathOptions = {}): PathRe
     const n = line.graph.nodes.find((x) => x.id === nodeId);
     return n && n.kind !== "start" ? n.shot : undefined;
   };
-  const edges: EdgeCoverage[] = bundle.storylines.flatMap((line) =>
-    line.graph.edges.map((e, index) => ({
+  const edges: EdgeCoverage[] = bundle.storylines.flatMap((line) => {
+    const walked = new Set(playGraph(bundle, line).edges);
+    return line.graph.edges.map((e, index) => ({
       storylineId: line.id,
       index,
       from: e.from,
@@ -350,9 +354,10 @@ export function analyzePaths(bundle: PlayBundle, opts: PathOptions = {}): PathRe
       toShot: nodeShot(line, e.to),
       ...(e.label ? { label: e.label } : {}),
       guarded: !!e.guard,
+      ...(walked.has(e) ? {} : { byRoute: true as const }),
       taken: 0,
-    })),
-  );
+    }));
+  });
   const edgeOf = new Map(edges.map((e) => [`${e.storylineId}#${e.index}`, e]));
   const endings: EndingCoverage[] = bundle.storylines.flatMap((line) =>
     line.graph.nodes.flatMap((n) => (n.kind === "ending" ? [{ storylineId: line.id, shot: n.shot, title: bundle.shots[n.shot]?.title, reached: 0 }] : [])),
@@ -438,7 +443,7 @@ export function analyzePaths(bundle: PlayBundle, opts: PathOptions = {}): PathRe
     if (!line || !node || node.kind === "ending") return undefined;
     const edge = pickEdge(line, node.id, vars);
     const target = edge ? nodeShot(line, edge.to) : undefined;
-    if (line.route && (!edge || (target && endsChapter(before, bundle, line, before.position!.shot, edge, target)))) return undefined;
+    if (line.route && (!edge || (target && endsChapter(bundle, line, before.position!.shot, edge, target)))) return undefined;
     return edge ? `${line.id}#${line.graph.edges.indexOf(edge)}` : undefined;
   };
 

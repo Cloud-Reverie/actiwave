@@ -160,6 +160,17 @@ describe("章节路线(ADR-095)", () => {
     expect(kinds(play(jump, [A, A, { type: "SELECT_OPTION", optionId: "o" }, C])).slice(2)).toEqual(["SHOW_CHOICES", "recap:a:next", "beat:d1"]);
   });
 
+  it("留着的老连线不会让人又玩一遍去过的章:先去采珠场,再走森林、沉船,走完沉船去的是亚特兰蒂斯", () => {
+    const old = bundle(voyage(), [{ from: "n_a2", to: "n_b1" }, { from: "n_b1", to: "n_c1" }, { from: "n_c1", to: "n_d1" }, { from: "n_d1", to: "n_lib1" }]);
+    const steps = play(old, [A, A, C, go("d"), A, go("b"), A]);
+    expect(states(last(play(old, [A, A, C, go("d"), A])))).toMatchObject({ b: "open", d: "visited", e: "open" });
+    // 走完森林:沉船、亚特兰蒂斯、图书室(攒够 2 点信任)都能去
+    expect(states(last(steps))).toMatchObject({ c: "open", lib: "open", e: "open" });
+    const wreck = last(play(old, [go("c"), A], last(steps)));
+    expect(wreck.commands[0]!.type).toBe("SHOW_ROUTE");
+    expect(states(wreck)).toMatchObject({ d: "visited", e: "open" });
+  });
+
   it("一章都去不了:草稿里按断头路处理,不会卡在空的选路页;没定开头的章不出现", () => {
     expect(kinds(play(bundle(voyage({ links: [] })), [A, A])).at(-1)).toBe("END");
     const route = voyage();
