@@ -13,13 +13,14 @@ import { db } from "../../infra/db/client";
 import { ChangesetService } from "./changesets";
 import { threadView } from "./views";
 
-const GROUP_KIND = { shot: "分镜", codex: "设定", project: "作品信息", graph: "剧情图", l10n: "译文" } as const;
+const GROUP_KIND = { shot: "分镜", codex: "设定", project: "作品信息", graph: "剧情图", route: "章节路线", l10n: "译文" } as const;
 
 /** 一批改动收成一句:「分镜「雾夜现场」：台词、情节描述；作品信息：简介」,多于两组的说「等 N 组」 */
 export function changeSummary(items: { group: { res: keyof typeof GROUP_KIND; title: string }; field: string }[]): string {
   const groups: { label: string; fields: string[] }[] = [];
   for (const item of items) {
-    const label = item.group.res === "project" ? GROUP_KIND.project : `${GROUP_KIND[item.group.res]}「${item.group.title}」`;
+    // 章节路线那一组的名字里已经写了「章节路线」
+    const label = item.group.res === "project" ? GROUP_KIND.project : item.group.res === "route" ? item.group.title : `${GROUP_KIND[item.group.res]}「${item.group.title}」`;
     const g = groups.find((x) => x.label === label);
     if (!g) groups.push({ label, fields: [item.field] });
     else if (!g.fields.includes(item.field)) g.fields.push(item.field);

@@ -20,6 +20,8 @@ export function problemHref(projectId: string, target: PlayProblem["target"]): s
       return base;
     case "chapters":
       return `${base}/graph?panel=chapters`;
+    case "route":
+      return `${base}/route${query({ storyline: target.storyline, chapter: target.chapter })}`;
   }
 }
 

@@ -16,7 +16,7 @@ import { Select } from "@/components/select";
 import { AiDraftButton, AiDraftPreview, useAiDraft } from "@/components/ai-draft";
 import { waitAudioUrl } from "@/components/voice-picker";
 import { ConditionEditor } from "./condition-editor";
-import { chapterOrdinal, conditionText, quoteVoiceStatus, speakersWithoutFallback } from "./chapter-view";
+import { chapterOrdinal, conditionText, quoteVoiceStatus, speakersWithoutFallback, type ChapterNames } from "./chapter-view";
 
 const MAX_EVENT = 60;
 const MAX_QUOTE = 120;
@@ -101,7 +101,8 @@ export type RecapVoices = ReturnType<typeof useRecapVoices>;
 export function RecapEditor({
   projectId,
   chapter,
-  index,
+  chapters,
+  heading,
   saved,
   entities,
   variables,
@@ -111,8 +112,10 @@ export function RecapEditor({
 }: {
   projectId: string;
   chapter: Chapter;
-  /** 章序(从 0 起) */
-  index: number;
+  /** 条件里能写「去过某章」的章 */
+  chapters: ChapterNames;
+  /** 顶上怎么叫这一章(带不带第几章看这条线有没有章节路线) */
+  heading: string;
   /** 章节面板没有未保存的改动(配音与 AI 起草都按已保存的内容) */
   saved: boolean;
   entities: CodexEntityInfo[];
@@ -175,7 +178,7 @@ export function RecapEditor({
           ← 章节列表
         </button>
         <strong>
-          {chapterOrdinal(index + 1)}　{chapter.title} · 结算
+          {heading} · 结算
         </strong>
       </div>
       <p className="graph-panel-hint">
@@ -206,7 +209,7 @@ export function RecapEditor({
               <div key={i} className="ai-draft-field">
                 <span className="ai-draft-label">
                   {nameOf(q.speaker)}
-                  {q.condition ? ` · 当 ${conditionText(q.condition, entityName)}` : " · 兜底"}
+                  {q.condition ? ` · 当 ${conditionText(q.condition, entityName, chapters)}` : " · 兜底"}
                 </span>
                 <span className="ai-draft-value">{q.text}</span>
               </div>
@@ -276,6 +279,7 @@ export function RecapEditor({
                       value={r.q.condition}
                       variables={variables}
                       entityName={entityName}
+                      chapters={chapters}
                       removeTitle="去掉条件（这条变成兜底评语）"
                       addPlaceholder="不带条件（兜底）；选变量加条件…"
                       onChange={(condition: Condition | undefined) => updateQuote(r.i, { condition })}

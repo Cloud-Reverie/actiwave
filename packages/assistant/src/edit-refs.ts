@@ -135,16 +135,21 @@ export function variableOrThrow(project: Project, ref: string): VariableDecl {
 const VarValue = z.union([z.number(), z.boolean(), z.string().max(200)]);
 const OPS = ["eq", "ne", "gt", "gte", "lt", "lte"] as const;
 
-export const CondLeafInput = z.object({
+const VarLeafInput = z.object({
   var: z.string().min(1).max(100).describe("变量名;人物变量写成「人物名.变量名」"),
   op: z.enum(OPS).describe("eq 等于、ne 不等于、gt 大于、gte 大于等于、lt 小于、lte 小于等于"),
   value: VarValue,
 }).strict();
+const VisitedLeafInput = z.object({
+  visited: z.string().min(1).max(100).describe("章节名:玩家这一局去过这一章(打开了章节路线的作品用)"),
+  value: z.boolean().default(true).describe("true = 去过(默认),false = 没去过"),
+}).strict();
+export const CondLeafInput = z.union([VarLeafInput, VisitedLeafInput]);
 
 export const ConditionInput = z.object({
   match: z.enum(["all", "any"]).optional().describe("all = 下面的都满足(默认),any = 满足一个就行"),
   when: z.array(CondLeafInput).min(1).max(8),
-}).strict().describe("条件:变量满足什么时成立");
+}).strict().describe("条件:变量满足什么、去过或没去过哪一章时成立");
 export type ConditionInput = z.infer<typeof ConditionInput>;
 
 export const EffectInput = z.object({
@@ -162,6 +167,7 @@ function valueOrThrow(project: Project, decl: VariableDecl, value: unknown, what
 
 export function conditionOrThrow(project: Project, input: ConditionInput): Condition {
   const leaves: Condition[] = input.when.map((l) => {
+    if ("visited" in l) return { visited: chapterOrThrow(project, l.visited).id, value: l.value };
     const decl = variableOrThrow(project, l.var);
     valueOrThrow(project, decl, l.value, "条件里");
     if (decl.type !== "number" && !["eq", "ne"].includes(l.op)) throw new ToolInputError(`变量「${variableLabel(project, decl)}」不是数字,只能用 eq 或 ne 比较。`);

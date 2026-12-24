@@ -3,7 +3,8 @@
  * 纯函数:API 保存路径与编辑器共用——不合法的内容进不了库,编辑器保存前红色提示。
  */
 import { displayVar, extractMentions } from "./types";
-import type { Chapter, Condition, EntityCard, Graph, Project, Shot, VariableDecl } from "./types";
+import type { Chapter, ChapterRoute, Condition, EntityCard, Graph, Project, Shot, Storyline, VariableDecl } from "./types";
+import { activeRoute, routeHops, type RouteShot } from "./route";
 
 export interface ValidationIssue {
   /** 出错位置:表名/节点 id/边 from→to 等人话 */
@@ -25,6 +26,11 @@ export function varKeyOf(entity: string | undefined, key: string): string {
   return `${entity ?? GLOBAL_SCOPE}.${key}`;
 }
 
+/** 「去过某章」在引擎的变量表里的键(ADR-097);和 $global 一样,不会与实体变量撞 */
+export function visitKeyOf(chapterId: string): string {
+  return `$visited.${chapterId}`;
+}
+
 /** 求值类型兼容:守卫比较值与声明类型一致(add 效果仅 number) */
 function typeOf(v: unknown): "number" | "boolean" | "string" | "unknown" {
   if (typeof v === "number") return "number";
@@ -33,23 +39,31 @@ function typeOf(v: unknown): "number" | "boolean" | "string" | "unknown" {
   return "unknown";
 }
 
-/** 遍历条件树,收集叶子(带路径) */
-interface CondLeaf {
-  var?: string;
-  entity?: string;
-  op?: string;
-  value?: unknown;
-}
-function walkCondition(cond: Condition, path: string, visit: (leaf: CondLeaf, path: string) => void): void {
+/** 遍历条件树的叶子(带路径) */
+export function walkCondition(cond: Condition, path: string, visit: (leaf: Condition, path: string) => void): void {
   if ("all" in cond && cond.all) {
     cond.all.forEach((c, i) => walkCondition(c, `${path}.all[${i}]`, visit));
   } else if ("any" in cond && cond.any) {
     cond.any.forEach((c, i) => walkCondition(c, `${path}.any[${i}]`, visit));
   } else if ("not" in cond && cond.not) {
     walkCondition(cond.not, `${path}.not`, visit);
-  } else if ("var" in cond && cond.var) {
-    visit(cond as CondLeaf, path);
+  } else if (cond.var || cond.visited) {
+    visit(cond, path);
   }
+}
+
+/** 条件里引用得到什么;chapterIds 不传 = 不查「去过某章」(保存图和路线时:章删掉了还存得下,到发布时再拦) */
+interface CondRefs {
+  vars: Map<string, VariableDecl>;
+  chapterIds?: ReadonlySet<string>;
+}
+
+/** 检查一个条件引用的变量与章节 */
+function checkCondition(cond: Condition, refs: CondRefs, issues: ValidationIssue[], at: string): void {
+  walkCondition(cond, at, (leaf, path) => {
+    if (leaf.var) checkVarRef(refs.vars, issues, leaf.var, leaf.value, leaf.op, path, leaf.entity);
+    else if (leaf.visited && refs.chapterIds && !refs.chapterIds.has(leaf.visited)) issues.push({ at: path, message: `条件里要去过的章节 "${leaf.visited}" 不存在` });
+  });
 }
 
 /** 检查一处 var 引用(存在性 + 类型匹配)——模块级:项目校验与图校验共用 */
@@ -80,6 +94,7 @@ export function validateProject(project: Project): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
   const entityIds = new Set(project.codex.map((c) => c.id));
   const shotById = new Map(project.shots.map((s) => [s.id, s]));
+  const chapterIds = new Set((project.chapters ?? []).map((c) => c.id));
 
   // ---------- 1. 变量声明自洽((entity ?? 全局, key) 联合唯一 + 实体引用存在) ----------
   const vars = new Map<string, VariableDecl>();
@@ -207,7 +222,7 @@ export function validateProject(project: Project): ValidationIssue[] {
   // ---------- 5. 每条剧情流各校验:图结构(存在性用项目全集)+ 线内选择卡(goto 限本线镜集合) ----------
   const allShotIds = new Set(shotById.keys());
   for (const line of project.storylines) {
-    checkGraph(line.graph, { vars, shotIds: allShotIds, atPrefix: `storylines.${line.id}` }, issues);
+    checkGraph(line.graph, { vars, chapterIds, shotIds: allShotIds, atPrefix: `storylines.${line.id}` }, issues);
     const lineShots = new Set(
       line.graph.nodes.filter((n) => n.kind === "shot" || n.kind === "ending").map((n) => n.shot),
     );
@@ -215,7 +230,7 @@ export function validateProject(project: Project): ValidationIssue[] {
       const shot = shotById.get(shotId);
       if (!shot) continue;
       issues.push(
-        ...checkShotChoices(shot, { vars, shotIds: lineShots }).map((iss) => ({
+        ...checkShotChoices(shot, { vars, chapterIds, shotIds: lineShots }).map((iss) => ({
           ...iss,
           at: `storylines.${line.id}.shots.${shot.id}.${iss.at}`,
         })),
@@ -224,7 +239,6 @@ export function validateProject(project: Project): ValidationIssue[] {
   }
 
   // ---------- 6. 结局信息(ADR-063):关键选择所在分镜须在结局所在的某条剧情流里从开始可达 ----------
-  const gotosOf = (shotId: string) => (shotById.get(shotId)?.choices ?? []).flatMap((c) => c.options.flatMap((o) => (o.goto ? [o.goto] : [])));
   for (const shot of project.shots) {
     const hintShot = shot.ending?.hintShot;
     if (!hintShot) continue;
@@ -238,28 +252,45 @@ export function validateProject(project: Project): ValidationIssue[] {
       continue;
     }
     const lines = project.storylines.filter((l) => l.graph.nodes.some((n) => n.kind === "ending" && n.shot === shot.id));
-    if (lines.length > 0 && !lines.some((l) => reachableShots(l.graph, gotosOf).has(hintShot))) {
+    if (lines.length > 0 && !lines.some((l) => reachableShots(l.graph, lineGotos(l, shotById)).has(hintShot))) {
       issues.push({ at, message: `关键选择所在分镜 "${hintShot}" 在结局所在的剧情流里从开始走不到` });
     }
   }
 
   // ---------- 7. 章节(ADR-064 D5、D6):章节自身 + 分镜归章引用(覆盖检查只在发布时做,见 chapterCoverageIssues) ----------
   issues.push(...checkChapters(project.chapters ?? [], { codex: project.codex, vars, entityNames }));
-  const chapterIds = new Set((project.chapters ?? []).map((c) => c.id));
   for (const shot of project.shots) {
     if (shot.chapter && !chapterIds.has(shot.chapter)) {
       issues.push({ at: `shots.${shot.id}.chapter`, message: `所属章节 "${shot.chapter}" 不存在` });
     }
   }
 
+  // ---------- 8. 章节路线(ADR-097):开启条件引用的变量(关着的路线不查;走不走得通见 routeProblems 与引擎的路线检查) ----------
+  for (const line of project.storylines) {
+    const route = activeRoute(line.route);
+    if (route) issues.push(...checkRouteConditions(route, { vars, chapterIds }, `storylines.${line.id}.route`));
+  }
+
   return issues;
 }
 
-/** 一个条件里引用的变量都已声明、比较值与算子和声明的类型相符(AI 起草的评语条件用,ADR-064 E3) */
-export function validateCondition(cond: Condition, variables: VariableDecl[], at = "condition"): ValidationIssue[] {
-  const vars = new Map(variables.map((v) => [varKeyOf(v.entity, v.key), v]));
+function checkRouteConditions(route: ChapterRoute, refs: CondRefs, at: string): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
-  walkCondition(cond, at, (leaf, path) => checkVarRef(vars, issues, leaf.var!, leaf.value, leaf.op, path, leaf.entity));
+  for (const s of route.stops) {
+    if (s.condition) checkCondition(s.condition, refs, issues, `${at}.stops.${s.chapter}`);
+  }
+  return issues;
+}
+
+/** 保存章节路线时查的:开启条件引用的变量须已声明且类型相符(断头的连线、已删的章由 cleanRoute 去掉);给了 chapterIds 时连「去过某章」的章在不在一起查 */
+export function validateRoute(route: ChapterRoute, variables: VariableDecl[], chapterIds?: ReadonlySet<string>): ValidationIssue[] {
+  return checkRouteConditions(route, { vars: new Map(variables.map((v) => [varKeyOf(v.entity, v.key), v])), ...(chapterIds ? { chapterIds } : {}) }, "route");
+}
+
+/** 一个条件里引用的变量都已声明、比较值与算子和声明的类型相符(AI 起草的评语条件用,ADR-064 E3) */
+export function validateCondition(cond: Condition, variables: VariableDecl[], at = "condition", chapterIds?: ReadonlySet<string>): ValidationIssue[] {
+  const issues: ValidationIssue[] = [];
+  checkCondition(cond, { vars: new Map(variables.map((v) => [varKeyOf(v.entity, v.key), v])), ...(chapterIds ? { chapterIds } : {}) }, issues, at);
   return issues;
 }
 
@@ -281,6 +312,7 @@ function checkChapters(
   ctx: { codex: EntityCard[]; vars: Map<string, VariableDecl>; entityNames: Set<string> },
 ): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
+  const chapterIds = new Set(chapters.map((c) => c.id));
   const checkMentions = (text: string, at: string): void => {
     for (const token of extractMentions(text)) {
       if (!ctx.entityNames.has(token)) issues.push({ at, message: `@"${token}" 不在设定集中(引用实体名或 slug)` });
@@ -299,19 +331,21 @@ function checkChapters(
       if (!ent) issues.push({ at: qat, message: `评语的说话人 "${q.speaker}" 不在设定集中` });
       else if (ent.type !== "character") issues.push({ at: qat, message: `评语只能由人物来说("${ent.name}" 是 ${ent.type})` });
       checkMentions(q.text, `${qat}.text`);
-      if (q.condition) {
-        walkCondition(q.condition, `${qat}.condition`, (leaf, leafPath) => {
-          checkVarRef(ctx.vars, issues, leaf.var!, leaf.value, leaf.op, leafPath, leaf.entity);
-        });
-      }
+      if (q.condition) checkCondition(q.condition, { vars: ctx.vars, chapterIds }, issues, `${qat}.condition`);
     });
   }
   return issues;
 }
 
 /** 选择卡选项跳转目标(结构可达性用;不求条件) */
-function gotosIn(shot: Shot | undefined): string[] {
+function gotosIn(shot: RouteShot | undefined): string[] {
   return (shot?.choices ?? []).flatMap((c) => c.options.flatMap((o) => (o.goto ? [o.goto] : [])));
+}
+
+/** 一条线上从一幕能接着去哪几幕(图边之外的):选项跳转,加上章节路线从本章结束处接到的下几章开头 */
+export function lineGotos(line: Pick<Storyline, "graph" | "route">, shotById: ReadonlyMap<string, RouteShot>): (shotId: string) => string[] {
+  const hops = routeHops(line.graph, activeRoute(line.route), (id) => shotById.get(id));
+  return (id) => [...gotosIn(shotById.get(id)), ...(hops.get(id) ?? [])];
 }
 
 /**
@@ -322,11 +356,10 @@ function gotosIn(shot: Shot | undefined): string[] {
 export function chapterCoverageIssues(project: Project): ValidationIssue[] {
   if (!project.chapters?.length) return [];
   const shotById = new Map(project.shots.map((s) => [s.id, s]));
-  const gotosOf = (id: string) => gotosIn(shotById.get(id));
   const issues: ValidationIssue[] = [];
   const reported = new Set<string>();
   for (const line of project.storylines) {
-    for (const shotId of reachableShots(line.graph, gotosOf)) {
+    for (const shotId of reachableShots(line.graph, lineGotos(line, shotById))) {
       const shot = shotById.get(shotId);
       if (!shot || shot.chapter || reported.has(shotId)) continue;
       reported.add(shotId);
@@ -338,7 +371,7 @@ export function chapterCoverageIssues(project: Project): ValidationIssue[] {
 
 /**
  * 章节软警告(ADR-064 D6;不拦保存与发布):沿连线或选项跳转走向更靠前的章(倒叙)。
- * 倒叙回去不会再出那一章的结算,提醒创作者确认是有意为之。
+ * 倒叙回去不会再出那一章的结算,提醒创作者确认是有意为之。打开了章节路线的线不看:先后由玩家定,没有「更靠前」。
  */
 export function chapterWarnings(project: Project): ValidationIssue[] {
   const chapters = project.chapters ?? [];
@@ -362,6 +395,7 @@ export function chapterWarnings(project: Project): ValidationIssue[] {
     warnings.push({ at, message: `从${label(a)}连回${label(b)}(倒叙)——回去后不会再出那一章的结算,确认是有意为之` });
   };
   for (const line of project.storylines) {
+    if (activeRoute(line.route)) continue;
     const shotOfNode = new Map(line.graph.nodes.flatMap((n) => (n.kind === "start" ? [] : [[n.id, n.shot] as const])));
     for (const e of line.graph.edges) {
       const from = shotOfNode.get(e.from);
@@ -476,10 +510,10 @@ export function shotLeads(graphs: readonly Graph[], optionsOf: (shotId: string) 
  *  shotIds = 本图可达的分镜集(每线各自调用;跨线共享分镜=镜象,合法) */
 function checkGraph(
   graph: Graph,
-  ctx: { vars: Map<string, VariableDecl>; shotIds: Set<string>; atPrefix?: string },
+  ctx: CondRefs & { shotIds: Set<string>; atPrefix?: string },
   issues: ValidationIssue[],
 ): void {
-  const { vars, shotIds } = ctx;
+  const { shotIds } = ctx;
   const atPrefix = ctx.atPrefix ?? "graph";
   const nodeIds = new Set(graph.nodes.map((n) => n.id));
   const starts = graph.nodes.filter((n) => n.kind === "start");
@@ -511,11 +545,7 @@ function checkGraph(
     if (!nodeIds.has(e.to)) issues.push({ at, message: `to 节点 "${e.to}" 不存在` });
     if (e.from === e.to) issues.push({ at, message: "自环边" });
     if (endingIds.has(e.from)) issues.push({ at, message: "结局节点不能有出边(结局没有后续)" });
-    if (e.guard) {
-      walkCondition(e.guard, `${at}.guard`, (leaf, leafPath) => {
-        checkVarRef(vars, issues, leaf.var!, leaf.value, leaf.op, leafPath, leaf.entity);
-      });
-    }
+    if (e.guard) checkCondition(e.guard, ctx, issues, `${at}.guard`);
   }
   // 求值按序(首个满足者通行),恒真兜底边之后不得再出现守卫边——否则该守卫永不命中
   const firstUnguarded = new Map<string, number>();
@@ -537,11 +567,11 @@ function checkGraph(
  *  带 incomplete 的是还没写完,存得进去;拦保存的用 graphSaveIssues */
 export function validateGraph(
   graph: Graph,
-  ctx: { variables: VariableDecl[]; shotIds: Set<string> },
+  ctx: { variables: VariableDecl[]; shotIds: Set<string>; chapterIds?: ReadonlySet<string> },
 ): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
   const vars = new Map(ctx.variables.map((v) => [varKeyOf(v.entity, v.key), v]));
-  checkGraph(graph, { vars, shotIds: ctx.shotIds }, issues);
+  checkGraph(graph, { vars, shotIds: ctx.shotIds, ...(ctx.chapterIds ? { chapterIds: ctx.chapterIds } : {}) }, issues);
   return issues;
 }
 
@@ -553,7 +583,7 @@ export function blankGraph(): Graph {
 /** 拦保存的图结构问题:还没写完(没有开头或结局)不算,写到一半也要存得下 */
 export function graphSaveIssues(
   graph: Graph,
-  ctx: { variables: VariableDecl[]; shotIds: Set<string> },
+  ctx: { variables: VariableDecl[]; shotIds: Set<string>; chapterIds?: ReadonlySet<string> },
 ): ValidationIssue[] {
   return validateGraph(graph, ctx).filter((i) => !i.incomplete);
 }
@@ -566,15 +596,15 @@ export function graphSaveIssues(
  */
 export function validateShotChoices(
   shot: Shot,
-  ctx: { variables: VariableDecl[]; shotIds: Set<string> },
+  ctx: { variables: VariableDecl[]; shotIds: Set<string>; chapterIds?: ReadonlySet<string> },
 ): ValidationIssue[] {
   const vars = new Map(ctx.variables.map((v) => [varKeyOf(v.entity, v.key), v]));
-  return checkShotChoices(shot, { vars, shotIds: ctx.shotIds });
+  return checkShotChoices(shot, { vars, shotIds: ctx.shotIds, chapterIds: ctx.chapterIds });
 }
 
 function checkShotChoices(
   shot: Shot,
-  ctx: { vars: Map<string, VariableDecl>; shotIds: Set<string> },
+  ctx: CondRefs & { shotIds: Set<string> },
 ): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
   const checkEffectList = (effects: Shot["effects"], at: string): void => {
@@ -615,11 +645,7 @@ function checkShotChoices(
         issues.push({ at: oat, message: `跳转目标分镜 "${opt.goto}" 不存在(或不在本剧情流中)` });
       }
       checkEffectList(opt.effects, oat);
-      if (opt.condition) {
-        walkCondition(opt.condition, `${oat}.condition`, (leaf, leafPath) => {
-          checkVarRef(ctx.vars, issues, leaf.var!, leaf.value, leaf.op, leafPath, leaf.entity);
-        });
-      }
+      if (opt.condition) checkCondition(opt.condition, ctx, issues, `${oat}.condition`);
     }
     // 离开的路(ADR-057、ADR-063 C5):问询选项问完就不再显示,所以要留一个不是问询、也不设出现条件的选项,
     // 否则问完或条件都不满足时玩家卡死

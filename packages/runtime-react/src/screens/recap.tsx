@@ -7,6 +7,7 @@ import type { Styles } from "../styles";
 import { useS } from "../styles-context";
 import { PlayerButton } from "./button";
 import { CATEGORY_LABEL } from "./codex";
+import { RouteGem } from "./route-parts";
 import { EchoAvatar, EchoVoiceButton, useVoiceToggle } from "./echoes";
 import { PlayerPanel } from "./panel";
 import { PlayerKitContext, usePlayerKit, useScreenLayout, type LayoutRegistry } from "./registry";
@@ -24,7 +25,9 @@ export interface RecapScreenProps {
   newCodex: PlayEntity[];
   /** 结局之后的结算：本局的结局（标题上方的标签）；no 是结局序号，作品只有一个结局时缺省 */
   ending?: { title: string; no?: number };
-  /** 跨章：进下一章 */
+  /** 章名前写不写「第几章」：章节由玩家自己选先后的线不写（ADR-097） */
+  numbered?: boolean;
+  /** 跨章：进下一章，或去选下一章 */
   onNext?: () => void;
   /** 结局之后：重新开始 */
   onRestart?: () => void;
@@ -116,7 +119,7 @@ function RecapBody({ props, s, row }: { props: RecapScreenProps; s: Styles; row:
   );
 }
 
-/** 按钮：跨章是主菜单、剧情回廊、下一章（主）；结局之后是剧情回廊、重新开始（主）、主菜单 */
+/** 按钮：跨章是主菜单、剧情回廊、下一章（主；要玩家选时是「选下一章」）；结局之后是剧情回廊、重新开始（主）、主菜单 */
 function RecapActions({ props, s, shaped }: { props: RecapScreenProps; s: Styles; shaped: CSSProperties }) {
   const t = useStrings();
   const normal = s.menuBtn!;
@@ -129,10 +132,23 @@ function RecapActions({ props, s, shaped }: { props: RecapScreenProps; s: Styles
       </PlayerButton>
     ) : null;
   const items =
-    props.cmd.after === "next"
-      ? [btn("menu", t.mainMenu, props.onMenu), btn("gallery", t.gallery, props.onGallery), btn("next", t.nextChapter, props.onNext, true)]
+    props.cmd.after !== "ending"
+      ? [btn("menu", t.mainMenu, props.onMenu), btn("gallery", t.gallery, props.onGallery), btn("next", props.cmd.after === "route" ? t.pickNext : t.nextChapter, props.onNext, true)]
       : [btn("gallery", t.gallery, props.onGallery), btn("restart", t.restart, props.onRestart, true), btn("menu", t.mainMenu, props.onMenu)];
   return <div style={s.recapActions}>{items}</div>;
+}
+
+/** 走完这一章新开的去处（ADR-097）：选路页之前先提一句 */
+function OpenedNote({ cmd, s }: { cmd: RecapCommand; s: Styles }) {
+  const t = useStrings();
+  if (!cmd.opened?.length) return null;
+  const names = cmd.opened.map((o) => o.title).join(t.listSep);
+  return (
+    <p style={s.recapOpened} data-recap-opened="">
+      <RouteGem />
+      <span lang={scriptLang(names)}>{cmd.opened.length === 1 ? fill(t.routeOpened, { name: names }) : fill(t.routeOpenedMany, { n: cmd.opened.length, name: names })}</span>
+    </p>
+  );
 }
 
 /** classic：毛玻璃面板（主题换了面板底板就跟着换），评语同回响的排法 */
@@ -140,7 +156,7 @@ function ClassicRecap(props: RecapScreenProps) {
   const s = useS();
   const t = useStrings();
   const kicker = useKicker(props.ending);
-  const heading = chapterHeading(t, props.cmd.index, props.cmd.title);
+  const heading = chapterHeading(t, props.cmd.index, props.cmd.title, props.numbered);
   const row: QuoteRow = ({ quote, on, progress, onToggle, s: ps }) => (
     <div style={ps.recapQuote}>
       <EchoAvatar echo={quote} styles={ps} />
@@ -163,6 +179,7 @@ function ClassicRecap(props: RecapScreenProps) {
               {props.cmd.epigraph ? <p style={ps.recapEpigraph} lang={scriptLang(props.cmd.epigraph)}>{props.cmd.epigraph}</p> : null}
             </header>
             <RecapBody props={props} s={ps} row={row} />
+            <OpenedNote cmd={props.cmd} s={ps} />
             <RecapActions props={props} s={ps} shaped={ps.recapShapedBtn!} />
           </>
         )}
@@ -188,7 +205,7 @@ function ScrollRecap(props: RecapScreenProps) {
   const t = useStrings();
   const kit = usePlayerKit();
   const kicker = useKicker(props.ending);
-  const heading = chapterHeading(t, props.cmd.index, props.cmd.title);
+  const heading = chapterHeading(t, props.cmd.index, props.cmd.title, props.numbered);
   const row: QuoteRow = ({ quote, index, on, progress, onToggle, s: ps }) => (
     <div style={{ ...ps.recapScrollQuote, flexDirection: index % 2 ? "row-reverse" : "row" }}>
       <div style={ps.recapScrollWho}>
@@ -218,6 +235,7 @@ function ScrollRecap(props: RecapScreenProps) {
                 {props.cmd.epigraph ? <p style={ps.recapEpigraph} lang={scriptLang(props.cmd.epigraph)}>{props.cmd.epigraph}</p> : null}
               </header>
               <RecapBody props={props} s={ps} row={row} />
+            <OpenedNote cmd={props.cmd} s={ps} />
               <RecapActions props={props} s={ps} shaped={ps.recapShapedBtn!} />
             </>
           )}

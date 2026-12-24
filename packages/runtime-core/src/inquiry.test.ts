@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ChoiceOption } from "@actiwave/dsl";
 import { deserialize, newGame, peekNextBeat, serialize, transition, type BundleBeat as Beat, type EngineCommand, type EngineEvent, type EngineState, type PlayBundle } from "./engine";
-import { enumeratePaths } from "./paths";
+import { analyzePaths, type PathReport } from "./paths";
 import { checkpointFor, emptyProgress, recordProgress } from "./progress";
 
 /** 问询式选择卡(ADR-063 C5) */
@@ -214,12 +214,14 @@ describe("问询选项:进度与回放点", () => {
   });
 });
 
+const waysOf = (r: PathReport) => r.rows.flatMap((row) => row.samples).map((p) => [p.choices.map((c) => c.label).join(">"), p.shot]);
+
 describe("问询选项:路径分析", () => {
   it("问询不影响去向时不重复计数:只按离开的选项分路", () => {
     const b = inquiryBundle();
     for (const o of b.shots.hub!.choices[0]!.options) if (o.revisit) o.effects = [];
-    const report = enumeratePaths(b);
-    expect(report.paths.map((p) => [p.choices.map((c) => c.label).join(">"), p.shot])).toEqual([
+    const report = analyzePaths(b);
+    expect(waysOf(report)).toEqual([
       ["留下", "good"],
       ["告辞", "bad"],
     ]);
@@ -230,15 +232,15 @@ describe("问询选项:路径分析", () => {
   });
 
   it("问询改变了变量:另走一条「全部问一遍再离开」;问询分支的分镜算走到过", () => {
-    const report = enumeratePaths(inquiryBundle());
-    expect(report.paths.map((p) => [p.choices.map((c) => c.label).join(">"), p.shot])).toEqual([
+    const report = analyzePaths(inquiryBundle());
+    expect(waysOf(report)).toEqual([
       ["留下", "good"],
       ["告辞", "bad"],
       ["问灯谜>问来历>留下", "good"],
       ["问灯谜>问来历>告辞", "good"],
     ]);
-    expect(report.paths[2]!.choices.filter((c) => c.revisit).map((c) => c.label)).toEqual(["问灯谜", "问来历"]);
+    expect(report.rows.flatMap((x) => x.samples).find((x) => x.choices.length === 3)!.choices.filter((c) => c.revisit).map((c) => c.label)).toEqual(["问灯谜", "问来历"]);
     expect(report.nodes.find((n) => n.shot === "qa")!.visits).toBeGreaterThan(0);
-    expect(report.paths.every((p) => p.outcome === "ending")).toBe(true);
+    expect(report.outcomes.ending === report.ways).toBe(true);
   });
 });

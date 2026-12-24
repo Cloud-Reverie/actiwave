@@ -13,7 +13,7 @@ export type WikiInline =
   | { kind: "link"; text: string; to: string };
 
 /** 「打开你的作品」按钮能去的页面 */
-export const WORK_PAGES = ["overview", "codex", "graph", "frames", "paths", "publish", "play"] as const;
+export const WORK_PAGES = ["overview", "codex", "graph", "route", "frames", "paths", "publish", "play"] as const;
 export type WorkPage = (typeof WORK_PAGES)[number];
 
 export const FIGURES = { playback: "有视频的拍播视频；只有首帧的拍显示首帧；两样都没有，只有文字。" } as const;

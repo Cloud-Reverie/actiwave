@@ -19,21 +19,23 @@ import type {
   ProjectGraph,
   ProjectSummary,
   ProjectUpdateInput,
+  RouteSaveInput,
+  RouteSaved,
   ShotCreateInput,
   ShotSummary,
   StorylineUpdateInput,
 } from "@actiwave/api";
 import { GraphLayoutSchema } from "@actiwave/api";
-import type { CodexAppearances, VariableUsage, VariableUsageByLine } from "@actiwave/api";
+import type { CodexAppearances, ThemeArt, VariableUsage, VariableUsageByLine } from "@actiwave/api";
 import {
   EntityCard, Graph, Project as ProjectT, Shot, withContentIds,
   cleanEntityPlayer, cleanEntityText, entityFactsLine, collectConditionVars, displayVar, extractMentions,
-  blankGraph, chapterCoverageIssues, describeIssue, graphSaveIssues, playProblems, problemText, storyShotOrder, validateChapters, validateProject, validateVariables,
-  MAIN_IMAGE_SLOT_ORDER, ProjectSelection as ProjectSelectionT, boardImageRefs, wiredBoardOf, type AssetRef, type Beat,
+  blankGraph, chapterCoverageIssues, describeIssue, graphSaveIssues, playProblems, problemText, routePictures, routeProblems, storyShotOrder, validateChapters, validateProject, validateRoute, validateVariables,
+  MAIN_IMAGE_SLOT_ORDER, ProjectSelection as ProjectSelectionT, boardImageRefs, wiredBoardOf, type AssetRef, type Beat, type ChapterRoute, type PlayProblem,
   CONTENT_LANGS, LANG_NAMES, langFallbacks, readLanguages, type LocalizableWork,
 } from "@actiwave/dsl";
 import { l10nLangsToLoad, type L10nRow, type L10nState } from "@actiwave/assistant";
-import { normalizeCodexLabels, normalizeGallery, playEntityPlayer, type PlayBundle, type PlayChapter, type PlayEntity, type PlayIdle, type PlayIdleClip, type PlayShot, type PlayStoryline, type PlayVoice, type SelectCandidateView } from "@actiwave/runtime-core";
+import { analyzePaths, normalizeCodexLabels, normalizeGallery, playEntityPlayer, routePlayProblems, type PlayBundle, type PlayChapter, type PlayEntity, type PlayIdle, type PlayIdleClip, type PlayShot, type PlayStoryline, type PlayVoice, type SelectCandidateView } from "@actiwave/runtime-core";
 import { freezePlayerSkin, normalizeTheme, ornamentIssue, type ThemeSpec } from "@actiwave/theme";
 import { bundleBeat } from "./bundle-beat";
 import { parseVoiceRef } from "@actiwave/generation";
@@ -55,6 +57,7 @@ import { storage } from "../../infra/storage";
 import { packAssetManifest, packAssetUrls } from "./pack-assets";
 import { ProjectsRepository } from "./projects.repository";
 import { chapterImageIds, chapterVoiceIds, readChapters } from "./chapters";
+import { playRoute, readRoute } from "./chapter-route";
 import { buildLanguageLayers, readRowVoice, resolveMedia, workUnits, type LocalizationRowLite, type UrlSwaps } from "./localization-layers";
 import { LlmService } from "../llm/llm.service";
 import { latestByBeat } from "../assets/frame-wall";
@@ -315,6 +318,10 @@ export class ProjectsService {
       layout = parsedLayout.success ? parsedLayout.data : null;
     }
     const allShots = await this.allShotDocs(id);
+    const byId = new Map(allShots.map((s) => [s.id, s]));
+    const chapters = readChapters(row.chapters);
+    const route = graph ? readRoute(graphRow?.route, { chapters, graph, shotOf: (s) => byId.get(s) }) : null;
+    const pictures = Object.fromEntries(await this.usableImageUrls(id, [...routePictures(route), ...(chapters ?? []).flatMap((c) => (c.cover ? [c.cover.assetId] : []))]));
     const media = await this.shotMedia(id, allShots);
     const shots = allShots.map((sh) => ({
       id: sh.id,
@@ -325,6 +332,7 @@ export class ProjectsService {
       ...(media.get(sh.id)?.thumbUrl ? { thumbAsset: media.get(sh.id)!.thumbAsset } : {}),
       beats: media.get(sh.id)?.beats ?? [],
       choices: sh.choices?.length ?? 0,
+      ...(sh.choices?.length ? { cards: sh.choices.map((c) => ({ options: c.options.map((o) => ({ ...(o.goto ? { goto: o.goto } : {}), ...(o.revisit ? { revisit: true } : {}) })) })) } : {}),
       ...(sh.chapter ? { chapter: sh.chapter } : {}),
     }));
     // 选择线(ADR-023,派生视图):选项 goto 展开,图上可视化;不进 Graph.edges
@@ -335,7 +343,7 @@ export class ProjectsService {
           .map((o) => ({ optionId: o.id, fromShot: sh.id, toShot: o.goto!, label: o.label, ...(o.revisit ? { revisit: true } : {}) })),
       ),
     );
-    return { graph, shots, layout, version, choiceLines };
+    return { graph, shots, layout, version, choiceLines, route, routeVersion: graphRow?.routeVersion ?? 0, pictures };
   }
 
   /**
@@ -648,6 +656,9 @@ export class ProjectsService {
         for (const edge of g.edges) {
           if (edge.guard) for (const v of collectConditionVars(edge.guard)) bump(v);
         }
+        for (const stop of readRoute(line.route, { chapters: readChapters(row.chapters) })?.stops ?? []) {
+          if (stop.condition) for (const v of collectConditionVars(stop.condition)) bump(v);
+        }
         for (const node of g.nodes) {
           if (node.kind === "start") continue;
           const shot = shotById.get(node.shot);
@@ -806,6 +817,36 @@ export class ProjectsService {
     return this.getGraph(user, id, storyline);
   }
 
+  /**
+   * 章节路线保存(ADR-097):没接完的也存得进去(绕圈、没有下一章由发布检查提醒),只拦存进去就会坏的:
+   * 条件用到没有的变量、选路页的图不可用。版本过期 409。
+   */
+  async saveRoute(user: AuthUser, id: string, storyline: string, input: RouteSaveInput): Promise<RouteSaved> {
+    if (!this.repo.inTransaction) return this.repo.transaction(id, repo => new ProjectsService(repo, this.llm).saveRoute(user, id, storyline, input));
+    const row = await this.repo.findOwned(id, user.id);
+    if (!row) throw new NotFoundException("作品不存在(或不属于你)");
+    const line = await this.repo.findStorylineRow(id, storyline);
+    if (!line) throw new NotFoundException("剧情流不存在(或不属于你)");
+    let route: ChapterRoute | null = null;
+    if (input.route) {
+      const shots = new Map((await this.allShots(id)).map((s) => [s.id, s]));
+      const graph = Graph.safeParse(line.doc);
+      const chapters = readChapters(row.chapters);
+      route = readRoute(input.route, { chapters, ...(graph.success ? { graph: graph.data, shotOf: (s: string) => shots.get(s) } : {}) });
+      const issue = route && validateRoute(route, (row.variables as ProjectDetail["variables"]) ?? [])[0];
+      if (issue) {
+        const p = describeIssue({ ...issue, at: `storylines.${storyline}.${issue.at}` }, { codex: [], chapters: chapters ?? [], storylines: [{ id: storyline, title: line.title, graph: blankGraph() }], shots: [] });
+        throw new BadRequestException(`${p.title}：${p.detail}`);
+      }
+      const pictures = routePictures(route);
+      const usable = await this.usableImageUrls(id, pictures);
+      if (pictures.some((x) => !usable.has(x))) throw new BadRequestException("选路页的图不存在、不属于本作品、尚未就绪或未采纳");
+    }
+    const saved = await this.repo.saveRoute(id, storyline, route, input.baseVersion);
+    if (!saved) throw new ConflictException({ message: "章节路线在别处改过了,重新打开再改", currentVersion: line.routeVersion });
+    return { route, routeVersion: saved.routeVersion };
+  }
+
   /** 画布布局保存(视图态,自动保存后写赢;不动 version)。尚未建图 → 404。 */
   async saveLayout(user: AuthUser, id: string, storyline: string, layout: GraphLayout): Promise<{ ok: boolean }> {
     const row = await this.repo.findOwned(id, user.id);
@@ -825,15 +866,18 @@ export class ProjectsService {
     if (!row) throw new NotFoundException("作品不存在(或不属于你)");
     const slug = `shot_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
     const intent = input.intent ?? "";
+    // 这一章可能刚被删掉:照样建,只是不归章
+    const chapter = readChapters(row.chapters)?.find((c) => c.id === input.chapter)?.id;
     const shotDoc = Shot.parse(withContentIds({
       id: slug,
       title: input.title,
       intent,
+      ...(chapter ? { chapter } : {}),
       beats: [{ durationMs: 2000, description: input.title }],
       effects: [],
     }));
     await this.repo.createShot(id, { slug, title: input.title, doc: shotDoc });
-    return { id: slug, revision: 1, title: input.title, intent };
+    return { id: slug, revision: 1, title: input.title, intent, ...(chapter ? { chapter } : {}) };
   }
 
   // ---------- 剧情流与选角卡(ADR-028) ----------
@@ -1188,7 +1232,9 @@ export class ProjectsService {
     const shotDocs = await this.allShotDocs(projectId);
     const shots = shotDocs.map(({ board: _board, ...shot }) => shot);
     const lineRows = await this.repo.listStorylineRows(projectId);
-    const graphs: Array<{ id: string; title: string; graph: Graph; layout?: PlayStoryline["layout"]; backdrop?: PlayStoryline["backdrop"] }> = [];
+    const chapters = readChapters(row.chapters);
+    const shotById = new Map(shots.map((s) => [s.id, s]));
+    const graphs: Array<{ id: string; title: string; graph: Graph; layout?: PlayStoryline["layout"]; backdrop?: PlayStoryline["backdrop"]; route: ChapterRoute | null }> = [];
     // 画卷背景(ADR-063 C9):横版不可用(资产删了、没采纳)就整条不带,竖版不可用只去掉竖版
     const backdropUrls = await this.usableImageUrls(projectId, lineRows.flatMap((l) => backdropIds(l.backdrop)));
     for (const l of lineRows) {
@@ -1202,10 +1248,11 @@ export class ProjectsService {
         graph: direct.data,
         ...(layout.success && Object.keys(layout.data.nodes).length ? { layout: layout.data } : {}),
         ...playBackdrop(l.backdrop, backdropUrls),
+        route: readRoute(l.route, { chapters, graph: direct.data, shotOf: (s) => shotById.get(s) }),
       });
     }
+    const routeUrls = await this.usableImageUrls(projectId, graphs.flatMap((g) => routePictures(g.route)));
     const selectionParsed = row.selection ? ProjectSelectionT.safeParse(row.selection) : null;
-    const chapters = readChapters(row.chapters);
 
     // 1) 全量校验(借 dsl Project 骨架;这里只借规则,不落库)
     const skeleton = ProjectT.parse({
@@ -1216,7 +1263,7 @@ export class ProjectsService {
       variables: (row.variables as ProjectDetail["variables"]) ?? [],
       codex: cards,
       ...(selectionParsed?.success ? { selection: selectionParsed.data } : {}),
-      storylines: graphs.map((g) => ({ id: g.id, title: g.title, graph: g.graph })),
+      storylines: graphs.map((g) => ({ id: g.id, title: g.title, graph: g.graph, ...(g.route ? { route: g.route } : {}) })),
       shots: shots.map(({ revision, ...shot }) => shot),
       ...(chapters ? { chapters } : {}),
     });
@@ -1224,10 +1271,9 @@ export class ProjectsService {
     const issues = opts.publish
       ? [...validateProject(skeleton), ...chapterCoverageIssues(skeleton)]
       : validateProject(skeleton).filter((i) => i.incomplete !== "ending");
-    if (issues.length > 0) {
-      const problems = playProblems(issues, skeleton);
-      throw new BadRequestException({ message: problemText(problems), problems });
-    }
+    // 章节路线走不走得通,只在发布时拦(草稿可以先接一半)
+    const loose = opts.publish ? routeProblems(skeleton) : [];
+    if (issues.length > 0 || loose.length > 0) this.refuse([...(issues.length ? playProblems(issues, skeleton) : []), ...loose]);
 
     // 2) 资产 URL 解析(槽位图组 + 单文件:封面/BGM)
     const urlOf = await this.buildUrlOf(projectId, codexRows);
@@ -1389,13 +1435,17 @@ export class ProjectsService {
       };
     }
 
+    const routeOf = (g: (typeof graphs)[number]): Pick<PlayStoryline, "route"> => {
+      const route = playRoute(g.route, g.graph, (s) => shotById.get(s), routeUrls);
+      return route ? { route } : {};
+    };
     const bundle: PlayBundle = {
       schemaVersion: 1,
       meta: { title: row.title, synopsis: row.synopsis ?? undefined, coverUrl: finalCover, ...(titleImageUrl ? { titleImageUrl } : {}) },
       variables: skeleton.variables,
       codex: playEntities,
       ...(selection ? { selection } : {}),
-      storylines: graphs.map((g) => ({ id: g.id, title: g.title, graph: g.graph, ...(g.layout ? { layout: g.layout } : {}), ...(g.backdrop ? { backdrop: g.backdrop } : {}) })),
+      storylines: graphs.map((g) => ({ id: g.id, title: g.title, graph: g.graph, ...(g.layout ? { layout: g.layout } : {}), ...(g.backdrop ? { backdrop: g.backdrop } : {}), ...routeOf(g) })),
       shots: playShots,
       // 主题与回廊设置随发布快照固化:玩家端重新发布后才更新(ADR-053);
       // 皮肤(版式与纹样包图形快照)一并固化,纹样包代码升级不影响已发布作品(ADR-061 补充五)
@@ -1406,10 +1456,20 @@ export class ProjectsService {
       // 章节(ADR-064):没有章节的作品不写,发布包与之前一致
       ...(playChapters ? { chapters: playChapters } : {}),
     };
+    // 开启条件够不够得到、会不会一章都打不开(ADR-097):把每种走法都算过才知道
+    if (opts.publish && bundle.storylines.some((l) => l.route)) {
+      const problems = routePlayProblems(bundle, analyzePaths(bundle, { maxRows: 0 }));
+      if (problems.length > 0) this.refuse(problems);
+    }
     // 语言叠加层(ADR-074):发布做对玩家开放的语言,草稿试玩做全部加上的语言;只有原文的作品不写
     const which = opts.languages ?? (opts.publish ? "live" : "all");
     if (which !== "none") await this.attachLanguages(projectId, row, skeleton, bundle, which, Boolean(opts.publish));
     return bundle;
+  }
+
+  /** 有要改的地方:说人话,带上每一处点过去改哪里(ADR-094) */
+  private refuse(problems: PlayProblem[]): never {
+    throw new BadRequestException({ message: problemText(problems), problems });
   }
 
   /**
@@ -1549,9 +1609,12 @@ export class ProjectsService {
       return p.success ? [p.data] : [];
     });
     const shots = (await this.allShots(projectId)).map(({ revision: _revision, ...shot }) => shot);
+    const chapters = readChapters(row.chapters);
+    const shotById = new Map(shots.map((s) => [s.id, s]));
     const storylines = (await this.repo.listStorylineRows(projectId)).flatMap((l) => {
       const g = Graph.safeParse(l.doc);
-      return g.success ? [{ id: l.storylineSlug, title: l.title, graph: g.data }] : [];
+      if (!g.success) return [];
+      return [{ id: l.storylineSlug, title: l.title, graph: g.data, route: readRoute(l.route, { chapters, graph: g.data, shotOf: (s) => shotById.get(s) }) }];
     });
     const selection = row.selection ? ProjectSelectionT.safeParse(row.selection) : null;
     const aiVideos = await this.resolveBeatVideoUrls(projectId);
@@ -1569,7 +1632,7 @@ export class ProjectsService {
         codex: cards,
         storylines,
         shots,
-        chapters: readChapters(row.chapters),
+        chapters,
       },
       hasVideo,
     };
@@ -1580,6 +1643,14 @@ export class ProjectsService {
     const row = await this.repo.findOwned(id, user.id);
     if (!row) throw new NotFoundException("作品不存在(或不属于你)");
     return this.assemblePlayBundle(id);
+  }
+
+  /** 作品主题自带的位图地址;主题没有位图、或素材还没同步好时为 null */
+  async themeArt(user: Pick<AuthUser, "id">, id: string): Promise<ThemeArt | null> {
+    const row = await this.repo.findOwned(id, user.id);
+    if (!row) throw new NotFoundException("作品不存在(或不属于你)");
+    const assets = row.theme ? packAssetUrls(normalizeTheme(row.theme).ornament) : undefined;
+    return assets ? { assets } : null;
   }
 
   /** 发布(ADR-028):归属 → 组装校验(不过 400)→ 不可达线阻断 → 版本快照(append-only)→ status=published。 */
@@ -1648,7 +1719,13 @@ export class ProjectsService {
       }
     };
     const chapters = readChapters(owned.chapters);
-    codex.forEach(c => scan(c.doc)); shotRows.forEach(s => scan(s.doc)); lines.forEach(l => scan(l.backdrop)); scan(chapters); if (owned.coverAssetId) requested.push({ id: owned.coverAssetId }); if (owned.titleImageAssetId) requested.push({ id: owned.titleImageAssetId });
+    // 章节路线(ADR-097):关着的也进源快照(改编、导出时接好的线还在),删掉的章和幕先去掉
+    const shotById = new Map(shotRows.map(s => [s.id, this.readShot(s.id, s.doc)]));
+    const routes = new Map(lines.map(l => {
+      const g = Graph.safeParse(l.doc);
+      return [l.storylineSlug, readRoute(l.route, { chapters, ...(g.success ? { graph: g.data, shotOf: (s: string) => shotById.get(s) } : {}) })] as const;
+    }));
+    codex.forEach(c => scan(c.doc)); shotRows.forEach(s => scan(s.doc)); lines.forEach(l => { scan(l.backdrop); scan(routes.get(l.storylineSlug)); }); scan(chapters); if (owned.coverAssetId) requested.push({ id: owned.coverAssetId }); if (owned.titleImageAssetId) requested.push({ id: owned.titleImageAssetId });
     for (const ref of boardRequests) requested.push({ id: ref.assetId, ...(ref.variant ? { slot: ref.variant } : {}) });
     const usedIds = new Set<string>();
     for (const request of requested) {
@@ -1702,7 +1779,7 @@ export class ProjectsService {
         ...(owned.languages ? { languages: readLanguages(owned.languages) } : {}) },
       ...(snapshotLocalizations.length ? { localizations: snapshotLocalizations } : {}),
       codex, shots: shotRows.map(s => ({ slug: s.id, title: s.title, revision: s.revision, doc: this.readShot(s.id, s.doc), board: snapshotBoards.get(s.id)! })),
-      storylines: lines.map(l => ({ slug: l.storylineSlug, title: l.title, doc: l.doc, version: l.version, ...(l.backdrop ? { backdrop: l.backdrop } : {}) })),
+      storylines: lines.map(l => ({ slug: l.storylineSlug, title: l.title, doc: l.doc, version: l.version, ...(l.backdrop ? { backdrop: l.backdrop } : {}), ...(routes.get(l.storylineSlug) ? { route: routes.get(l.storylineSlug) } : {}) })),
       assets: allAssets.filter(a => selectedRefs.some(f => f.assetId === a.id)).map(a => {
         const p = (a.provenance ?? {}) as Record<string, unknown>, group = Array.isArray(p.items) ? p.items as Array<Record<string, unknown>> : [];
         return { id: a.id, kind: a.kind, source: a.source, displayName: a.displayName, backend: a.backend,

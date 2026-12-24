@@ -256,8 +256,8 @@ function LanguageBoard({ id, project, lang }: { id: string; project: ProjectDeta
 
   return (
     <>
-      <div className="paths-toolbar tr-toolbar">
-        <div className="paths-summary">
+      <div className="tr-toolbar">
+        <div className="tr-summary">
           已译 <strong>{view.counts.done + view.counts.stale}</strong> / {view.counts.total} 条
           {view.counts.missing ? <span className="paths-chip stuck">没译 {view.counts.missing}</span> : <span className="paths-chip ending">全部译完</span>}
           {counts.ai ? <span className="paths-chip loop">AI 未校对 {counts.ai}</span> : null}
@@ -268,7 +268,7 @@ function LanguageBoard({ id, project, lang }: { id: string; project: ProjectDeta
             </a>
           ) : null}
         </div>
-        <div className="paths-actions">
+        <div className="tr-tools">
           <span className="tr-live">
             对玩家开放
             <button

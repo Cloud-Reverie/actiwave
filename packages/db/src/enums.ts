@@ -87,10 +87,10 @@ export const REPORT_STATUS_VALUES = ["open", "dismissed", "actioned"] as const;
 
 /**
  * 事件类型:start 开始游玩(key = new 新开局 / resume 读档 / replay 从回放点重玩)、shot 进入分镜(key = 分镜 id)、
- * choice 做出选择(key = 选项 id,ms = 选择卡停留时长)、ending 到达结局(key = 结局分镜 id)、gallery 打开回廊、
+ * choice 做出选择(key = 选项 id,ms = 选择卡停留时长)、chapter 在选路页挑了一章(key = 章节 id,ms = 选路页停留时长,ADR-097)、ending 到达结局(key = 结局分镜 id)、gallery 打开回廊、
  * codex 打开图鉴(第二期起)、load 首屏加载时长(ms)。新增类型需改 ADR-062。
  */
-export const PLAY_EVENT_TYPE_VALUES = ["start", "shot", "choice", "ending", "gallery", "codex", "load"] as const;
+export const PLAY_EVENT_TYPE_VALUES = ["start", "shot", "choice", "chapter", "ending", "gallery", "codex", "load"] as const;
 /** 上报端:网页播放页;导出 App 默认不上报,留值备用 */
 export const PLAY_PLATFORM_VALUES = ["web", "app"] as const;
 

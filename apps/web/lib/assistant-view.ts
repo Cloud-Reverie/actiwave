@@ -30,6 +30,7 @@ const PAGES: Array<[RegExp, string]> = [
   [/^$/, "作品结构"],
   [/^\/codex$/, "人物与场景"],
   [/^\/graph$/, "剧情"],
+  [/^\/route$/, "章节路线"],
   [/^\/graph\/shot\/[^/]+$/, "分镜"],
   [/^\/frames$/, "画面与视频"],
   [/^\/paths$/, "路径表"],
@@ -521,7 +522,7 @@ export function groupChanges(items: AssistantChange[]): ChangeGroupView[] {
   return groups;
 }
 
-export const GROUP_KIND: Record<AssistantChange["group"]["res"], string> = { shot: "分镜", codex: "设定", project: "作品", graph: "剧情图", l10n: "译文" };
+export const GROUP_KIND: Record<AssistantChange["group"]["res"], string> = { shot: "分镜", codex: "设定", project: "作品", graph: "剧情图", route: "剧情", l10n: "译文" };
 
 /** 已应用的一组收成一行:「台词、情节描述 · 3 处」 */
 export function groupSummary(items: AssistantChange[]): string {

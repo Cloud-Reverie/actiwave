@@ -18,6 +18,7 @@ import {
   Project,
   StorylineBackdrop,
   type Chapter,
+  type ChapterRoute,
   type Condition,
   type EntityCard,
   type Graph,
@@ -25,6 +26,7 @@ import {
   type VarEffect,
   type VariableDecl,
 } from "./types";
+import { cleanRoute } from "./route";
 import { validateProject } from "./validate";
 import { ShotBoard, boardForCopy, boardIntegrityIssues, wiredBoardOf, withoutSourceHash } from "./board";
 import { CONTENT_LANGS, LANG_CODE_RE, LOCALIZATION_KIND_VALUES, ProjectLanguages, type LocalizationKind } from "./localization";
@@ -86,6 +88,8 @@ export interface ScriptStoryline {
   layout?: unknown;
   /** 画卷背景(ADR-063 C9,外观):资产不属于目标作品时去掉 */
   backdrop?: StorylineBackdrop;
+  /** 章节路线(ADR-097):开启条件里的实体写名称;选路页的图不属于目标作品时去掉 */
+  route?: ChapterRoute;
 }
 
 export interface ScriptFile {
@@ -170,7 +174,7 @@ function mapBoardEntities(board: unknown, f: (e: string) => string): unknown {
 interface RefParts {
   variables: VariableDecl[];
   selection?: ScriptProjectInfo["selection"];
-  storylines: Array<{ graph: Graph }>;
+  storylines: Array<{ graph: Graph; route?: ChapterRoute }>;
   shots: Shot[];
   chapters?: Chapter[];
 }
@@ -210,6 +214,10 @@ function mapEntityRefs<T extends RefParts>(parts: T, f: (e: string) => string): 
     storylines: parts.storylines.map((l) => ({
       ...l,
       graph: { ...l.graph, edges: l.graph.edges.map((e) => (e.guard ? { ...e, guard: mapCondition(e.guard, f) } : e)) },
+      // 导入时结构尚未校验,形状不对的原样留给 zod 报错
+      ...(Array.isArray(l.route?.stops)
+        ? { route: { ...l.route!, stops: l.route!.stops.map((s) => (s?.condition ? { ...s, condition: mapCondition(s.condition, f) } : s)) } }
+        : {}),
     })),
     shots: parts.shots.map((s) => ({
       ...s,
@@ -516,6 +524,14 @@ export function importScript(raw: unknown, opts: ScriptImportOptions = {}): Scri
     const { portrait, ...rest } = parsed.data;
     return portrait && keep(portrait, `storylines[${i}].backdrop.portrait`) ? { ...rest, portrait } : rest;
   });
+  // 章节路线(ADR-097):选路页上的图、地图的底图
+  for (const [i, l] of storylines.entries()) {
+    const { stops, map } = (l as { route?: { stops?: unknown; map?: { picture?: unknown } } }).route ?? {};
+    if (map?.picture !== undefined && !keep(map.picture, `storylines[${i}].route.map.picture`)) delete map.picture;
+    if (!Array.isArray(stops)) continue;
+    for (const [j, s] of (stops as Array<Record<string, unknown>>).entries())
+      if (s?.picture !== undefined && !keep(s.picture, `storylines[${i}].route.stops[${j}].picture`)) delete s.picture;
+  }
   // 章节(ADR-064):卷首图、画卷背景(取法同剧情线)、评语配音;不属于目标作品的去掉
   for (const [i, ch] of (chapters ?? []).entries()) {
     const at = `project.chapters[${i}]`;
@@ -641,6 +657,8 @@ export function importScript(raw: unknown, opts: ScriptImportOptions = {}): Scri
   }
   if (issues.length > 0) return { ok: false, issues };
 
+  const chapterIds = new Set((parsed.data.chapters ?? []).map((c) => c.id));
+  const shotById = new Map(parsed.data.shots.map((s) => [s.id, s]));
   return {
     ok: true,
     project: parsed.data,
@@ -656,6 +674,7 @@ export function importScript(raw: unknown, opts: ScriptImportOptions = {}): Scri
       graph: l.graph,
       ...((storylines[i] as { layout?: unknown }).layout !== undefined ? { layout: (storylines[i] as { layout?: unknown }).layout } : {}),
       ...(backdrops[i] ? { backdrop: backdrops[i] } : {}),
+      ...(l.route ? { route: cleanRoute(l.route, { chapterIds, graph: l.graph, shotOf: (id) => shotById.get(id) }) } : {}),
     })),
     ...(localizations ? { localizations: localizations as ScriptLocalization[] } : {}),
     boards,

@@ -111,6 +111,8 @@ export interface IslandMenuItem {
   note?: ReactNode;
   icon?: IslandIconName;
   current?: boolean;
+  /** 删除、移除一类的操作 */
+  danger?: boolean;
   disabled?: boolean;
   onSelect: () => void;
 }
@@ -124,6 +126,7 @@ export function IslandMenu({
   align = "end",
   direction = "down",
   collapsible,
+  chevron = true,
   heading,
 }: {
   icon?: IslandIconName;
@@ -133,6 +136,7 @@ export function IslandMenu({
   align?: "start" | "end";
   direction?: "down" | "up";
   collapsible?: boolean;
+  chevron?: boolean;
   heading?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -157,7 +161,7 @@ export function IslandMenu({
         ref={trigger}
         icon={icon}
         label={label}
-        chevron
+        chevron={chevron}
         on={open}
         collapsible={collapsible}
         aria-label={ariaLabel}
@@ -180,7 +184,7 @@ export function IslandMenu({
               key={item.key}
               type="button"
               role="menuitem"
-              className={item.current ? "current" : undefined}
+              className={item.danger ? "danger" : item.current ? "current" : undefined}
               aria-current={item.current ? "true" : undefined}
               disabled={item.disabled}
               onClick={() => {

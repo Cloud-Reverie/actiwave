@@ -862,7 +862,7 @@ function OptionBox({ card, option, index, onText, onSheet }: { card: ChoiceCard;
         </div>
         <Row k={option.revisit ? "问完" : "去向"} v={goto} tone={clash("goto")} disabled={locked} onClick={() => onSheet("goto")} />
         {option.effects.length > 0 && <Row k="效果" v={option.effects.map((e) => effectText(e, env.entityName)).join("、")} tone={clash("effects")} disabled={locked} onClick={() => onSheet("effects")} />}
-        {option.condition && <Row k="出现条件" v={conditionText(option.condition, env.entityName)} tone={clash("condition")} disabled={locked} onClick={() => onSheet("condition")} />}
+        {option.condition && <Row k="出现条件" v={conditionText(option.condition, env.entityName, env.project?.chapters ?? undefined)} tone={clash("condition")} disabled={locked} onClick={() => onSheet("condition")} />}
       </div>
       {issues.map((i, n) => (
         <p key={n} className={`shc-issue ${i.level}`}>
@@ -951,6 +951,7 @@ function ConditionSheet({ card, option, onClose }: { card: ChoiceCard; option: C
         value={option.condition}
         variables={env.variables}
         entityName={env.entityName}
+        chapters={env.project?.chapters ?? undefined}
         addPlaceholder="选择变量，满足时才可选…"
         removeTitle="移除条件（总是可选）"
         onChange={(condition) =>

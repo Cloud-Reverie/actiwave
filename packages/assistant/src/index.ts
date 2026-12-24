@@ -22,6 +22,8 @@ export { voiceLabel } from "./voice-names";
 export * from "./dubbing";
 export * from "./shot-rows";
 export * from "./structure-tools";
+export * from "./route-tools";
+export { lineRoute, routeGaps } from "./route-view";
 export * from "./l10n";
 export * from "./l10n-tools";
 export * from "./actions";

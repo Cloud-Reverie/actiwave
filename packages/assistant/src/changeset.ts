@@ -5,8 +5,8 @@
  *   删一拍时连带清掉画布板上它的连线和设置,这些操作和删拍算同一项。
  * - 暂存时合并:同一处改了两次只留一项(旧值取第一次的,新值取最后一次的,改回原样就去掉这一项);
  *   改刚加的台词或拍,直接改进「新加」那一项;删掉刚加的台词、章节、变量、设定条目,和「新加」那一项一起去掉;
- *   改这一批里新建的分镜,并进「新建分镜」那一项。
- * - 操作用七套:分镜(canvas-model 的 ShotOp)、作品信息(canvas-model 的 ProjectOp)、剧情图(canvas-model 的 GraphOp,第二期)、
+ *   改这一批里新建的分镜,并进「新建分镜」那一项;改这一批里新建的章节路线,并进「打开章节路线」那一项;刚接上又断开的线两项一起去掉。
+ * - 操作用八套:分镜(canvas-model 的 ShotOp)、作品信息(canvas-model 的 ProjectOp)、剧情图(canvas-model 的 GraphOp,第二期)、章节路线(canvas-model 的 RouteOp,ADR-097)、
  *   设定条目(本包的 CodexOp)、新建分镜(本包的 ShotRowOp,第二期)、译文(本包的 L10nOp,第二期)、作品的生成默认(本包的 GenOp,第三期)。
  * - 剧情图的项做完后查这条线的结构(和剧情页保存时同一套校验),带出新问题就整项不做(别人在这期间改过图时会遇到)。
  * - 删除类的项(删设定条目、章节、变量,从剧情线上拿掉一镜,撤销新建分镜)做完后在整部作品上跑一遍校验:
@@ -14,22 +14,26 @@
  * 全部纯函数,不改入参。
  */
 import { z } from "zod";
-import { EntityId, validateGraph, validateProject, type Project, type ShotBoard } from "@actiwave/dsl";
+import { EntityId, validateGraph, validateProject, validateRoute, type ChapterRoute, type Project, type ShotBoard, type Storyline } from "@actiwave/dsl";
 import {
   applyGraphOp,
   applyOp,
   applyProjectOp,
+  applyRouteOp,
   GraphOp,
   invertGraphOp,
   invertOp,
   invertProjectOp,
+  invertRouteOp,
   joinShotDoc,
   jsonEqual,
   keepMine,
   keepMineGraph,
   keepMineProject,
+  keepMineRoute,
   ProjectOp,
   projectItemKey,
+  RouteOp,
   ShotOp,
   splitShotDoc,
   type OpOutcome,
@@ -109,6 +113,7 @@ export const StagedChange = z.discriminatedUnion("res", [
   z.object({ id: ChangeId, res: z.literal("project"), ops: z.array(ProjectOp).min(1) }).strict(),
   z.object({ id: ChangeId, res: z.literal("codex"), ops: z.array(CodexOp).min(1) }).strict(),
   z.object({ id: ChangeId, res: z.literal("graph"), line: EntityId, ops: z.array(GraphOp).min(1) }).strict(),
+  z.object({ id: ChangeId, res: z.literal("route"), line: EntityId, ops: z.array(RouteOp).min(1) }).strict(),
   z.object({ id: ChangeId, res: z.literal("newshot"), shot: EntityId, ops: z.array(ShotRowOp).length(1) }).strict(),
   z.object({ id: ChangeId, res: z.literal("l10n"), ops: z.array(L10nOp).length(1) }).strict(),
   z.object({ id: ChangeId, res: z.literal("gen"), ops: z.array(GenOp).min(1).max(3) }).strict(),
@@ -121,12 +126,13 @@ export type ChangeDraft =
   | { res: "project"; ops: ProjectOp[] }
   | { res: "codex"; ops: CodexOp[] }
   | { res: "graph"; line: string; ops: GraphOp[] }
+  | { res: "route"; line: string; ops: RouteOp[] }
   | { res: "newshot"; shot: string; ops: ShotRowOp[] }
   | { res: "l10n"; ops: L10nOp[] }
   | { res: "gen"; ops: GenOp[] };
 
 type AnyChange = StagedChange | ChangeDraft;
-export type AnyOp = ShotOp | ProjectOp | CodexOp | GraphOp | ShotRowOp | L10nOp | GenOp;
+export type AnyOp = ShotOp | ProjectOp | CodexOp | GraphOp | RouteOp | ShotRowOp | L10nOp | GenOp;
 
 /** 删除类的项:做完要在整部作品上查有没有地方还在用被删的东西 */
 export function isRemoval(change: AnyChange): boolean {
@@ -136,6 +142,7 @@ export function isRemoval(change: AnyChange): boolean {
     case "graph": return change.ops.some((o) => o.op === "node-remove");
     case "newshot": return change.ops[0]!.op === "remove";
     case "shot":
+    case "route":
     case "l10n":
     case "gen": return false;
   }
@@ -161,16 +168,28 @@ export function brokenRefs(before: Project, after: Project): string[] {
   return [...new Set([...errorKeys(after)].filter(([k]) => !old.has(k)).map(([, m]) => m))];
 }
 
-/** 剧情线改完之后才有的结构问题(条件里的变量不在了、兜底连线排在前面、结局后面还接着东西……),同样的话只说一次 */
+/** 剧情线(连同它的章节路线)改完之后才有的结构问题(条件里的变量、去过的章不在了、兜底连线排在前面、结局后面还接着东西……),同样的话只说一次 */
 export function newGraphIssues(before: WorkCopy, after: WorkCopy, lineId: string): string[] {
   const issues = (work: WorkCopy) => {
     const line = work.project.storylines.find((l) => l.id === lineId);
     if (!line) return new Map<string, string>();
-    const found = validateGraph(line.graph, { variables: work.project.variables, shotIds: new Set(work.project.shots.map((s) => s.id)) });
+    const chapterIds = chapterIdsOf(work.project);
+    const found = [
+      ...validateGraph(line.graph, { variables: work.project.variables, shotIds: new Set(work.project.shots.map((s) => s.id)), chapterIds }),
+      ...(line.route ? validateRoute(line.route, work.project.variables, chapterIds) : []),
+    ];
     return new Map(found.map((i) => [`${i.at}\n${i.message}`, i.message]));
   };
   const old = issues(before);
   return [...new Set([...issues(after)].filter(([k]) => !old.has(k)).map(([, m]) => m))];
+}
+
+const chapterIdsOf = (project: Project) => new Set((project.chapters ?? []).map((c) => c.id));
+
+/** 换掉一条线上的章节路线;null = 去掉 */
+function withRoute(line: Storyline, route: ChapterRoute | null): Storyline {
+  const { route: _route, ...rest } = line;
+  return route ? { ...rest, route } : rest;
 }
 
 /** 在工作副本上执行一个操作 */
@@ -209,6 +228,16 @@ export function applyChangeOp(work: WorkCopy, change: AnyChange, op: AnyOp): { w
       storylines[i] = { ...line, graph: r.graph };
       return { work: { ...work, project: { ...project, storylines } }, outcome: r.outcome };
     }
+    case "route": {
+      const i = project.storylines.findIndex((l) => l.id === change.line);
+      if (i < 0) return { work, outcome: { status: "rejected", rule: "target-missing", message: `剧情线「${change.line}」已经不在了` } };
+      const line = project.storylines[i]!;
+      const r = applyRouteOp(line.route ?? null, op as RouteOp);
+      if (r.outcome.status !== "applied" || r.route === (line.route ?? null)) return { work, outcome: r.outcome };
+      const storylines = project.storylines.slice();
+      storylines[i] = withRoute(line, r.route);
+      return { work: { ...work, project: { ...project, storylines } }, outcome: r.outcome };
+    }
     case "newshot": return applyShotRowOp(work, op as ShotRowOp);
     case "l10n": {
       const r = applyL10nOp(project, work.l10n, op as L10nOp);
@@ -231,11 +260,11 @@ export function applyChange(work: WorkCopy, change: AnyChange): { work: WorkCopy
     if (r.outcome.status !== "applied") return { work, outcome: r.outcome, at: i };
     current = r.work;
   }
-  if (current !== work && change.res === "graph") {
+  if (current !== work && (change.res === "graph" || change.res === "route")) {
     const issues = newGraphIssues(work, current, change.line);
     if (issues.length) {
       const more = issues.length > 3 ? ` 等 ${issues.length} 处` : "";
-      return { work, outcome: { status: "rejected", rule: "shape", message: `剧情线改完会出错:${issues.slice(0, 3).join(";")}${more}` }, at: change.ops.length - 1 };
+      return { work, outcome: { status: "rejected", rule: "shape", message: `${change.res === "route" ? "章节路线" : "剧情线"}改完会出错:${issues.slice(0, 3).join(";")}${more}` }, at: change.ops.length - 1 };
     }
   }
   if (current !== work && isRemoval(change)) {
@@ -258,6 +287,7 @@ export function invertChange<T extends AnyChange>(change: T): T {
     case "project": return { ...change, ops: change.ops.map(invertProjectOp).reverse() };
     case "codex": return { ...change, ops: change.ops.map(invertCodexOp).reverse() };
     case "graph": return { ...change, ops: change.ops.map(invertGraphOp).reverse() };
+    case "route": return { ...change, ops: change.ops.map(invertRouteOp).reverse() };
     case "newshot": return { ...change, ops: [invertShotRowOp(change.ops[0]!)] };
     case "l10n": return { ...change, ops: change.ops.map(invertL10nOp).reverse() };
     case "gen": return { ...change, ops: change.ops.map(invertGenOp).reverse() };
@@ -271,6 +301,7 @@ export function keepMineOp(res: StagedChange["res"], op: AnyOp, conflict: Extrac
     case "project": return keepMineProject(op as ProjectOp, conflict);
     case "codex": return keepMineCodex(op as CodexOp, conflict);
     case "graph": return keepMineGraph(op as GraphOp, conflict);
+    case "route": return keepMineRoute(op as RouteOp, conflict);
     case "newshot": return work ? keepMineShotRow(op as ShotRowOp, work) : op;
     case "l10n": return keepMineL10n(op as L10nOp, conflict);
     case "gen": return keepMineGen(op as GenOp, conflict);
@@ -287,7 +318,13 @@ const sameSet = (a: AnyChange, b: AnyChange): boolean => {
     const p = x as L10nOp, q = y as L10nOp;
     return p.lang === q.lang && p.entry === q.entry;
   }
-  if (x.op !== "set" || y.op !== "set" || a.res === "graph" || a.res === "newshot") return false;
+  if (a.res === "route" && b.res === "route") {
+    if (a.line !== b.line) return false;
+    const p = x as RouteOp, q = y as RouteOp;
+    return (p.op === "route-set" && q.op === "route-set" && p.field === q.field)
+      || (p.op === "stop-set" && q.op === "stop-set" && p.chapter === q.chapter && p.field === q.field);
+  }
+  if (x.op !== "set" || y.op !== "set" || a.res === "graph" || a.res === "route" || a.res === "newshot") return false;
   if (a.res === "shot" && b.res === "shot" && a.shot !== b.shot) return false;
   const tx = "target" in x ? x.target : (x as { entity: string }).entity;
   const ty = "target" in y ? y.target : (y as { entity: string }).entity;
@@ -326,7 +363,14 @@ function touchesLine(c: StagedChange, beat: string, line: string): boolean {
     || (op.op === "move" && op.list.kind === "lines" && op.list.beat === beat && op.id === line));
 }
 
-/** 删的是这一批里刚加的章节、变量或设定条目:返回要一起去掉的项(刚加的那一项和之后改它的项) */
+/** 章节路线的这个操作只和这一章有关(整条打开的不算) */
+const touchesStop = (op: RouteOp, chapter: string): boolean =>
+  op.op === "stop-set" ? op.chapter === chapter
+    : op.op === "stop-add" || op.op === "stop-remove" ? op.stop.chapter === chapter
+      : op.op === "link-add" || op.op === "link-remove" ? op.link.from === chapter || op.link.to === chapter
+        : false;
+
+/** 和这一批里的改动抵消:删的是刚加的章节、变量或设定条目(连同之后改它的项),或刚接上又断开的线;返回要一起去掉的项 */
 function createdThenRemoved(staged: readonly StagedChange[], change: ChangeDraft): Set<number> | undefined {
   if (change.ops.length !== 1) return undefined;
   const op = change.ops[0]!;
@@ -339,6 +383,8 @@ function createdThenRemoved(staged: readonly StagedChange[], change: ChangeDraft
       const x = c.ops[0]!;
       if (x.op === "insert" && x.list === del.list && projectItemKey(x.list, x.item) === key) out.add(i);
     });
+    // 刚加的这一章在章节路线上的接线和设置一起去掉
+    if (out.size && del.list === "chapters") staged.forEach((c, i) => { if (c.res === "route" && c.ops.some((x) => touchesStop(x, String(del.old.id)))) out.add(i); });
   }
   if (change.res === "codex" && (op as CodexOp).op === "remove") {
     const id = (op as Extract<CodexOp, { op: "remove" }>).entity;
@@ -346,6 +392,16 @@ function createdThenRemoved(staged: readonly StagedChange[], change: ChangeDraft
     staged.forEach((c, i) => {
       if (c.res === "codex" && c.ops.some((x) => (x.op === "create" ? x.card.id : x.entity) === id)) out.add(i);
     });
+  }
+  // 刚接上又断开、刚断开又接回去的线:两项抵消
+  if (change.res === "route" && ((op as RouteOp).op === "link-add" || (op as RouteOp).op === "link-remove")) {
+    const now = op as Extract<RouteOp, { op: "link-add" | "link-remove" }>;
+    const i = staged.findIndex((c) => {
+      if (c.res !== "route" || c.line !== change.line || c.ops.length !== 1) return false;
+      const x = c.ops[0]!;
+      return (x.op === "link-add" || x.op === "link-remove") && x.op !== now.op && x.link.from === now.link.from && x.link.to === now.link.to;
+    });
+    if (i >= 0) out.add(i);
   }
   return out.size ? out : undefined;
 }
@@ -428,6 +484,16 @@ export function stageChanges(work: WorkCopy, staged: readonly StagedChange[], dr
       const prev = list[created]! as Extract<StagedChange, { res: "newshot" }>;
       list = list.slice();
       list[created] = { ...prev, ops: [{ ...prev.ops[0]!, doc: doc as unknown as Record<string, unknown> }] };
+      continue;
+    }
+    // 改的是这一批里刚打开的章节路线:并进「打开章节路线」那一项,存最后的样子
+    const opened = change.res === "route" ? list.findIndex((c) => c.res === "route" && c.line === change.line && c.ops[c.ops.length - 1]!.op === "route-create") : -1;
+    if (opened >= 0) {
+      const route = current.project.storylines.find((l) => l.id === (change as { line: string }).line)?.route;
+      const prev = list[opened]! as Extract<StagedChange, { res: "route" }>;
+      list = list.slice();
+      if (route) list[opened] = { ...prev, ops: [...prev.ops.slice(0, -1), { op: "route-create", route }] };
+      else list.splice(opened, 1);
       continue;
     }
     list = mergeChange(list, change, nextId);

@@ -12,10 +12,26 @@ import type { PlayBundle } from "@actiwave/runtime-core";
  * 草稿试玩的调试条:作品加了别的语言时先给一个语言切换(ADR-074,同设置页「语言」,界面和内容一起换,
  * 存档不变);换到别的语言且作品有配音时再给配音语言(同设置页,第 4 期),最后是变量面板。
  */
-export function PlaytestDebug({ bundle, api }: { bundle: PlayBundle; api: PlayerDebugApi }) {
+export function PlaytestDebug({ bundle, api, from }: {
+  bundle: PlayBundle;
+  api: PlayerDebugApi;
+  /** 从章节路线上的某一处开始的试玩(ADR-097) */
+  from?: { label: string; onAgain: () => void; onBack: () => void };
+}) {
   const multi = api.languages.length > 1;
   return (
-    <div className="playtest-debug" onClick={(e) => e.stopPropagation()}>
+    <div className={`playtest-debug ${api.state?.phase === "route" ? "aside" : ""}`} onClick={(e) => e.stopPropagation()}>
+      {from ? (
+        <div className="playtest-lang playtest-from" role="group" aria-label="从哪里开始的">
+          <span title="这次试玩不会算进探索进度">从「{from.label}」开始</span>
+          <button type="button" onClick={from.onAgain}>
+            重来
+          </button>
+          <button type="button" onClick={from.onBack}>
+            回章节路线
+          </button>
+        </div>
+      ) : null}
       {multi ? (
         <div className="playtest-lang" role="group" aria-label="试玩语言">
           {(["zh", "en"] as const)

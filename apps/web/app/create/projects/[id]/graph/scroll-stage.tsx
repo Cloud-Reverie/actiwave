@@ -23,6 +23,7 @@ import {
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { IslandIcon } from "@/components/icons";
+import { Select } from "@/components/select";
 
 // ---------- 制作进度 ----------
 
@@ -292,7 +293,7 @@ export interface InspectorExit {
 }
 
 /** 选中分镜的出口与选项（规格 §3.5）：选择卡选项在前；图边按判定顺序，首条无条件边为兜底 */
-export function exitsOf(nodeId: string, graph: Graph, shotOfNode: string | undefined, choiceLines: ChoiceLine[], edgeKeys: string[], titleOf: (id: string) => string, nodeOfShot: Map<string, string>): InspectorExit[] {
+export function exitsOf(nodeId: string, graph: Graph, shotOfNode: string | undefined, choiceLines: ChoiceLine[], edgeKeys: string[], titleOf: (id: string) => string, nodeOfShot: Map<string, string>, chapterTitle?: (id: string) => string | undefined): InspectorExit[] {
   const out: InspectorExit[] = [];
   for (const line of choiceLines) {
     if (line.fromShot !== shotOfNode) continue;
@@ -309,7 +310,7 @@ export function exitsOf(nodeId: string, graph: Graph, shotOfNode: string | undef
       kind: "guard",
       label: e.label ?? "",
       target: titleOf(e.to),
-      ...(e.guard ? { guard: conditionText(e.guard) } : {}),
+      ...(e.guard ? { guard: conditionText(e.guard, chapterTitle) } : {}),
       ...(fallback ? { fallback } : {}),
     });
   });
@@ -342,7 +343,75 @@ export function beatStats(beats: readonly string[] | undefined): { total: number
   };
 }
 
-export function ScrollInspector({ index, kind, shot, status, exits, cast, onOpen, onEdit, onEditExit, onClose }: {
+/** 检查器里的「本章在这里结束」(ADR-097) */
+export interface InspectorChapterEnd {
+  on: boolean;
+  /** 播完会往下走;每个选项都跳走的当不了本章结束 */
+  open: boolean;
+  /** 走完去哪;路线上没有下一章为 null */
+  goes: string | null;
+  /** 本章写了结算 */
+  recap: boolean;
+  /** 还有带条件的去向 */
+  guarded: boolean;
+  /** 本章的其它幕 */
+  next: Array<{ value: string; label: string }>;
+  onEnd: () => void;
+  onCarryOn: (node: string) => void;
+  onRoute: () => void;
+}
+
+function ChapterEndSection({ on, open, goes, recap, guarded, next, onEnd, onCarryOn, onRoute }: InspectorChapterEnd) {
+  const [picking, setPicking] = useState(false);
+  const link = (
+    <button type="button" className="route-text-btn" onClick={onRoute}>
+      去「章节路线」
+    </button>
+  );
+  return (
+    <section className="chapter-end">
+      <label>
+        走完这一幕，本章就结束
+        <button
+          type="button"
+          role="switch"
+          aria-checked={on && !picking}
+          aria-label="走完这一幕，本章就结束"
+          className="ai-switch"
+          disabled={!on && !open}
+          onClick={() => {
+            if (!on) return onEnd();
+            setPicking((v) => !v);
+          }}
+        >
+          <span />
+        </button>
+      </label>
+      {on && picking ? (
+        next.length > 0 ? (
+          <Select size="sm" value="" placeholder="那接着播哪一幕" ariaLabel="接着播本章的哪一幕" options={next} onChange={(to) => (setPicking(false), onCarryOn(to))} />
+        ) : (
+          <p className="muted">本章没有别的幕可接。先给这一章加一幕。</p>
+        )
+      ) : on ? (
+        goes ? (
+          <p>
+            {recap ? "玩家先看本章结算，再" : "玩家"}
+            {goes}。{guarded && "带条件的去向满足时，还是先走那条。"}下一章去哪，在「章节路线」里接。{link}
+          </p>
+        ) : (
+          <p className="bad">路线上没有接在本章后面的章，玩家走到这里就停住了。{link}</p>
+        )
+      ) : open ? (
+        <p className="muted">打开以后，这一幕无条件的去向会去掉，走完由章节路线决定去哪。</p>
+      ) : (
+        <p className="muted">这一幕的每个选项都直接跳走了，不会走到本章结束。</p>
+      )}
+    </section>
+  );
+}
+
+export function ScrollInspector({ index, kind, shot, status, exits, cast, chapterEnd, onOpen, onEdit, onEditExit, onClose }: {
   index: number;
   kind: "shot" | "ending";
   shot: ShotSummary | undefined;
@@ -350,6 +419,8 @@ export function ScrollInspector({ index, kind, shot, status, exits, cast, onOpen
   exits: InspectorExit[];
   /** 本镜出场的设定(按人物、场景、物品排);undefined = 还在取 */
   cast: InspectorCastItem[] | undefined;
+  /** 打开了章节路线、并且不是结局时才有 */
+  chapterEnd?: InspectorChapterEnd;
   onOpen: () => void;
   onEdit: () => void;
   onEditExit: (key: string) => void;
@@ -404,6 +475,7 @@ export function ScrollInspector({ index, kind, shot, status, exits, cast, onOpen
           </div>
         </dl>
       )}
+      {chapterEnd && <ChapterEndSection {...chapterEnd} />}
       <section>
         <h4>导演意图</h4>
         <p className={shot?.intent ? "" : "muted"}>{shot?.intent || "还没有写导演意图"}</p>
@@ -433,7 +505,7 @@ export function ScrollInspector({ index, kind, shot, status, exits, cast, onOpen
         <section>
           <h4>出口与选项</h4>
           {exits.length === 0 ? (
-            <p className="muted">还没有出口：从右侧端口拖一条线到下一个分镜</p>
+            <p className="muted">{chapterEnd?.on ? "没有自己的去向，走完由章节路线决定去哪" : "还没有出口：从右侧端口拖一条线到下一个分镜"}</p>
           ) : (
             <ul className="scroll-exits">
               {exits.map((x) => (

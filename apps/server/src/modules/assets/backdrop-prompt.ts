@@ -51,10 +51,16 @@ function contextOf(ordered: Shot[], codex: EntityCard[]): Pick<BackdropPromptInp
   return { summaries, scenes };
 }
 
-const clip = (text: string | null | undefined, max: number) => {
+export const clip = (text: string | null | undefined, max: number) => {
   const t = (text ?? "").replace(/\s+/g, " ").trim();
   return t.length > max ? `${t.slice(0, max)}…` : t;
 };
+
+/** 各段一行,空的不写;超长时截前面的,护栏一定留在最后 */
+export function promptText(parts: ReadonlyArray<string | false | null | undefined>, guard: string): string {
+  const tail = `\n${guard}`;
+  return `${parts.filter(Boolean).join("\n").slice(0, BACKDROP_PROMPT_LIMIT - tail.length).trimEnd()}${tail}`;
+}
 
 const SHAPE: Record<BackdropOrientation, string> = {
   landscape: `超宽横幅全景长卷(${BACKDROP_SIZE.landscape.width}×${BACKDROP_SIZE.landscape.height}),远景,地平线在下三分之一;画面中间一条横向区域开阔、平静、留白(薄雾、平原或水面),方便在上面摆放剧情节点。`,
@@ -80,7 +86,6 @@ export function backdropPrompt(input: BackdropPromptInput): string {
     scenes && `主要地点:${clip(scenes, 400)}`,
     clip(input.note, 200) && `作者补充:${clip(input.note, 200)}`,
     "整体低对比、偏暗、色调统一,像一幅安静的远景背景画,不抢前景内容。",
-  ].filter((p): p is string => typeof p === "string" && p.length > 0);
-  const tail = `\n${BACKDROP_PROMPT_GUARD}`;
-  return `${parts.join("\n").slice(0, BACKDROP_PROMPT_LIMIT - tail.length).trimEnd()}${tail}`;
+  ];
+  return promptText(parts, BACKDROP_PROMPT_GUARD);
 }

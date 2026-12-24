@@ -4,7 +4,7 @@
  */
 import type { Condition, Graph, GraphNode } from "@actiwave/dsl";
 import { conditionText, stableEdgeKeys } from "./keys";
-import { reachFrom } from "./reach";
+import { reachFrom, type ReachLink } from "./reach";
 import { autoLayout, LAYER_GAP, SLOT_GAP, type LayoutMap } from "./layout";
 import { NORMAL, pointAt, routeOrthogonal, roundedPath, type End, type Point, type Rect, type Side } from "./route";
 
@@ -57,6 +57,10 @@ export interface ChoiceEdge {
 export interface ScrollModelInput<S> {
   graph: Graph;
   choices?: ChoiceEdge[];
+  /** 不画出来、但玩家会这么走的下一幕（章节路线带来的，ADR-097）：只算走得到和先后，按节点 id 给出 */
+  hops?: readonly ReachLink[];
+  /** 条件闸上「去过某章」写的章名 */
+  chapterTitle?: (id: string) => string | undefined;
   /** 编辑器 / 发布包里的已存坐标；缺的节点按 autoLayout 补（与编辑器同一套规则，选择线参与） */
   layout?: LayoutMap;
   /** 源端出发方位偏好（ADR-023），以稳定边 key 为索引 */
@@ -133,6 +137,8 @@ export interface Gate {
   y: number;
   /** 守卫文字写在闸上方；与选项文字挤在同一段时改写到下方 */
   textSide: "above" | "below";
+  /** 守卫文字的中点；字多、放在闸正下方会压到起点那个节点底下时往段尾挪，缺省与闸对齐 */
+  textX?: number;
   text: string;
   guard: Condition;
   tier: Tier;
@@ -173,7 +179,9 @@ export function buildScrollModel<S = undefined>(input: ScrollModelInput<S>): Scr
   // ---------- 可达性与路线 ----------
   const outs = new Map<string, number[]>();
   links.forEach((e, i) => outs.set(e.from, [...(outs.get(e.from) ?? []), i]));
-  const { reachable, via } = reachFrom(start?.id, links);
+  // 下标超出 links 的是不画出来的下一幕：走得到，但没有连线可以点亮
+  const steps: ReachLink[] = [...links, ...(input.hops ?? []).filter((h) => nodeIds.has(h.from) && nodeIds.has(h.to))];
+  const { reachable, via } = reachFrom(start?.id, steps);
   const routeEdges = new Set<number>();
   const route: string[] = [];
   if (focus && reachable.has(focus)) {
@@ -182,8 +190,8 @@ export function buildScrollModel<S = undefined>(input: ScrollModelInput<S>): Scr
       route.unshift(cur);
       const i = via.get(cur);
       if (i === undefined) break;
-      routeEdges.add(i);
-      cur = links[i]!.from;
+      if (i < links.length) routeEdges.add(i);
+      cur = steps[i]!.from;
     }
   }
   const onRoute = new Set(route);
@@ -202,7 +210,7 @@ export function buildScrollModel<S = undefined>(input: ScrollModelInput<S>): Scr
 
   // ---------- 坐标 ----------
   const stored = input.layout ?? {};
-  const fallback = graph.nodes.some((n) => !stored[n.id]) ? autoLayout(graph, { choices: input.choices, prefs: input.edgePrefs }) : {};
+  const fallback = graph.nodes.some((n) => !stored[n.id]) ? autoLayout(graph, { choices: input.choices, hops: input.hops, prefs: input.edgePrefs }) : {};
   const base = (id: string) => stored[id] ?? fallback[id] ?? { x: 0, y: 0 };
   const lrFrame = GEOMETRY.lr.frame;
   const centerOf = (id: string): Point => {
@@ -364,7 +372,15 @@ export function buildScrollModel<S = undefined>(input: ScrollModelInput<S>): Scr
           const limit = end - dir * (w / 2 + 4);
           track.label.x = dir > 0 ? Math.max(longest.mid.x, Math.min(want, limit)) : Math.min(longest.mid.x, Math.max(want, limit));
         }
-        gates.push({ edge: edge.key, edgeIndex: edge.edgeIndex, x: at.x, y: at.y, textSide, text: conditionText(edge.guard), guard: edge.guard, tier });
+        const text = conditionText(edge.guard, input.chapterTitle);
+        let textX: number | undefined;
+        if (textSide === "below" && longest) {
+          const dir = Math.sign(longest.mid.x - at.x) || 1;
+          const start = longest.mid.x - (dir * longest.length) / 2;
+          const fit = start + dir * (labelWidth(text) / 2 + 4);
+          if ((fit - at.x) * dir > 0) textX = fit;
+        }
+        gates.push({ edge: edge.key, edgeIndex: edge.edgeIndex, x: at.x, y: at.y, textSide, ...(textX === undefined ? {} : { textX }), text, guard: edge.guard, tier });
       }
       if (tier === "idle" && !track.label && !edge.guard && longest && longest.length >= MEANDER_MIN) track.meander = longest.mid;
       tracks.push(track);

@@ -418,7 +418,7 @@ export function GateMark({ gate }: { gate: Gate }) {
       <path d={diamond(gate.x, gate.y, 25)} style={{ fill: v("gate-fill"), stroke: v("gate-line"), strokeWidth: 1.4 }} />
       <path d={diamond(gate.x, gate.y, 14)} style={{ fill: "none", stroke: v("gate-line"), strokeWidth: 1 }} />
       <text
-        x={gate.x}
+        x={gate.textX ?? gate.x}
         y={ty}
         textAnchor="middle"
         style={{ ...FONT, fontSize: 11, fontWeight: 600, fill: v("gate-ink"), stroke: v("halo"), strokeWidth: 3.5, paintOrder: "stroke", strokeLinejoin: "round" }}

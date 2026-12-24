@@ -5,11 +5,11 @@
  * - 进度跨发布版本保留：键里只有分镜 id 与图节点 id，已删除的分镜在回廊里自然不显示。
  * - 回放点 = 进入某幕时的引擎状态（已应用该幕 effects，停在第 0 拍）；
  *   checkpointFor 校验分镜、剧情线、变量仍然有效，失效返回 null（回廊隐藏「从这里重玩」）。
- *   从回放点重玩是新的一局：不带当时记的最远章（ADR-064 D7），按这一幕所在章重新算。
+ *   回放点带着当时去过、结算过哪些章（ADR-097）：从这一幕重来，选路页照当时的样子接着走。
  * - 章节结算（ADR-064）：进入结算页时记下这一章挑中的评语，回廊章节列表回看。
  */
-import { varKeyOf } from "@actiwave/dsl";
-import { cleanInquiry, recapCommand, type EngineEvent, type EngineState, type PlayBundle, type PlayStoryline } from "./engine";
+import { cleanChapters, cleanInquiry, recapCommand, type EngineEvent, type EngineState, type PlayBundle, type PlayStoryline } from "./engine";
+import { mergeVoyages, normalizeVoyages, recordVoyage, reviveVars, type Voyage } from "./voyage";
 
 export interface PlayProgress {
   version: 1;
@@ -31,6 +31,8 @@ export interface PlayProgress {
   codexViewed?: string[];
   /** 每章最近一次结算挑中的评语（按章节 id，ADR-064 D7；回廊章节列表回看）；旧进度没有 = 没结算过 */
   recaps?: Record<string, RecapRecord>;
+  /** 有章节路线的剧情线走过的路线,一局一条,最近的在前(ADR-097);旧进度没有 */
+  voyages?: Voyage[];
 }
 
 /** 一次章节结算的记录：挑中的评语（配音回看时按说话人与台词从发布包里找）与时间 */
@@ -70,9 +72,10 @@ export function normalizeProgress(input: unknown): PlayProgress {
   const galleryOpenedAt = typeof v.galleryOpenedAt === "string" ? { galleryOpenedAt: v.galleryOpenedAt } : {};
   const codexViewed = Array.isArray(v.codexViewed) ? { codexViewed: strings(v.codexViewed) } : {};
   const recaps = normalizeRecaps(v.recaps);
+  const voyages = normalizeVoyages(v.voyages);
   return {
     version: 1, visitedShots: strings(v.visitedShots), takenLinks: strings(v.takenLinks), choices: strings(v.choices), endings, checkpoints, seenBeats: strings(v.seenBeats),
-    ...galleryOpenedAt, ...codexViewed, ...(recaps ? { recaps } : {}),
+    ...galleryOpenedAt, ...codexViewed, ...(recaps ? { recaps } : {}), ...(voyages ? { voyages } : {}),
   };
 }
 
@@ -94,6 +97,7 @@ function normalizeRecaps(input: unknown): Record<string, RecapRecord> | null {
 
 /** 合并两份进度（本机与云端）：记录取并集，结局取较早时间，回放点以 primary 为准 */
 export function mergeProgress(primary: PlayProgress, other: PlayProgress): PlayProgress {
+  const voyages = mergeVoyages(primary.voyages, other.voyages);
   const union = (a: string[], b: string[]) => [...new Set([...a, ...b])];
   const endings = new Map<string, string>();
   for (const e of [...other.endings, ...primary.endings]) {
@@ -111,6 +115,7 @@ export function mergeProgress(primary: PlayProgress, other: PlayProgress): PlayP
     ...latest(primary.galleryOpenedAt, other.galleryOpenedAt),
     ...(primary.codexViewed || other.codexViewed ? { codexViewed: union(primary.codexViewed ?? [], other.codexViewed ?? []) } : {}),
     ...mergeRecaps(primary.recaps, other.recaps),
+    ...(voyages ? { voyages } : {}),
   };
 }
 
@@ -184,7 +189,8 @@ export function recordProgress(
     return to && fromNode ? `${line.id}|${fromNode.id}->${to.id}` : undefined;
   };
   // 跨章先出结算(ADR-064):走的是哪条连线在进结算页这一步才知道(选项还在),那时就记;
-  // 确认后进下一章只记进镜,不再记连线(否则选项跳转会被记成一条并不存在的图边)
+  // 确认后进下一章只记进镜,不再记连线(否则选项跳转会被记成一条并不存在的图边)。
+  // 从选路页进下一章(ADR-097)照记:从刚走完的那一幕到选中那一章的开头(与 routeHops 一致)
   const nextAfterRecap = prev && after.phase === "recap" && before?.phase !== "recap" ? after.recap?.next : undefined;
   const recapLink = nextAfterRecap ? linkTo(nextAfterRecap) : undefined;
   if (recapLink && !progress.takenLinks.includes(recapLink)) edit().takenLinks = add(next.takenLinks, recapLink);
@@ -199,7 +205,7 @@ export function recordProgress(
   // 章节结算(ADR-064):进入结算页时记下这一章挑中的评语(按当时的变量重挑,与指令一致)
   if (after.phase === "recap" && after.recap && !(before?.phase === "recap" && before.recap?.chapter === after.recap.chapter)) {
     const index = bundle.chapters?.findIndex((c) => c.id === after.recap!.chapter) ?? -1;
-    const cmd = index >= 0 ? recapCommand(bundle, index, after, after.recap.next ? "next" : "ending") : null;
+    const cmd = index >= 0 ? recapCommand(bundle, index, after, after.recap.next ? "next" : after.recap.route ? "route" : "ending") : null;
     if (cmd) edit().recaps = { ...next.recaps, [cmd.chapter]: { quotes: cmd.quotes.map((q) => ({ speaker: q.speaker, text: q.text, ...(q.index !== undefined ? { index: q.index } : {}) })), at: now() } };
   }
 
@@ -212,6 +218,10 @@ export function recordProgress(
       n.visitedShots = add(n.visitedShots, shot);
     }
   }
+
+  // 走过的路线(ADR-097)
+  const voyages = recordVoyage(progress.voyages, before, after, bundle, now);
+  if (voyages !== progress.voyages) edit().voyages = voyages;
   return next;
 }
 
@@ -222,17 +232,13 @@ export function checkpointFor(progress: PlayProgress, bundle: PlayBundle, shotId
   if (!bundle.shots[shotId]) return null;
   const line = cp.storylineId ? bundle.storylines.find((s) => s.id === cp.storylineId) : undefined;
   if (!line || !nodeOfShot(line, shotId)) return null;
-  const vars: EngineState["vars"] = {};
-  for (const decl of bundle.variables) {
-    const key = varKeyOf(decl.entity, decl.key);
-    const value = cp.vars[key];
-    if (value === undefined) vars[key] = decl.initial;
-    else if (typeof value !== typeof decl.initial) return null; // 变量类型改了：旧状态不可信
-    else vars[key] = value;
-  }
+  const vars = reviveVars(cp.vars, bundle);
+  if (!vars) return null;
   // 问询分支(C5)的回放点带着返回点:从这一幕重来,播完仍回到问询卡;卡已不存在的返回点丢掉
   return {
     schemaVersion: 1, storylineId: cp.storylineId, playerCharacter: cp.playerCharacter, vars, position: { shot: shotId, beatIndex: 0 }, phase: "beat", bgUrl: cp.bgUrl,
     ...cleanInquiry(cp, bundle),
+    ...cleanChapters(cp, bundle),
+    ...(cp.run ? { run: cp.run } : {}),
   };
 }

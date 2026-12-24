@@ -9,7 +9,7 @@ import {
   AssistantApplyResultSchema, AssistantAuditPageSchema, AssistantAuditRunDetailSchema, AssistantChangesetSchema, AssistantEventSchema,
   AssistantThreadDetailSchema, AssistantUndoResultSchema, type AssistantChangeset, type AssistantEvent,
 } from "@actiwave/api";
-import type { Graph, Shot } from "@actiwave/dsl";
+import type { ChapterRoute, Graph, Shot } from "@actiwave/dsl";
 import { createTestApp } from "./app";
 import { truncateUsers } from "./helpers";
 import { UsersRepository } from "../src/modules/users/users.repository";
@@ -340,7 +340,7 @@ describe("结构改动", () => {
   const graphOf = async (projectId: string) => {
     const r = await api("GET", `creator/projects/${projectId}/graph?storyline=main`, creator);
     expect(r.statusCode, r.body).toBe(200);
-    return r.json() as { graph: Graph; version: number };
+    return r.json() as { graph: Graph; version: number; route: ChapterRoute | null; routeVersion: number };
   };
   const shotRow = async (projectId: string, slug: string) =>
     (await db.select({ title: cShots.title, doc: cShots.doc }).from(cShots).where(and(eq(cShots.projectId, projectId), eq(cShots.slug, slug))))[0];
@@ -388,6 +388,48 @@ describe("结构改动", () => {
     const now = await graphOf(projectId);
     expect(now.version).toBe(mine.version + 2);
     expect(now.graph.edges.map((e) => e.label ?? null)).toEqual(["开场", "等到天亮"]);
+  });
+
+  it("章节路线(ADR-097):分章、归章、打开路线、写条件一轮暂存;应用写进路线自己的版本,剧情图不动;之后在路线页上改过同一处,撤销时先问", async () => {
+    const { projectId, threadId } = await fresh();
+    script = ({ step }) => [
+      { text: "", toolCalls: [{ name: "work_edit_meta", args: { addChapters: [{ title: "守夜" }, { title: "破晓" }], addVariables: [{ key: "logs", type: "number", initial: 0, description: "日志(全局):翻过几页守夜日志" }] } }], usage },
+      { text: "", toolCalls: [
+        { name: "shot_edit", args: { shot: "light", edits: [{ action: "set_shot", chapter: "守夜" }] } },
+        { name: "shot_edit", args: { shot: "dawn", edits: [{ action: "set_shot", chapter: "破晓" }] } },
+      ], usage },
+      { text: "", toolCalls: [{ name: "route_edit", args: { edits: [
+        { action: "switch", on: true },
+        { action: "set_chapter", chapter: "破晓", teaser: "天边有一点亮", lockedHint: "还有一页没翻开", condition: { match: "any", when: [{ var: "logs", op: "gte", value: 1 }, { visited: "守夜" }] } },
+      ] } }], usage },
+      { text: "", toolCalls: [{ name: "story_get", args: {} }], usage },
+      { text: "接好了,请在卡片上看一下再应用。", usage },
+    ][step - 1]!;
+    const evs = await turn(threadId, "分成两章,让玩家自己挑下一章");
+    expect(evs.filter((e) => e.type === "tool_end" && e.isError)).toEqual([]);
+    const read = JSON.parse((calls.at(-1)!.messages.filter((m) => m.role === "toolResult").at(-1)!.content as { text: string }[])[0]!.text);
+    expect(read.chapterRoute).toMatchObject({ on: true, chapters: [{ chapter: "守夜", first: true, next: ["破晓"] }, { chapter: "破晓", after: ["守夜"], comesFrom: ["守夜"], condition: "(logs ≥ 1 或 去过「守夜」)" }] });
+
+    const card = await pendingOf(threadId);
+    const item = card.items.find((i) => i.group.res === "route")!;
+    expect(item).toMatchObject({ group: { id: "main", title: "章节路线" }, field: "打开章节路线", kind: "create" });
+    expect(item.after).toContain("介绍「天边有一点亮」");
+    expect((await graphOf(projectId)).route).toBeNull();
+    const applied = await apply(card.id);
+    expect(applied.statusCode, applied.body).toBe(200);
+    expect(AssistantApplyResultSchema.parse(applied.json()).applied).toBe(true);
+    const now = await graphOf(projectId);
+    expect(now).toMatchObject({ version: 1, routeVersion: 1, route: { on: true, stops: [{}, { teaser: "天边有一点亮", lockedHint: "还有一页没翻开" }] } });
+
+    // 路线页上又改了介绍:撤销打开这一项和现在的对不上,别的照撤
+    const edited = { ...now.route!, stops: now.route!.stops.map((s, i) => (i === 1 ? { ...s, teaser: "雾要散了" } : s)) };
+    const saved = await api("PUT", `creator/projects/${projectId}/graph/route?storyline=main`, creator, { route: edited, baseVersion: 1 });
+    expect(saved.statusCode, saved.body).toBe(200);
+    const undone = AssistantUndoResultSchema.parse((await undo(card.id)).json());
+    const mark = undone.changeset.items.find((i) => i.group.res === "route")!;
+    expect(mark.state).toBe("undo_conflict");
+    expect(mark.current).toContain("雾要散了");
+    expect((await graphOf(projectId)).route).toMatchObject({ on: true });
   });
 
   it("删除前查引用:还在台词里说话的人物不让删;暂存时没人用、应用前被用上了的,应用时拦下", async () => {

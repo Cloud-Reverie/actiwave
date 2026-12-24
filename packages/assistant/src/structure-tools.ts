@@ -25,7 +25,7 @@ import { ToolInputError, type ToolSpec } from "./tools";
 
 const START = new Set(["开始", "start", "起点"]);
 
-function lineOrThrow(project: Project, ref: string | undefined): Storyline {
+export function storylineOrThrow(project: Project, ref: string | undefined): Storyline {
   const lines = project.storylines;
   if (!ref?.trim()) {
     if (lines.length === 1) return lines[0]!;
@@ -91,7 +91,7 @@ function edgeRemoves(line: Storyline, nodeId: string): GraphOp[] {
 }
 
 function checkGraph(project: Project, line: Storyline): void {
-  const issues = graphSaveIssues(line.graph, { variables: project.variables, shotIds: new Set(project.shots.map((s) => s.id)) });
+  const issues = graphSaveIssues(line.graph, { variables: project.variables, shotIds: new Set(project.shots.map((s) => s.id)), chapterIds: new Set((project.chapters ?? []).map((c) => c.id)) });
   if (issues.length) throw new ToolInputError(`改完以后剧情线「${lineName(line)}」存不进去:${issues.slice(0, 3).map((i) => i.message).join(";")}。请换个改法。`);
 }
 
@@ -165,7 +165,7 @@ export const storyEditSpec: ToolSpec<z.infer<typeof StoryEditInput>> = {
 function storyEditPlan(input: z.infer<typeof StoryEditInput>, ctx: EditContext): EditPlan {
   const ids = idsOf(ctx);
   const b = draftBuilder(ctx);
-  const lineId = lineOrThrow(ctx.work.project, input.storyline).id;
+  const lineId = storylineOrThrow(ctx.work.project, input.storyline).id;
   const line = () => b.work.project.storylines.find((l) => l.id === lineId)!;
   const push = (ops: GraphOp[]) => b.push({ res: "graph", line: lineId, ops });
   for (const edit of input.edits as StoryEditAction[]) {

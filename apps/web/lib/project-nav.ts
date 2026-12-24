@@ -2,7 +2,7 @@ import type { ProjectTab } from "./project-prefetch";
 
 /**
  * 作品里的五个入口(ADR-094):侧栏、手机底栏、手机横屏的页内标签共用一份。
- * 其余页面归在它们下面,进去时对应的入口亮着:作品结构从概览的「编辑设定」进,路径表是剧情的一个标签,翻译从发布的「更多设置」进。
+ * 其余页面归在它们下面,进去时对应的入口亮着:作品结构从概览的「编辑设定」进,章节路线和路径表是剧情的标签,翻译从发布的「更多设置」进。
  */
 export interface ProjectPage {
   key: Extract<ProjectTab, "overview" | "graph" | "codex" | "frames" | "publish">;
@@ -25,6 +25,7 @@ const OWNER: Record<string, ProjectPage["key"]> = {
   "": "overview",
   overview: "overview",
   graph: "graph",
+  route: "graph",
   paths: "graph",
   codex: "codex",
   frames: "frames",

@@ -3,10 +3,11 @@
  * - 图鉴条目:这个实体出场或被提到的拍,节选成剧情片段。
  * - 结局提示:路径分析里走到这个结局的选法,与走到其他结局时同一处的选法对照,列成关键选择候选。
  * - 回响(C7):结局里出场的人物与本线主角排前面,每人带设定与几段剧情片段;再列出走到这个结局的选法。
+ * - 章节路线(ADR-097):玩家自己挑下一章时,到这一章可能有好几种来路,写给这一章的文字每种来路都要说得通。
  * - 章节结算(ADR-064 E3):本章各幕(含选项改了哪些变量)、变量声明(本章改过的在前)、本章出场的人物。
  */
-import { MENTION_RE, displayVar, extractMentions } from "@actiwave/dsl";
-import type { PathRecord, PlayBundle, PlayShot } from "@actiwave/runtime-core";
+import { MENTION_RE, displayVar, extractMentions, routeArrivals, routeHops, startChapter } from "@actiwave/dsl";
+import type { OptionReach, PlayBundle, PlayShot } from "@actiwave/runtime-core";
 
 /** 按字(码点)截断并去首尾空白 */
 export function clip(text: string | undefined | null, max: number): string {
@@ -61,7 +62,14 @@ export function shotStages(bundle: PlayBundle): Map<string, ShotStage> {
     if (!had || STAGE_RANK[stage] < STAGE_RANK[had]) out.set(shot, stage);
   };
   for (const line of bundle.storylines) {
-    const { nodes, edges } = line.graph;
+    const { nodes } = line.graph;
+    // 有章节路线的线(ADR-097):本章结束的幕接到后面各章的开头
+    const nodeOf = new Map(nodes.flatMap((n) => (n.kind === "start" ? [] : [[n.shot, n.id] as const])));
+    const hops = [...routeHops(line.graph, line.route, (id) => bundle.shots[id])];
+    const edges = [
+      ...line.graph.edges.map((e) => ({ from: e.from, to: e.to })),
+      ...hops.flatMap(([from, to]) => to.map((t) => ({ from: nodeOf.get(from) ?? "", to: nodeOf.get(t) ?? "" }))),
+    ];
     const depth = new Map<string, number>();
     let frontier = nodes.filter((n) => n.kind === "start").map((n) => n.id);
     for (let d = 0; frontier.length > 0; d++) {
@@ -149,42 +157,30 @@ export interface KeyChoiceCandidate {
  */
 export function keyChoiceCandidates(
   bundle: PlayBundle,
-  paths: readonly PathRecord[],
+  reach: readonly OptionReach[],
   shotId: string,
   opts: { storyline?: string; limit?: number } = {},
 ): KeyChoiceCandidate[] {
   const limit = opts.limit ?? 12;
   const lines = new Set(endingLines(bundle, shotId, opts.storyline));
-  const relevant = paths.filter((p) => p.outcome === "ending" && p.storylineId && lines.has(p.storylineId));
-  const order: string[] = [];
+  const relevant = reach.filter((o) => lines.has(o.storylineId) && o.shot !== shotId);
   const byShot = new Map<string, { card: Set<string>; here: Set<string>; elsewhere: Map<string, Set<string>> }>();
-  for (const p of relevant) {
-    if (p.shot !== shotId) continue;
-    for (const c of p.choices) {
-      if (c.kind !== "option" || !c.shot || c.shot === shotId) continue;
-      let entry = byShot.get(c.shot);
-      if (!entry) {
-        entry = { card: new Set(), here: new Set(), elsewhere: new Map() };
-        byShot.set(c.shot, entry);
-        order.push(c.shot);
-      }
-      if (c.cardId) entry.card.add(c.cardId);
-      entry.here.add(c.label);
-    }
+  for (const o of relevant) {
+    if (!o.endings.includes(shotId)) continue;
+    let entry = byShot.get(o.shot);
+    if (!entry) byShot.set(o.shot, (entry = { card: new Set(), here: new Set(), elsewhere: new Map() }));
+    entry.card.add(o.cardId);
+    entry.here.add(o.label);
   }
-  for (const p of relevant) {
-    if (p.shot === shotId) continue;
-    const ending = (p.shot && bundle.shots[p.shot]?.title) || p.shot || "";
-    for (const c of p.choices) {
-      const entry = c.kind === "option" && c.shot ? byShot.get(c.shot) : undefined;
-      if (!entry || (c.cardId && !entry.card.has(c.cardId))) continue;
-      const set = entry.elsewhere.get(c.label) ?? new Set<string>();
-      set.add(ending);
-      entry.elsewhere.set(c.label, set);
-    }
+  for (const o of relevant) {
+    const entry = byShot.get(o.shot);
+    const others = o.endings.filter((e) => e !== shotId);
+    if (!entry?.card.has(o.cardId) || others.length === 0) continue;
+    const set = entry.elsewhere.get(o.label) ?? new Set<string>();
+    for (const e of others) set.add(bundle.shots[e]?.title || e);
+    entry.elsewhere.set(o.label, set);
   }
-  const out = order.map((shot): KeyChoiceCandidate => {
-    const e = byShot.get(shot)!;
+  const out = [...byShot].map(([shot, e]): KeyChoiceCandidate => {
     const elsewhere = [...e.elsewhere].map(([label, endings]) => ({ label, endings: [...endings] }));
     return {
       shot,
@@ -297,6 +293,46 @@ function effectText(e: { key: string; entity?: string; op: "set" | "add"; value:
   const ref = displayVar(e.entity, e.key);
   if (e.op === "add" && typeof e.value === "number") return `${ref}${e.value >= 0 ? "+" : ""}${e.value}`;
   return `${ref}=${String(e.value)}`;
+}
+
+/** 这一章在章节路线上时,玩家可能怎么走到它;不在任何一条路线上为 undefined */
+function arrivalOf(bundle: PlayBundle, chapterId: string) {
+  const line = bundle.storylines.find((l) => l.route?.stops.some((s) => s.chapter === chapterId));
+  if (!line?.route) return undefined;
+  const at = routeArrivals(line.route, startChapter(line.graph, (id) => bundle.shots[id])).get(chapterId);
+  const quote = (ids: readonly string[]) => ids.map((id) => `「${bundle.chapters?.find((c) => c.id === id)?.title ?? id}」`).join("");
+  return { at, quote };
+}
+
+/** 走到这个结局时不一定去过的章:回响里不能当成发生过的事提起。没有章节路线、都一定去过时为空串 */
+export function unsureChapters(bundle: PlayBundle, shotId: string): string {
+  const chapter = bundle.shots[shotId]?.chapter;
+  const route = chapter ? arrivalOf(bundle, chapter) : undefined;
+  return route?.at?.maybe.length ? `走到这个结局时,${route.quote(route.at.maybe)}这几章玩家可能去过,也可能没去过,不要把那里的事当成发生过的来说。` : "";
+}
+
+/**
+ * 本章是哪一章,给模型读的几行。没有章节路线时写「第几章」;有路线时先后由玩家挑,不写第几章,
+ * 改写玩家可能刚从哪几章过来、哪些章不一定去过,以及评语条件里怎么写「去过某一章」。
+ */
+export function chapterText(bundle: PlayBundle, chapterId: string): string {
+  const chapters = bundle.chapters ?? [];
+  const index = chapters.findIndex((c) => c.id === chapterId);
+  const chapter = chapters[index]!;
+  const epigraph = chapter.epigraph ? [`题记:${chapter.epigraph}`] : [];
+  const route = arrivalOf(bundle, chapterId);
+  if (!route) return [`第 ${index + 1} 章「${chapter.title}」`, ...epigraph].join("\n");
+  const { at, quote } = route;
+  return [
+    `「${chapter.title}」`,
+    ...epigraph,
+    "这部作品走完一章由玩家自己挑下一章,没有固定的第几章。",
+    at?.from.length ? `玩家可能刚从${quote(at.from)}中的一章过来,不要说死是从哪里来的。` : "",
+    at?.maybe.length
+      ? `到这一章时${quote(at.maybe)}可能去过,也可能没去过:完成事件和不带条件的评语不能提那里的事。` +
+        `想说「去过那里」的看法,条件写 {"visited":"章 id","value":true}(没去过写 false),章 id:${at.maybe.map((id) => `${quote([id])}=${id}`).join("、")}。`
+      : "",
+  ].filter(Boolean).join("\n");
 }
 
 /**

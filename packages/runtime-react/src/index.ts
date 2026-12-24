@@ -3,9 +3,19 @@
  * 逻辑在 runtime-core(纯函数状态机);本包只做 React 渲染 + 存档 port + 输入转发。
  */
 export { ActiwavePlayer, type ActiwavePlayerProps, type PlayerDebugApi } from "./player";
-export { PlayerScreenPreview, PlayerTitlePreview, type PlayerPreviewSample, type PlayerPreviewScreen, type PlayerScreenPreviewProps, type PlayerTitlePreviewProps } from "./preview";
+export {
+  PlayerScreenPreview,
+  PlayerTitlePreview,
+  RoutePagePreview,
+  type PlayerPreviewSample,
+  type PlayerPreviewScreen,
+  type PlayerScreenPreviewProps,
+  type PlayerTitlePreviewProps,
+  type PreviewDevice,
+  type RoutePagePreviewProps,
+} from "./preview";
 export { makePlayerStyles } from "./player-styles";
-export { createLocalStorageSaveStorage, progressKeyOf, type SaveStorage } from "./save";
+export { createLocalStorageSaveStorage, createMemorySaveStorage, progressKeyOf, type SaveStorage } from "./save";
 export { type PlayerLocale } from "./i18n";
 export { type PlayTelemetryEvent, type PlayTelemetryType } from "./telemetry";
 

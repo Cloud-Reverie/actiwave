@@ -78,7 +78,7 @@ export const VarOperator = z.enum(["eq", "ne", "gt", "gte", "lt", "lte"]);
 export type VarOperator = z.infer<typeof VarOperator>;
 
 /**
- * 条件树(分支边守卫):组合节点 {all|any|not} 递归,叶子 {var, op, value}。
+ * 条件树(分支边守卫):组合节点 {all|any|not} 递归,叶子 {var, op, value} 或 {visited, value}。
  * 刻意不做自由表达式字符串——可校验、可视化编辑、运行时零解析。
  */
 export interface Condition {
@@ -89,6 +89,8 @@ export interface Condition {
   /** 实体变量归属(ADR-028;缺省=全局变量) */
   entity?: EntityId;
   op?: z.infer<typeof VarOperator>;
+  /** 本局去没去过这一章(ADR-097;章节 id,value 为 true = 去过,false = 没去过);省得为前后呼应专门建变量 */
+  visited?: EntityId;
   value?: VarValue;
 }
 
@@ -98,6 +100,7 @@ export const Condition: z.ZodType<Condition> = z.lazy(() =>
     z.object({ any: z.array(Condition) }),
     z.object({ not: Condition }),
     z.object({ var: VarKey, entity: EntityId.optional(), op: VarOperator, value: VarValue }),
+    z.object({ visited: EntityId, value: z.boolean() }),
   ]),
 );
 
@@ -565,6 +568,8 @@ export const Storyline = z.object({
   id: EntityId,
   title: z.string().max(200).optional(),
   graph: Graph,
+  /** 章节路线(ADR-097):玩家走完一章自己挑下一章;没有这一项的线照原来一章接一章 */
+  route: z.lazy(() => ChapterRoute).optional(),
 });
 export type Storyline = z.infer<typeof Storyline>;
 
@@ -625,6 +630,84 @@ export const Chapter = z
   .strict();
 export type Chapter = z.infer<typeof Chapter>;
 export const MAX_CHAPTERS = 30;
+
+// ---------- 章节路线(ADR-097) ----------
+
+/** 地图上的一个位置:占底图宽、高的比例(左上角为 0,0) */
+export const MapSpot = z.object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1) }).strict();
+export type MapSpot = z.infer<typeof MapSpot>;
+
+/** 两站之间在地图上怎么弯:依次经过 via 里的点。不分方向,一对站最多一条;没有的画一道平缓的弧线 */
+export const RouteLeg = z.object({ from: EntityId, to: EntityId, via: z.array(MapSpot).min(1).max(8) }).strict();
+export type RouteLeg = z.infer<typeof RouteLeg>;
+
+/**
+ * 路线上的一站:一章 + 玩家怎么进得来、在选路页看到什么。
+ * entry 本章从哪一幕开始(缺省时由 routeEntry 推断;故事开头所在的章永远从「开始」接的那一幕进);
+ * open 前面的章走完几处才开(缺省 = 任意一处;all = 全部);condition 开启条件(结构同选项出现条件,每次到选路页重新求值),
+ * 没到时按 lockedDisplay 锁着显示(缺省)或完全不显示,锁着时显示 lockedHint;
+ * teaser 与 picture 是选路页上的一句话和图(图缺省取卷首图、本章开头那一幕的首帧);at 是创作端路线图上的位置;
+ * spot 是地图式选路页上的位置(没有 = 不在图上,收在角落)。
+ */
+export const RouteStop = z
+  .object({
+    chapter: EntityId,
+    entry: EntityId.optional(),
+    open: z.union([z.literal("all"), z.number().int().min(2).max(MAX_CHAPTERS)]).optional(),
+    condition: Condition.optional(),
+    lockedDisplay: z.enum(["disable", "hide"]).optional(),
+    lockedHint: z.string().max(60).optional(),
+    teaser: z.string().max(60).optional(),
+    picture: AssetRef.optional(),
+    at: z.object({ x: z.number(), y: z.number() }).strict().optional(),
+    spot: MapSpot.optional(),
+  })
+  .strict();
+export type RouteStop = z.infer<typeof RouteStop>;
+
+/** 走完 from 以后可以去 to(章节 id) */
+export const RouteLink = z.object({ from: EntityId, to: EntityId }).strict();
+export type RouteLink = z.infer<typeof RouteLink>;
+export const MAX_ROUTE_LINKS = 200;
+
+/**
+ * 地图式选路页:picture 是底图(16:9;缺省用播放器主题自带的地图,主题也没有时玩家看到的是卡片);
+ * here 是玩家所在处的标注(缺省「你在这里」),aside 是不在图上的那几站收在角落时的标题;
+ * trail=false 不画走过的路线,ahead=false 不显示还没连到的站(缺省都显示)。
+ */
+export const RouteMap = z
+  .object({
+    picture: AssetRef.optional(),
+    here: z.string().max(20).optional(),
+    aside: z.string().max(20).optional(),
+    trail: z.boolean().optional(),
+    ahead: z.boolean().optional(),
+    legs: z.array(RouteLeg).max(MAX_ROUTE_LINKS).optional(),
+  })
+  .strict();
+export type RouteMap = z.infer<typeof RouteMap>;
+
+/** 选路页的样子:卡片(缺省)或地图 */
+export const RouteLook = z.enum(["cards", "map"]);
+export type RouteLook = z.infer<typeof RouteLook>;
+
+/**
+ * 章节路线(ADR-097):每条剧情线可选一份,章与章之间怎么走由它决定(章内仍是分支图)。
+ * on=false 时关着,接好的线留着,玩起来与没有路线一样;title 是选路页的标题(缺省由播放器按界面语言给)。
+ * look 是选路页的样子,换成卡片时 map 里配好的地图留着;warn=false 时去了会错过别处也不先提醒(缺省提醒)。
+ */
+export const ChapterRoute = z
+  .object({
+    on: z.boolean(),
+    title: z.string().max(40).optional(),
+    look: RouteLook.optional(),
+    map: RouteMap.optional(),
+    warn: z.boolean().optional(),
+    stops: z.array(RouteStop).max(MAX_CHAPTERS),
+    links: z.array(RouteLink).max(MAX_ROUTE_LINKS),
+  })
+  .strict();
+export type ChapterRoute = z.infer<typeof ChapterRoute>;
 
 /** 选角卡候选行:人物实体(立绘取 visual 槽位)+ 简介(缺省用实体卡 profile)+ 绑定的剧情流 */
 export const SelectionCandidate = z.object({

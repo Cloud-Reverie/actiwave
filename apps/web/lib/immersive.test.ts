@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { themeTierOf } from "./immersive";
 
 describe("themeTierOf（ADR-053 三档）", () => {
-  it("全量：作品结构、剧情长卷、试玩", () => {
-    for (const p of ["/create/projects/p1", "/create/projects/p1/", "/create/projects/p1/graph", "/create/projects/p1/play"]) expect(themeTierOf(p), p).toBe("full");
+  it("全量：作品结构、剧情长卷、章节路线、试玩", () => {
+    for (const p of ["/create/projects/p1", "/create/projects/p1/", "/create/projects/p1/graph", "/create/projects/p1/route", "/create/projects/p1/play"]) expect(themeTierOf(p), p).toBe("full");
   });
   it("氛围：概览、设定集、分镜编辑、发布", () => {
     for (const p of ["/create/projects/p1/overview", "/create/projects/p1/codex", "/create/projects/p1/graph/shot/s1", "/create/projects/p1/publish", "/create/projects/p1/frames", "/create/projects/p1/paths"]) expect(themeTierOf(p), p).toBe("ambient");

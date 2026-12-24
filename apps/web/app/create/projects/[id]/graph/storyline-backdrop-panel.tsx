@@ -13,6 +13,7 @@ import type { BackdropGenerateResult, StorylineBackdropView } from "@actiwave/ap
 import { api } from "@actiwave/api/client";
 import { useStorylineBackdrop } from "@actiwave/api/react";
 import { AssetPickerOverlay } from "../codex/asset-picker";
+import { waitImageUrl } from "./wait-image";
 
 interface Job {
   assetId: string;
@@ -23,18 +24,6 @@ interface Job {
 }
 
 const LABEL: Record<BackdropOrientation, string> = { landscape: "横版", portrait: "竖版" };
-
-/** 等图片任务完成:就绪返回地址,失败或超时抛错 */
-async function waitImageUrl(projectId: string, assetId: string, timeoutMs = 180_000): Promise<string> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    await new Promise((r) => setTimeout(r, 2000));
-    const st = await api.creatorGetAsset(projectId, assetId);
-    if (st.status === "ready" && st.url) return st.url;
-    if (st.status === "failed") throw new Error(typeof st.meta?.error === "string" ? st.meta.error : "生成失败");
-  }
-  throw new Error("生成超时，可稍后在任务队列查看");
-}
 
 export function StorylineBackdropPanel({
   projectId,

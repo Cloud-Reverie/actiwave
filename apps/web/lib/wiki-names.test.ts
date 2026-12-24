@@ -15,7 +15,7 @@ const source = ["app", "components", "lib"]
   .join("\n");
 
 /** 举例用的故事内容,不是界面上的字 */
-const EXAMPLES = new Set(["深夜，陈默收到一个包裹", "信任大于 3", "信任 +1", "林晚的信任", "拿到了钥匙"]);
+const EXAMPLES = new Set(["深夜，陈默收到一个包裹", "信任大于 3", "信任 +1", "林晚的信任", "拿到了钥匙", "第一章之后可以先去沉船，也可以先去采珠场"]);
 
 const facts: WikiFacts = { signedIn: false, plan: null, left: null, frame: null, videos: [], join: "open" };
 

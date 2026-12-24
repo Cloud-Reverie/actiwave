@@ -421,7 +421,7 @@ function ResumeBlock({ hasSave, resume, onStart, onLoad, align, framed }: Pick<T
 function SystemBar({ onExit, onSettings, framed }: Pick<TitleScreenProps, "onExit" | "onSettings"> & { framed?: boolean }) {
   const s = useS();
   const t = useStrings();
-  const round = usePackArt((p) => p.roundButton, (r) => ({ normal: r.normal, active: r.active, settings: r.icons.settings, quit: r.icons.quit }))?.[1];
+  const round = useRoundArt();
   if (!onExit && !onSettings) return null;
   if (framed && round) {
     return (
@@ -450,14 +450,20 @@ function SystemBar({ onExit, onSettings, framed }: Pick<TitleScreenProps, "onExi
   );
 }
 
-/** 位图圆钮（纹样包 player.roundButton，ADR-072 补充）：空底钮按悬停换图，符号图叠在中间，文字在钮下 */
-function RoundSysButton({ bg, icon, label, onClick }: { bg: { normal: string; active: string }; icon: string; label: string; onClick: () => void }) {
+/** 纹样包的圆钮一组：两张底图、设置与离开两个符号；没有时 undefined */
+export function useRoundArt() {
+  return usePackArt((p) => p.roundButton, (r) => ({ normal: r.normal, active: r.active, settings: r.icons.settings, quit: r.icons.quit }))?.[1];
+}
+
+/** 位图圆钮（纹样包 player.roundButton，ADR-072 补充）：空底钮按悬停换图，符号图叠在中间，文字在钮下（iconOnly 时只给读屏） */
+export function RoundSysButton({ bg, icon, label, iconOnly, onClick }: { bg: { normal: string; active: string }; icon: string; label: string; iconOnly?: boolean; onClick: () => void }) {
   const s = useS();
   const [hover, setHover] = useState(false);
   return (
     <button
       type="button"
       style={s.menuSysBtn}
+      {...(iconOnly ? { "aria-label": label, title: label } : null)}
       onClick={onClick}
       onMouseEnter={() => setHover(true)}
       onMouseLeave={() => setHover(false)}
@@ -467,7 +473,7 @@ function RoundSysButton({ bg, icon, label, onClick }: { bg: { normal: string; ac
       <span aria-hidden="true" style={{ ...s.roundSysDisc, backgroundImage: `url("${hover ? bg.active : bg.normal}")` }}>
         <img src={icon} alt="" style={s.roundSysIcon} />
       </span>
-      {label}
+      {iconOnly ? null : label}
     </button>
   );
 }

@@ -3,11 +3,11 @@ import { varKeyOf, type Beat } from "@actiwave/dsl";
 import {
   deserialize,
   endingRecapIndex,
-  farthestChapterIndex,
   newGame,
   pickRecapQuotes,
   serialize,
   transition,
+  visitedChapters,
   type EngineCommand,
   type EngineEvent,
   type EngineState,
@@ -154,7 +154,7 @@ describe("章节结算判定(ADR-064 D7)", () => {
     expect(transition(recap.state, A, b)).toEqual({ state: recap.state, commands: [] });
     const next = transition(recap.state, C, b);
     expect(next.commands[0]).toMatchObject({ type: "RENDER_BEAT", shot: "b1", beatIndex: 0 });
-    expect(next.state).toMatchObject({ phase: "beat", farthestChapter: "c2" });
+    expect(next.state).toMatchObject({ phase: "beat", visitedChapters: ["c1", "c2"], settledChapters: ["c1"] });
     expect(next.state.recap).toBeUndefined();
   });
 
@@ -196,12 +196,26 @@ describe("章节结算判定(ADR-064 D7)", () => {
     expect(last(steps).state.phase).toBe("ended");
   });
 
-  it("刚离开的那一章没写结算:直接进下一章,最远章照样更新", () => {
+  it("先去后面的章、再回到前面没去过的章,一样结算;每章一局只结算一次(ADR-097)", () => {
+    const b = bundle();
+    // d 线先到 c3,再接回 c2 的 b1
+    b.storylines[0]!.graph.edges = b.storylines[0]!.graph.edges.map((e) => (e.from === "nd1" ? { from: "nd1", to: "nb1" } : e));
+    const steps = play(b, [A, pick("goD"), C, A, C, A, A, A, A, C]);
+    expect(kinds(steps)).toEqual(["beat:a1", "SHOW_CHOICES", "recap:c1:next", "beat:d1", "recap:c3:next", "beat:b1", "beat:a2", "beat:b2", "beat:e1", "END", "recap:c2:ending"]);
+  });
+
+  it("倒叙时去了新的一章:结算还没结算的那一章,不重复结算倒叙回去的那一章", () => {
+    const b = bundle();
+    b.storylines[0]!.graph.edges = b.storylines[0]!.graph.edges.map((e) => (e.from === "na2" ? { from: "na2", to: "nd1" } : e));
+    expect(kinds(play(b, [A, pick("goB"), C, A, A, C]))).toEqual(["beat:a1", "SHOW_CHOICES", "recap:c1:next", "beat:b1", "beat:a2", "recap:c2:next", "beat:d1"]);
+  });
+
+  it("刚离开的那一章没写结算:直接进下一章,去过的章照样记下", () => {
     const b = bundle();
     delete b.chapters![0]!.recap;
     const steps = play(b, [A, pick("goB")]);
     expect(kinds(steps).at(-1)).toBe("beat:b1");
-    expect(last(steps).state.farthestChapter).toBe("c2");
+    expect(last(steps).state.visitedChapters).toEqual(["c1", "c2"]);
   });
 
   it("结局所在章没写结算、或分镜没分章:结局后没有结算", () => {
@@ -225,7 +239,7 @@ describe("章节结算判定(ADR-064 D7)", () => {
     delete gone.chapters![0]!.recap;
     const resumed = deserialize(save, gone)!;
     expect(resumed.commands[0]).toMatchObject({ type: "RENDER_BEAT", shot: "b1" });
-    expect(resumed.state).toMatchObject({ phase: "beat", farthestChapter: "c2" });
+    expect(resumed.state).toMatchObject({ phase: "beat", visitedChapters: ["c1", "c2"] });
 
     const afterEnding = last(play(b, [A, pick("goB"), C, A, A, A, A, C]));
     const endSave = JSON.parse(JSON.stringify(serialize(afterEnding.state)));
@@ -235,19 +249,21 @@ describe("章节结算判定(ADR-064 D7)", () => {
     expect(deserialize(endSave, noRecap)).toEqual({ state: { ...afterEnding.state, phase: "ended", recap: undefined }, commands: [{ type: "END", endingShot: "e1", title: "e1" }] });
   });
 
-  it("旧存档没记最远章:按所在分镜推出;记着的章已删掉时同样推出", () => {
+  it("存档没记去过哪些章:按所在分镜推出;记着的章已删掉时同样推出", () => {
     const b = bundle();
     const atB1 = last(play(b, [A, pick("goB"), C]));
-    const { farthestChapter: _f, ...old } = serialize(atB1.state);
+    const { visitedChapters: _v, settledChapters: _s, ...old } = serialize(atB1.state);
     const restored = deserialize(old as ReturnType<typeof serialize>, b)!;
-    expect(restored.state.farthestChapter).toBeUndefined();
-    expect(farthestChapterIndex(restored.state, b)).toBe(1);
-    // 倒叙回 a2 再回 b2:最远章已是 c2(从 b1 推出并在进 a2 时记下),不重复结算
-    expect(kinds(play(b, [A, A], restored)).slice(1)).toEqual(["beat:a2", "beat:b2"]);
-    expect(farthestChapterIndex({ farthestChapter: "c_deleted", position: { shot: "d1", beatIndex: 0 } }, b)).toBe(2);
+    expect(restored.state.visitedChapters).toBeUndefined();
+    expect(visitedChapters(restored.state, b)).toEqual(["c2"]);
+    // 从这里接着记:c1 当作没去过,往那边走先结算 c2,回到 c2 不再结算
+    const steps = play(b, [A, C, A], restored);
+    expect(kinds(steps).slice(1)).toEqual(["recap:c2:next", "beat:a2", "beat:b2"]);
+    expect(last(steps).state.visitedChapters).toEqual(["c2", "c1"]);
+    expect(visitedChapters({ visitedChapters: ["c_deleted"], position: { shot: "d1", beatIndex: 0 } }, b)).toEqual(["c3"]);
   });
 
-  it("从回廊某处重玩是新的一局:回放点不带当时的最远章,再往后跨章照样结算", () => {
+  it("从回廊某处重来:带着当时去过、结算过哪些章,接着往后走只结算还没结算的", () => {
     const b = bundle();
     let progress: PlayProgress = emptyProgress();
     const events: EngineEvent[] = [A, pick("goB"), C, A, A];
@@ -258,20 +274,21 @@ describe("章节结算判定(ADR-064 D7)", () => {
       progress = recordProgress(progress, cur.state, e, next.state, b);
       cur = next;
     }
-    expect(progress.checkpoints.a2!.farthestChapter).toBe("c2");
     const replay = checkpointFor(progress, b, "a2")!;
-    expect(replay.farthestChapter).toBeUndefined();
-    const steps = play(b, [A], { state: replay, commands: [] });
-    expect(last(steps).commands[0]).toMatchObject({ type: "SHOW_RECAP", chapter: "c1", nextChapter: "c2" });
+    expect(replay).toMatchObject({ visitedChapters: ["c1", "c2"], settledChapters: ["c1"] });
+    expect(kinds(play(b, [A], { state: replay, commands: [] })).at(-1)).toBe("beat:b2");
+    // 从开头重来:什么都还没去过,跨章照样结算
+    const first = checkpointFor(progress, b, "a1")!;
+    expect(kinds(play(b, [A, pick("goB")], { state: first, commands: [] })).at(-1)).toBe("recap:c1:next");
   });
 
-  it("没有章节的作品零差异:不结算、不记最远章,CONTINUE 一律不响应", () => {
+  it("没有章节的作品零差异:不结算、不记去过哪些章,CONTINUE 一律不响应", () => {
     const b = bundle();
     delete b.chapters;
     const steps = play(b, [A, pick("goB"), A, A, A, A, C]);
     expect(kinds(steps)).toEqual(["beat:a1", "SHOW_CHOICES", "beat:b1", "beat:a2", "beat:b2", "beat:e1", "END", ""]);
     for (const s of steps) {
-      expect(s.state).not.toHaveProperty("farthestChapter");
+      expect(s.state).not.toHaveProperty("visitedChapters");
       expect(s.state).not.toHaveProperty("recap");
     }
   });

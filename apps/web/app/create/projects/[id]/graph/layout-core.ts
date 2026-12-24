@@ -5,7 +5,7 @@
  */
 import type { ChoiceLine, ShotSummary } from "@actiwave/api";
 import type { Condition, Graph, GraphNode } from "@actiwave/dsl";
-import { LAYER_GAP, layoutStory, type ChoiceEdge, type LayoutMap } from "@actiwave/story-map";
+import { conditionText, LAYER_GAP, layoutStory, type ChoiceEdge, type LayoutMap } from "@actiwave/story-map";
 import type { Node } from "@xyflow/react";
 
 export type { LayoutMap };
@@ -58,16 +58,6 @@ export function loadLocalPrefs(key: string): Record<string, EdgePref> {
 
 // ---------- 守卫条件 → 人类可读 ----------
 
-const OP_SYMBOL: Record<string, string> = { eq: "=", ne: "≠", gt: ">", gte: "≥", lt: "<", lte: "≤" };
-
-export function conditionText(c: Condition): string {
-  if (c.all) return c.all.map(conditionText).join(" 且 ");
-  if (c.any) return c.any.map(conditionText).join(" 或 ");
-  if (c.not) return `非（${conditionText(c.not)}）`;
-  const value = typeof c.value === "boolean" ? (c.value ? "真" : "假") : c.value;
-  return `${c.var} ${OP_SYMBOL[c.op ?? ""] ?? c.op} ${value}`;
-}
-
 /** 递归收集守卫里引用的变量名(对照变量声明表,未声明标红) */
 export function collectVars(c: Condition, acc: Set<string>) {
   if (c.all) c.all.forEach((x) => collectVars(x, acc));
@@ -76,8 +66,8 @@ export function collectVars(c: Condition, acc: Set<string>) {
   if (c.var) acc.add(c.var);
 }
 
-export function edgeLabel(e: { label?: string; guard?: Condition }): string {
-  const guard = e.guard ? conditionText(e.guard) : "";
+export function edgeLabel(e: { label?: string; guard?: Condition }, chapterTitle?: (id: string) => string | undefined): string {
+  const guard = e.guard ? conditionText(e.guard, chapterTitle) : "";
   if (e.label && guard) return `${e.label} · ${guard}`;
   return e.label ?? guard;
 }
@@ -113,8 +103,9 @@ export function initialLayout(
   prefs: Readonly<Record<string, EdgePref>>,
   stored: Readonly<LayoutMap> | undefined,
   local: Readonly<LayoutMap>,
+  hops: ReadonlyArray<{ from: string; to: string }> = [],
 ): LayoutMap {
-  const { pos } = layoutStory(graph, { choices, prefs });
+  const { pos } = layoutStory(graph, { choices, prefs, hops });
   return Object.fromEntries(
     Object.entries(pos).map(([nid, p]) => {
       const saved = stored?.[nid] ?? local[nid];
@@ -136,12 +127,13 @@ export function relayout(
   prefs: Readonly<Record<string, EdgePref>>,
   mode: RelayoutMode,
   current: Readonly<LayoutMap>,
+  hops: ReadonlyArray<{ from: string; to: string }> = [],
 ): LayoutMap {
   const columns =
     mode === "rows"
       ? Object.fromEntries(Object.entries(current).map(([nid, p]) => [nid, snapColumn(p.x)]))
       : undefined;
-  return layoutStory(graph, { choices, prefs, ...(columns ? { columns } : {}) }).pos;
+  return layoutStory(graph, { choices, prefs, hops, ...(columns ? { columns } : {}) }).pos;
 }
 
 /** 屏幕坐标 → 画布坐标(读 viewport 的内联 transform;React Flow 输出 translate+scale,
@@ -268,40 +260,33 @@ export function openEndOf(graph: Graph, choices: ReadonlyArray<{ from: string }>
   return ends.length === 1 ? ends[0]!.id : undefined;
 }
 
-// ---------- 大纲视图 ----------
+// ---------- 列表视图 ----------
 
-type OutlineNode = Extract<GraphNode, { kind: "shot" | "ending" }>;
+export type SceneNode = Extract<GraphNode, { kind: "shot" | "ending" }>;
 
 /**
- * 大纲的顺序:从「开始」按连线与选项跳转(选择线)广度优先;都连不到的节点归「未接入」。
+ * 列表的顺序:从「开始」按连线、选项跳转和章节路线(hops,节点 id)广度优先;都连不到的节点归「未接入」。
  * 只靠选项跳到的分镜(没有连线进来)也算接入。
  */
-export function outlineOrder(graph: Graph, choiceLines: ReadonlyArray<{ fromShot: string; toShot: string }> = []) {
+export function sceneOrder(
+  graph: Graph,
+  choiceLines: ReadonlyArray<{ fromShot: string; toShot: string }> = [],
+  hops: ReadonlyArray<{ from: string; to: string }> = [],
+): { reached: SceneNode[]; loose: SceneNode[] } {
   const byId = new Map(graph.nodes.map((n) => [n.id, n]));
   const start = graph.nodes.find((n) => n.kind === "start");
   const seen = new Set<string>();
-  const order: GraphNode[] = [];
+  const reached: SceneNode[] = [];
   const queue = start ? [start.id] : [];
   while (queue.length) {
     const nid = queue.shift()!;
-    if (seen.has(nid)) continue;
-    seen.add(nid);
     const n = byId.get(nid);
-    if (!n) continue;
-    order.push(n);
-    for (const e of graph.edges) if (e.from === nid && !seen.has(e.to)) queue.push(e.to);
-    if (n.kind === "shot") {
-      for (const l of choiceLines) {
-        if (l.fromShot !== n.shot) continue;
-        for (const m of graph.nodes) if (m.kind !== "start" && m.shot === l.toShot && !seen.has(m.id)) queue.push(m.id);
-      }
-    }
+    if (!n || seen.has(nid)) continue;
+    seen.add(nid);
+    if (n.kind !== "start") reached.push(n);
+    for (const e of [...graph.edges, ...hops]) if (e.from === nid) queue.push(e.to);
+    if (n.kind !== "shot") continue;
+    for (const l of choiceLines) if (l.fromShot === n.shot) for (const m of graph.nodes) if (m.kind !== "start" && m.shot === l.toShot) queue.push(m.id);
   }
-  const reached = order.filter((n): n is OutlineNode => n.kind !== "start");
-  return {
-    start,
-    ordered: reached.filter((n) => n.kind === "shot"),
-    ending: reached.filter((n) => n.kind === "ending"),
-    orphan: graph.nodes.filter((n): n is OutlineNode => n.kind !== "start" && !seen.has(n.id)),
-  };
+  return { reached, loose: graph.nodes.filter((n): n is SceneNode => n.kind !== "start" && !seen.has(n.id)) };
 }

@@ -1,7 +1,8 @@
 "use client";
-import { useUnsavedChanges, confirmNavigation, confirmDiscardChanges } from "@/lib/unsaved-changes";
+import { useUnsavedChanges, confirmDiscardChanges } from "@/lib/unsaved-changes";
 import { useCoarsePointer, useFormFactor } from "@/lib/form-factor";
-import { OutlineView } from "./outline-view";
+import { StoryList } from "./story-list";
+import { chapterTail, connectNodes, endChapterAt, endText, routeMarks } from "./route-marks";
 
 /**
  * 分支图画布 · 页面编排。
@@ -70,8 +71,12 @@ import {
   chapterChips,
   chapterColor,
   chapterLabel,
+  chapterTitleOnly,
+  clipTitle,
+  conditionText,
   dimmedNodes,
   isBackward,
+  listSections,
   LOOSE_COLOR,
   looseNodes,
   nodeChapters,
@@ -91,7 +96,7 @@ import {
 import { buildScrollModel, LAYER_GAP, SLOT_GAP, type ChoiceEdge } from "@actiwave/story-map";
 import { ScrollBackdrop, ScrollThemeScope, type ScrollNodeStatus } from "@actiwave/runtime-react/scroll";
 import { DEFAULT_THEME } from "@actiwave/theme";
-import { ScrollEditorContext, scrollEdgeTypes, scrollNodeTypes, type ScrollEditorContextValue } from "./scroll-flow";
+import { RouteReturn, ScrollEditorContext, scrollEdgeTypes, scrollNodeTypes, type ScrollEditorContextValue } from "./scroll-flow";
 import { Legend, OrphanPanel, ProgressBar, ReachPanel, ScrollInspector, exitsOf, lineProgress, type InspectorCastItem } from "./scroll-stage";
 import { Island, IslandButton, IslandMenu, IslandSep, SaveStatus, type IslandMenuItem } from "@/components/canvas-island";
 import { ViewIsland } from "@/components/canvas-view-island";
@@ -125,12 +130,17 @@ import {
   layoutKeyOf,
   legacyLayoutKeyOf,
   projectToEdge,
+  sceneOrder,
   screenToCanvas,
   toFlowNodes,
   viewportCenter,
   type EdgePref,
 } from "./layout-core";
+import { IslandIcon } from "@/components/icons";
+import { Select } from "@/components/select";
 import { StoryTabs } from "@/components/story-tabs";
+import { Tabs } from "@/components/tabs";
+import { confirmNavigation } from "@/lib/unsaved-changes";
 
 /**
  * 画布宽度断点(按画布本身量,不按视口:左侧栏展开时画布比视口窄得多)。
@@ -139,6 +149,10 @@ import { StoryTabs } from "@/components/story-tabs";
  */
 const NARROW_STAGE = 1100;
 const COMPACT_STAGE = 640;
+/** 「回到选路页」在本章色带右边占的宽度(画布坐标) */
+const RETURN_ROOM = 130;
+/** 检查器在画布右边占的宽度(屏幕像素) */
+const INSPECTOR_ROOM = 320;
 
 export default function ProjectGraphPage() {
   return (
@@ -156,7 +170,7 @@ function GraphRoute() {
       initialLine={search.get("storyline")}
       initialFocus={search.get("focus")}
       initialPanel={search.get("panel") === "chapters" ? "chapters" : null}
-      initialView={(["outline", "canvas"] as const).find((v) => v === search.get("view")) ?? null}
+      initialView={(["list", "graph"] as const).find((v) => v === search.get("view")) ?? null}
     />
   );
 }
@@ -169,8 +183,8 @@ function ProjectGraphEditor({
   initialLine: string | null;
   initialFocus: string | null;
   initialPanel: "chapters" | null;
-  /** 从路径表切回来时要看的(?view=) */
-  initialView: "canvas" | "outline" | null;
+  /** 要看图还是列表(?view=) */
+  initialView: "graph" | "list" | null;
 }) {
   const params = useParams<{ id: string }>();
   const id = typeof params?.id === "string" ? params.id : "";
@@ -400,6 +414,7 @@ function ProjectGraphEditor({
         prefsRef.current,
         serverNodes,
         localLayout,
+        routeMarks(data.graph, data.shots, data.route)?.hops,
       );
       setGraph(structuredClone(data.graph));
       setNodes(
@@ -509,6 +524,22 @@ function ProjectGraphEditor({
     const chapterOf = new Map(shots.map((s) => [s.id, s.chapter]));
     return nodeChapters(graph, (shotId) => chapterOf.get(shotId), chapters);
   }, [graph, shots, chapters]);
+  /** 打开了章节路线时:本章开头、本章结束、走完去哪(ADR-097) */
+  const marks = useMemo(() => (graph ? routeMarks(graph, shots, data?.route) : null), [graph, shots, data?.route]);
+  const marksRef = useRef(marks);
+  useEffect(() => {
+    marksRef.current = marks;
+  }, [marks]);
+  /** 打开了路线的线上章没有固定的先后,不写「第几章」 */
+  const chapterName = marks ? chapterTitleOnly : chapterLabel;
+  const chapterTitle = useCallback((c: string) => chapters.find((x) => x.id === c)?.title ?? "已删除的章", [chapters]);
+  const endOf = useCallback(
+    (nid: string) => {
+      const end = marks?.ends.get(nid);
+      return end ? endText(end, marks!.chain, chapterTitle) : null;
+    },
+    [marks, chapterTitle],
+  );
   const [chapterFilter, setChapterFilter] = useState<ChapterFilter>("all");
   const chaptersDirtyRef = useRef(false);
   const setChaptersDirty = useCallback((d: boolean) => void (chaptersDirtyRef.current = d), []);
@@ -518,12 +549,22 @@ function ProjectGraphEditor({
     () => (graph && chapters.length > 0 ? dimmedNodes(graph, chapterAssign, activeFilter) : new Set<string>()),
     [graph, chapters, chapterAssign, activeFilter],
   );
+  /** 打开路线以后「只看本章」把别的章整个收起来(章和章之间由路线接);直接连着本章的那几幕还淡淡地留着 */
+  const chapterGone = useMemo(() => {
+    if (!graph || !marks || activeFilter === "all" || chapterDimmed.size === 0) return new Set<string>();
+    const near = new Set<string>();
+    [...graph.edges.filter((_, i) => !marks.asleep.has(i)), ...choiceEdgesFrom(graph, data?.choiceLines ?? [])].forEach((e) => {
+      if (!chapterDimmed.has(e.from)) near.add(e.to);
+      if (!chapterDimmed.has(e.to)) near.add(e.from);
+    });
+    return new Set([...chapterDimmed].filter((nid) => !near.has(nid)));
+  }, [graph, marks, activeFilter, chapterDimmed, data?.choiceLines]);
   const chapterMarks = useMemo(() => {
     if (chapters.length === 0) return undefined;
     const out: Record<string, { color: string; label: string } | null> = {};
-    for (const [nid, ch] of chapterAssign) out[nid] = ch ? { color: chapterColor(ch.index), label: chapterLabel(ch.index, chapters[ch.index]!.title) } : null;
+    for (const [nid, ch] of chapterAssign) out[nid] = ch ? { color: chapterColor(ch.index), label: chapterName(ch.index, chapters[ch.index]!.title) } : null;
     return out;
-  }, [chapters, chapterAssign]);
+  }, [chapters, chapterAssign, chapterName]);
   /** 概览条按章节着色:未分章用琥珀色;没有章节时用默认色 */
   const overviewColor = useCallback(
     (nid: string) => (chapterMarks && nid in chapterMarks ? (chapterMarks[nid]?.color ?? LOOSE_COLOR) : undefined),
@@ -551,12 +592,14 @@ function ProjectGraphEditor({
         target: e.to,
         sourceHandle: "r",
         targetHandle: "l",
-        label: edgeLabel(e),
+        label: edgeLabel(e, chapterTitle),
         data: {
           danger: undeclared,
           highlight,
-          backward: isBackward(chapterAssign, e.from, e.to),
+          backward: !marks && isBackward(chapterAssign, e.from, e.to),
           dimmed: chapterDimmed.has(e.from) && chapterDimmed.has(e.to),
+          asleep: marks?.asleep.has(i) ?? false,
+          hidden: chapterGone.has(e.from) || chapterGone.has(e.to),
           interaction: EDGE_INTERACTION.guard,
           onDragStart: (end: "source" | "target") =>
             startEdgeDrag(
@@ -583,8 +626,9 @@ function ProjectGraphEditor({
       label: c.label,
       data: {
         highlight: edgeDrag?.edgeId === c.id || hoveredEdge === c.id,
-        backward: isBackward(chapterAssign, c.from, c.to),
+        backward: !marks && isBackward(chapterAssign, c.from, c.to),
         dimmed: chapterDimmed.has(c.from) && chapterDimmed.has(c.to),
+        hidden: chapterGone.has(c.from) || chapterGone.has(c.to),
         interaction: EDGE_INTERACTION.choice,
         onDragStart: (end: "source" | "target") =>
           startEdgeDrag(
@@ -614,6 +658,8 @@ function ProjectGraphEditor({
     scrollChoices,
     chapterAssign,
     chapterDimmed,
+    chapterGone,
+    marks,
   ]);
 
   // ---------- 剧情长卷(ADR-053) ----------
@@ -631,6 +677,9 @@ function ProjectGraphEditor({
     return buildScrollModel<ScrollNodeStatus>({
       graph,
       choices: scrollChoices,
+      hops: marks?.hops,
+      // 轨道边上地方小,章名长的截短;全名在点开连线后的面板里
+      chapterTitle: (c) => clipTitle(chapterTitle(c)),
       layout: Object.fromEntries(nodes.map((n) => [n.id, n.position])),
       edgePrefs,
       targetEdgePrefs,
@@ -647,7 +696,7 @@ function ProjectGraphEditor({
         };
       },
     });
-  }, [graph, scrollChoices, nodes, prefsVersion, edgeDrag, focusId, shotById]);
+  }, [graph, scrollChoices, marks, chapterTitle, nodes, prefsVersion, edgeDrag, focusId, shotById]);
 
   // ---------- 视口(ADR-065):长卷默认横向浏览,「适应画布」整图入屏,底部概览条 ----------
   const [stageSize, setStageSize] = useState<Size | null>(null);
@@ -684,7 +733,12 @@ function ProjectGraphEditor({
       if (filter === "all") return resetView(420);
       const target = chapterFocusBox(nodesRef.current, chapterAssign, filter, SCROLL_BOX);
       if (!target || !size || !viewRef.current) return;
-      viewRef.current.set(focusView(target, size, stageInsets(viewRef.current.root()), OVERVIEW_RESERVE), { duration: 420 });
+      // 右边给「回到选路页」留位
+      if ([...(marksRef.current?.ends.values() ?? [])].some((e) => e.chapter === filter)) target.w += RETURN_ROOM;
+      const insets = stageInsets(viewRef.current.root());
+      // 画布够宽时把右边留给检查器:点开本章结束那一幕,「回到选路页」不会被压住
+      if (marksRef.current && size.w >= NARROW_STAGE) insets.right = Math.max(insets.right, INSPECTOR_ROOM);
+      viewRef.current.set(focusView(target, size, insets, OVERVIEW_RESERVE), { duration: 420 });
     },
     [chapterAssign, resetView],
   );
@@ -716,7 +770,8 @@ function ProjectGraphEditor({
     graph.edges.forEach((e, i) => {
       if (orphans.has(e.from)) return;
       const same = r.edges.filter((x) => x.storylineId === activeLine && x.from === e.from && x.to === e.to);
-      if (same.length === 0 || same.some((x) => x.taken > 0)) return;
+      // 本章结束那一幕原来接着的下一章:打开路线以后本来就不走,另有说明
+      if (same.length === 0 || same.some((x) => x.taken > 0 || x.byRoute)) return;
       edges.set(
         edgeKeys[i]!,
         nodes.has(e.from)
@@ -762,8 +817,11 @@ function ProjectGraphEditor({
       },
       chapterOf: chapterMarks,
       dimmed: chapterDimmed,
+      gone: chapterGone,
+      marks,
+      endOf,
     }),
-    [scrollModel, scrollWarnings, reach, formFactor, chapterMarks, chapterDimmed],
+    [scrollModel, scrollWarnings, reach, formFactor, chapterMarks, chapterDimmed, chapterGone, marks, endOf],
   );
   const [legendOpen, setLegendOpen] = useState(false);
   // 作品结构画布的「样式」入口带 ?style=1 跳来,直接打开样式面板(ADR-060)
@@ -776,7 +834,7 @@ function ProjectGraphEditor({
       const layout = Object.fromEntries(nodes.map((n) => [n.id, n.position]));
       const firstShot = graph.nodes.find((n) => n.kind === "shot")?.id;
       const focus = focusId ?? firstShot;
-      const base = { graph, choices: scrollChoices, layout, edgePrefs: prefsRef.current, targetEdgePrefs: targetPrefsRef.current, orientation: "lr" as const, focus };
+      const base = { graph, choices: scrollChoices, hops: marks?.hops, chapterTitle, layout, edgePrefs: prefsRef.current, targetEdgePrefs: targetPrefsRef.current, orientation: "lr" as const, focus };
       const statusOf = (shotId: string): ScrollNodeStatus => {
         const s = shotById.get(shotId);
         return { title: s?.title ?? shotId, thumbUrl: s?.thumbUrl ?? null, beats: s?.beats ?? [], missing: !s };
@@ -796,7 +854,7 @@ function ProjectGraphEditor({
         }),
       });
     },
-    [graph, nodes, focusId, scrollChoices, shotById],
+    [graph, nodes, focusId, scrollChoices, marks, shotById],
   );
   /** 样式面板「播放器」预览：作品信息 + 草稿片段（第一幕的标题与首帧、第一张选择卡的选项、第一个结局） */
   const playerPreview = useMemo<PlayerPreviewInput>(() => {
@@ -911,7 +969,7 @@ function ProjectGraphEditor({
     const startMap = new Map(
       nodesRef.current.map((n) => [n.id, { ...n.position }]),
     );
-    const pos = relayout(g, choicesRef.current, prefsRef.current, mode, Object.fromEntries(startMap));
+    const pos = relayout(g, choicesRef.current, prefsRef.current, mode, Object.fromEntries(startMap), marksRef.current?.hops);
     const duration = 450;
     const easeInOut = (t: number) =>
       t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
@@ -945,14 +1003,18 @@ function ProjectGraphEditor({
   /** 连线:从源卡锚点拖到目标卡(去重/禁自环;新边经 ensureEdgeOrder 归位) */
   const onConnect = useCallback((conn: Connection) => {
     const { source, target } = conn;
-    if (!source || !target || source === target) return;
+    const g = graphRef.current;
+    const next = g && source && target ? connectNodes(g, source, target, marksRef.current) : null;
+    if (!next) return;
+    setGraph(next);
+    setDirty(true);
+  }, []);
+
+  /** 让本章在这一幕结束(ADR-097) */
+  const endHere = useCallback((nid: string) => {
     const g = graphRef.current;
     if (!g) return;
-    if (g.edges.some((e) => e.from === source && e.to === target)) return;
-    setGraph({
-      ...g,
-      edges: ensureEdgeOrder([...g.edges, { from: source, to: target }]),
-    });
+    setGraph(endChapterAt(g, nid));
     setDirty(true);
   }, []);
 
@@ -1007,11 +1069,35 @@ function ProjectGraphEditor({
     [],
   );
 
+  /** 从列表的「在这一章加一幕」打开添加面板:加到哪一章(null = 未分章) */
+  const addInRef = useRef<{ chapter: string | null } | null>(null);
+  /** 新的一幕归哪一章:从列表加的听列表的;插在一章中间的归那一章;正在只看某一章时归那一章 */
+  const newChapter = useCallback((): string | undefined => {
+    if (addInRef.current) return addInRef.current.chapter ?? undefined;
+    const g = graphRef.current;
+    const cut = g && splitRef.current ? g.edges[stableEdgeKeys(g.edges).indexOf(splitRef.current)] : undefined;
+    const from = cut && chapterAssign.get(cut.from)?.id;
+    if (cut) return from === chapterAssign.get(cut.to)?.id ? from : undefined;
+    return chapters.some((c) => c.id === activeFilter) ? activeFilter : undefined;
+  }, [chapters, chapterAssign, activeFilter]);
+  /** 新的一幕自动接在哪:故事还没开头就接开头;归了章的接在这一章唯一的结尾后面;打开了路线、又没归章的不猜 */
+  const placeFor = useCallback(
+    (chapter: string | undefined): { from: string; edge?: number } | null => {
+      const g = graphRef.current;
+      if (!g || splitRef.current) return null;
+      const start = g.nodes.find((n) => n.kind === "start");
+      if (start && !g.edges.some((e) => e.from === start.id)) return { from: start.id };
+      const tail = chapter ? chapterTail(g, (nid) => chapterAssign.get(nid)?.id === chapter, choicesRef.current) : null;
+      if (tail || marksRef.current) return tail;
+      const from = openEndOf(g, choicesRef.current);
+      return from ? { from } : null;
+    },
+    [chapterAssign],
+  );
   /** 新节点落点:右键菜单打开位置优先,其次是会自动接上的那张卡右边一列,兜底视口中心(x 吸附列中心,与拖拽松手同一语义;纵向错开防叠卡) */
   const dropAtRef = useRef<{ x: number; y: number } | null>(null);
-  const takeDropPos = useCallback(() => {
-    const from = !dropAtRef.current && graphRef.current ? openEndOf(graphRef.current, choicesRef.current) : undefined;
-    const source = nodesRef.current.find((n) => n.id === from)?.position;
+  const takeDropPos = useCallback((after?: string) => {
+    const source = dropAtRef.current ? undefined : nodesRef.current.find((n) => n.id === after)?.position;
     const at = dropAtRef.current ?? (source ? { x: source.x + LAYER_GAP, y: source.y } : viewportCenter());
     dropAtRef.current = null;
     // 落在落点(长卷插入点或视口中心)所在列;与已有卡片重叠时上下交替让开,一行一行找空位
@@ -1025,17 +1111,17 @@ function ProjectGraphEditor({
   }, []);
 
   const addToGraph = useCallback(
-    (node: GraphNode, pos: { x: number; y: number }) => {
+    (node: GraphNode, chapter: string | undefined) => {
+      const place = placeFor(chapter);
+      const pos = takeDropPos(place?.from);
       // 长卷插入点:原边一分为二(条件与选项文字留在前一段);在更新函数外取值,StrictMode 双调用安全
       const split = node.kind === "shot" ? splitRef.current : null;
       splitRef.current = null;
       setGraph((g) => {
         if (!g) return { nodes: [node], edges: [] };
         const next = { ...g, nodes: [...g.nodes, node] };
-        const i = split ? stableEdgeKeys(g.edges).indexOf(split) : -1;
-        const from = i < 0 ? openEndOf(g, choicesRef.current) : undefined;
-        if (from) return { ...next, edges: [...g.edges, { from, to: node.id }] };
-        if (i < 0) return next;
+        const i = split ? stableEdgeKeys(g.edges).indexOf(split) : node.kind === "shot" ? (place?.edge ?? -1) : -1;
+        if (i < 0) return place ? (connectNodes(next, place.from, node.id, marksRef.current) ?? next) : next;
         const e = g.edges[i]!;
         const edges = [...g.edges];
         edges.splice(i, 1, { ...e, to: node.id }, { from: node.id, to: e.to });
@@ -1059,31 +1145,51 @@ function ProjectGraphEditor({
         },
       ]);
       setDirty(true);
-      // 自动接上的卡落在右边一列,可能在视口外:把接它的那张和它一起放进视野
-      const from = split || !graphRef.current ? undefined : openEndOf(graphRef.current, choicesRef.current);
-      if (from) setTimeout(() => fitViewRef.current?.({ nodes: [{ id: from }, { id: node.id }], padding: 0.6, maxZoom: 1, duration: 320 }), 80);
+      // 自动接上的卡落在右边一列,可能在视口外:把接它的那张和它一起放进视野;在列表里就滚到它
+      if (place) setTimeout(() => fitViewRef.current?.({ nodes: [{ id: place.from }, { id: node.id }], padding: 0.6, maxZoom: 1, duration: 320 }), 80);
+      setTimeout(() => document.getElementById(`story-row-${node.id}`)?.scrollIntoView({ block: "nearest", behavior: "smooth" }), 80);
     },
-    [openShotCanvas],
+    [openShotCanvas, placeFor, takeDropPos],
+  );
+
+  /** 分镜归进一章(即时落库,同「改名与简介」) */
+  const putInChapter = useCallback(
+    async (shotId: string, chapter: string) => {
+      const before = shotsRef.current.find((s) => s.id === shotId);
+      if (!before) return;
+      try {
+        const res = await api.creatorShotOps(id, shotId, { batchId: crypto.randomUUID(), ops: shotInfoOps(before, { title: before.title ?? "", intent: before.intent ?? "", chapter }) });
+        shotsRef.current = shotsRef.current.map((x) => (x.id === shotId ? { ...x, revision: res.revision, ...(res.shot.chapter ? { chapter: res.shot.chapter } : {}) } : x));
+        setShots(shotsRef.current);
+      } catch (err) {
+        setSaveError(`没能分进这一章：${(err as Error).message}`);
+      }
+    },
+    [id],
   );
 
   const pickShot = useCallback(
     (s: ShotSummary) => {
-      addToGraph({ id: genId("n"), kind: "shot", shot: s.id }, takeDropPos());
+      const chapter = newChapter();
+      addToGraph({ id: genId("n"), kind: "shot", shot: s.id }, chapter);
+      if (chapter && !s.chapter) void putInChapter(s.id, chapter);
     },
-    [addToGraph, takeDropPos],
+    [addToGraph, newChapter, putInChapter],
   );
 
   const createShot = useCallback(
     async (title: string, intent: string): Promise<boolean> => {
       setCreatingShot(true);
       try {
+        const chapter = newChapter();
         const s = await api.creatorCreateShot(id, {
           title,
           intent: intent || undefined,
+          ...(chapter ? { chapter } : {}),
         });
         shotsRef.current = [...shotsRef.current, s]; // 同步镜像:addToGraph 立即可读
         setShots(shotsRef.current);
-        addToGraph({ id: genId("n"), kind: "shot", shot: s.id }, takeDropPos());
+        addToGraph({ id: genId("n"), kind: "shot", shot: s.id }, chapter);
         return true;
       } catch (err) {
         setSaveError(`分镜创建失败：${(err as Error).message}`);
@@ -1092,7 +1198,7 @@ function ProjectGraphEditor({
         setCreatingShot(false);
       }
     },
-    [id, addToGraph, takeDropPos],
+    [id, addToGraph, newChapter],
   );
 
   /** 添加结局:结局 = 完整分镜(同构化),快速创建一行结局分镜并挂为 ending 节点 */
@@ -1100,13 +1206,11 @@ function ProjectGraphEditor({
     async (title: string): Promise<boolean> => {
       setCreatingEnding(true);
       try {
-        const s = await api.creatorCreateShot(id, { title, intent: "结局" });
+        const chapter = newChapter();
+        const s = await api.creatorCreateShot(id, { title, intent: "结局", ...(chapter ? { chapter } : {}) });
         shotsRef.current = [...shotsRef.current, s];
         setShots(shotsRef.current);
-        addToGraph(
-          { id: genId("n"), kind: "ending", shot: s.id },
-          takeDropPos(),
-        );
+        addToGraph({ id: genId("n"), kind: "ending", shot: s.id }, chapter);
         return true;
       } catch (err) {
         setSaveError(`结局创建失败：${(err as Error).message}`);
@@ -1115,7 +1219,7 @@ function ProjectGraphEditor({
         setCreatingEnding(false);
       }
     },
-    [id, addToGraph, takeDropPos],
+    [id, addToGraph, newChapter],
   );
 
   /** 空态起步:从唯一 start 节点开始搭建 */
@@ -1225,7 +1329,7 @@ function ProjectGraphEditor({
         );
         versionRef.current = res.version;
         // 历史版本按快照全量重排(ADR-040 起语义不变;选择线参与,ADR-065)
-        const pos = relayout(res.graph!, choiceEdgesFrom(res.graph!, res.choiceLines), prefsRef.current, "all", {});
+        const pos = relayout(res.graph!, choiceEdgesFrom(res.graph!, res.choiceLines), prefsRef.current, "all", {}, routeMarks(res.graph!, res.shots, res.route)?.hops);
         setGraph(structuredClone(res.graph));
         lastSavedRef.current = structuredClone(res.graph);
         setNodes(
@@ -1365,17 +1469,30 @@ function ProjectGraphEditor({
     [graph, shots],
   );
 
-  // ---------- 小屏(ADR-052):大纲视图、触屏操作条、手机竖屏画布只看(长按菜单在创作端壳层统一挂) ----------
-  const [viewChoice, setViewChoice] = useState<"canvas" | "outline" | null>(initialView);
-  const view = viewChoice ?? (formFactor === "phone" ? "outline" : "canvas");
-  // 小秘书的「当前」:这条剧情线、只看的章节、画布上选中的分镜(大纲视图里没有选中这回事)
-  const focusChapterLabel = activeFilter === "loose" ? "未分章" : chapterChips(chapters, chapterAssign).find((c) => c.id === activeFilter)?.label;
+  // ---------- 图 / 列表(ADR-097);手机竖屏图只看不改,默认看列表(ADR-052,长按菜单在创作端壳层统一挂) ----------
+  const [viewChoice, setViewChoice] = useState<"graph" | "list" | null>(initialView);
+  const view = viewChoice ?? (formFactor === "phone" ? "list" : "graph");
+  // 从列表切到图:打开时图藏着,默认视图没算上工具条的高度,第一次看到图时重算一次
+  const graphShown = useRef(view === "graph");
+  useEffect(() => {
+    if (view !== "graph" || graphShown.current) return;
+    graphShown.current = true;
+    const t = requestAnimationFrame(() => (activeFilter === "all" ? resetView(0) : focusChapter(activeFilter)));
+    return () => cancelAnimationFrame(t);
+  }, [view, activeFilter, resetView, focusChapter]);
+  const chips = useMemo(() => (chapters.length > 0 ? chapterChips(chapters, chapterAssign, chapterName) : []), [chapters, chapterAssign, chapterName]);
+  const sections = useMemo(
+    () => (graph && view === "list" ? listSections(sceneOrder(graph, data?.choiceLines, marks?.hops), chapters, chapterAssign, activeFilter, chapterName) : []),
+    [graph, view, data?.choiceLines, marks, chapters, chapterAssign, activeFilter, chapterName],
+  );
+  // 小秘书的「当前」:这条剧情线、只看的章节、画布上选中的分镜(列表里没有选中这回事)
+  const focusChapterLabel = activeFilter === "loose" ? "未分章" : chips.find((c) => c.id === activeFilter)?.label;
   useAssistantFocus(
     graph && {
       storyline: { id: activeLine, label: activeLineTitle },
-      chapter: view === "canvas" && activeFilter !== "all" && focusChapterLabel ? { id: activeFilter, label: focusChapterLabel } : null,
+      chapter: activeFilter !== "all" && focusChapterLabel ? { id: activeFilter, label: focusChapterLabel } : null,
       selected:
-        view === "canvas"
+        view === "graph"
           ? nodes.flatMap((n): FocusItem[] => {
               const at = n.selected ? graph.nodes.find((x) => x.id === n.id) : undefined;
               if (!at) return [];
@@ -1401,7 +1518,7 @@ function ProjectGraphEditor({
     const t = setTimeout(() => {
       setNodes((ns) => ns.map((n) => (n.selected === (n.id === nid) ? n : { ...n, selected: n.id === nid })));
       fitViewRef.current?.({ nodes: [{ id: nid }], padding: 1.2, maxZoom: 1.1, duration: 320 });
-      document.getElementById(`outline-${nid}`)?.scrollIntoView({ block: "center" }); // 大纲视图里滚到这一条
+      document.getElementById(`story-row-${nid}`)?.scrollIntoView({ block: "center" }); // 列表里滚到这一行
     }, 350);
     return () => clearTimeout(t);
   }, [initialFocus, nodes]);
@@ -1465,6 +1582,94 @@ function ProjectGraphEditor({
   };
 
   const phone = formFactor === "phone";
+  const viewSwitch = (
+    <Tabs<"graph" | "list">
+      className="story-mode"
+      label="画布的看法"
+      value={view}
+      onChange={setViewChoice}
+      items={[
+        { value: "graph", label: "图", icon: <IslandIcon name="graph" size={16} />, title: "看分镜怎么连" },
+        { value: "list", label: "列表", icon: <IslandIcon name="list" size={16} />, title: "一章一章往下看" },
+      ]}
+    />
+  );
+  const pickChapter = (filter: ChapterFilter) => {
+    setChapterFilter(filter);
+    // 打开了路线时别的章整个藏起来,选中的那一幕也藏了就收起检查器
+    if (marks && filter !== "all" && focusId && (chapterAssign.get(focusId)?.id ?? "loose") !== filter)
+      setNodes((ns) => ns.map((n) => (n.selected ? { ...n, selected: false } : n)));
+    if (view === "graph") focusChapter(filter);
+  };
+  const chapterBar = chips.length > 0 && (
+    <div className="isl chapter-chips" role="group" aria-label="只看本章">
+      <span>只看本章</span>
+      {chips.map((chip) => (
+        <button
+          key={chip.id}
+          type="button"
+          className={`chapter-chip${chip.id === "loose" ? " loose" : ""}${activeFilter === chip.id ? " active" : ""}`}
+          aria-pressed={activeFilter === chip.id}
+          onClick={() => pickChapter(chip.id)}
+        >
+          {chip.id !== "all" && <i aria-hidden="true" style={{ background: chip.color }} />}
+          {chip.label}
+        </button>
+      ))}
+    </div>
+  );
+  /** 编辑岛:图和列表共用,自动布局只有图里有 */
+  const editIsland = (
+    <Island className="isl-edit" role="toolbar" aria-label="编辑">
+      <IslandMenu icon="plus" label="添加" ariaLabel="添加" collapsible items={addItems} />
+      {view === "graph" && (
+        <IslandMenu
+          icon="layout"
+          label="自动布局"
+          ariaLabel="自动布局"
+          collapsible
+          items={[
+            {
+              key: "rows",
+              label: "只整理上下",
+              note: "每个分镜留在现在的列，只重排上下位置",
+              onSelect: () => autoLayout("rows"),
+            },
+            {
+              key: "all",
+              label: "全部重排",
+              note: "列与上下都按剧情顺序重排，手动挪过的列会被覆盖；点「保存」前可刷新放弃",
+              onSelect: () => autoLayout("all"),
+            },
+          ]}
+        />
+      )}
+      <IslandButton
+        icon="chapter"
+        label="章节"
+        collapsible
+        aria-label="章节"
+        aria-pressed={sidePanel === "chapters"}
+        title="作品的章节：各条线共用，在这里分章、写章节结算"
+        onClick={() => setSidePanel(sidePanel === "chapters" ? null : "chapters")}
+      />
+      <IslandSep />
+      {view === "list" && dirty && <IslandButton icon="undo" label="放弃" collapsible title="放弃还没保存的改动" onClick={discard} />}
+      <SaveStatus
+        dirty={dirty || layoutDirty}
+        saving={saving}
+        collapsible
+        dirtyText={dirty && layoutDirty ? "结构与布局未保存" : dirty ? "结构未保存" : "布局未保存"}
+        onSave={save}
+      />
+    </Island>
+  );
+  const goRoute = async (chapter?: string) => {
+    if (!(await confirmNavigation())) return;
+    vtRouter.push(`/create/projects/${id}/route?${new URLSearchParams({ storyline: activeLine, ...(chapter ? { chapter } : {}) })}`);
+  };
+  const bands = chapterBands(nodes, chapterAssign, chapters, SCROLL_BOX, marks && activeFilter !== "all" ? { x: 20, top: 72, bottom: 24 } : undefined, chapterName);
+  const focusEnd = focusId ? marks?.ends.get(focusId) : undefined;
   // 航标岛:桌面浮在画布左上;手机竖屏收起后放进工作栏,代替标题(ADR-071)
   const stackNav = (compact: boolean) => (
     <CanvasStackNav
@@ -1477,6 +1682,8 @@ function ProjectGraphEditor({
       ]}
       editor={lineRename === null ? undefined : lineRenameEditor}
       trailing={
+        <>
+        {graph && viewSwitch}
         <IslandButton
           className="isl-style"
           collapsible
@@ -1491,6 +1698,7 @@ function ProjectGraphEditor({
             ))}
           </span>
         </IslandButton>
+        </>
       }
     />
   );
@@ -1505,7 +1713,7 @@ function ProjectGraphEditor({
             <strong>剧情</strong>
           </div>
         )}
-        <StoryTabs projectId={id} value={view} onView={setViewChoice} />
+        <StoryTabs projectId={id} value="canvas" storyline={activeLine} />
         <div className="canvas-bar-actions">
           <button
             className="graph-btn"
@@ -1520,10 +1728,36 @@ function ProjectGraphEditor({
       {/* 航标岛:必须在画布容器之外(DOM 与转场组都独立于 canvas-stage,
           否则画布收缩会带着球一起跑,ADR-017/071) */}
       {!phone && stackNav(false)}
+      {phone && graph && (
+        <div className="story-phone-bar">
+          {chips.length > 0 ? (
+            <Select<ChapterFilter>
+              value={activeFilter}
+              ariaLabel="只看哪一章"
+              options={chips.map((c) => ({
+                value: c.id,
+                label:
+                  c.id === "all" ? (
+                    "全部章节"
+                  ) : (
+                    <span className="story-phone-chapter">
+                      <i aria-hidden style={{ background: c.color }} />
+                      {c.label}
+                    </span>
+                  ),
+              }))}
+              onChange={pickChapter}
+            />
+          ) : (
+            <span />
+          )}
+          {viewSwitch}
+        </div>
+      )}
       {graph ? (
         <ScrollThemeScope
           theme={theme}
-          className={`graph-canvas scroll-stage${viewPending ? " view-pending" : ""}${stageSize && stageSize.w < NARROW_STAGE ? " stage-narrow" : ""}${stageSize && stageSize.w < COMPACT_STAGE ? " stage-compact" : ""}`}
+          className={`graph-canvas scroll-stage${view === "list" ? " list-view" : ""}${phone ? " phone" : ""}${activeFilter === "all" ? "" : " one-chapter"}${viewPending ? " view-pending" : ""}${stageSize && stageSize.w < NARROW_STAGE ? " stage-narrow" : ""}${stageSize && stageSize.w < COMPACT_STAGE ? " stage-compact" : ""}`}
         >
           <ReactFlowProvider>
             <ScrollBackdrop coverUrl={project?.coverUrl} />
@@ -1553,7 +1787,7 @@ function ProjectGraphEditor({
               }}
               onNodesDelete={onNodesDelete}
               onEdgesDelete={onEdgesDelete}
-              // 手机竖屏画布只看不改:结构改动走大纲视图(ADR-052)
+              // 手机竖屏画布只看不改:结构改动走列表(ADR-052)
               nodesConnectable={formFactor !== "phone"}
               nodesDraggable={formFactor !== "phone"}
               deleteKeyCode={["Backspace", "Delete"]}
@@ -1562,46 +1796,7 @@ function ProjectGraphEditor({
             >
               <Panel position="top-right">
                 <div className="graph-toolbar-col">
-                  <Island className="isl-edit" role="toolbar" aria-label="编辑">
-                    <IslandMenu icon="plus" label="添加" ariaLabel="添加" collapsible items={addItems} />
-                    <IslandMenu
-                      icon="layout"
-                      label="自动布局"
-                      ariaLabel="自动布局"
-                      collapsible
-                      items={[
-                        {
-                          key: "rows",
-                          label: "只整理上下",
-                          note: "每个分镜留在现在的列，只重排上下位置",
-                          onSelect: () => autoLayout("rows"),
-                        },
-                        {
-                          key: "all",
-                          label: "全部重排",
-                          note: "列与上下都按剧情顺序重排，手动挪过的列会被覆盖；点「保存」前可刷新放弃",
-                          onSelect: () => autoLayout("all"),
-                        },
-                      ]}
-                    />
-                    <IslandButton
-                      icon="chapter"
-                      label="章节"
-                      collapsible
-                      aria-label="章节"
-                      aria-pressed={sidePanel === "chapters"}
-                      title="作品的章节：各条线共用，在这里分章、写章节结算"
-                      onClick={() => setSidePanel(sidePanel === "chapters" ? null : "chapters")}
-                    />
-                    <IslandSep />
-                    <SaveStatus
-                      dirty={dirty || layoutDirty}
-                      saving={saving}
-                      collapsible
-                      dirtyText={dirty && layoutDirty ? "结构与布局未保存" : dirty ? "结构未保存" : "布局未保存"}
-                      onSave={save}
-                    />
-                  </Island>
+                  {view === "graph" && editIsland}
                   {renameLine.error && (
                     <span className="form-error">
                       {renameLine.error instanceof Error ? renameLine.error.message : "改名失败，请重试"}
@@ -1614,8 +1809,25 @@ function ProjectGraphEditor({
                       kind={focusNode.kind}
                       shot={shotById.get(focusNode.shot)}
                       status={scrollModel?.nodes.find((n) => n.id === focusNode.id)?.status}
-                      exits={exitsOf(focusNode.id, graph, focusNode.shot, data.choiceLines ?? [], edgeKeys, nodeTitle, nodeOfShot)}
+                      exits={exitsOf(focusNode.id, graph, focusNode.shot, data.choiceLines ?? [], edgeKeys, nodeTitle, nodeOfShot, chapterTitle)}
                       cast={castOf(focusNode.shot)}
+                      {...(marks && focusNode.kind === "shot"
+                        ? {
+                            chapterEnd: {
+                              on: Boolean(focusEnd),
+                              open: marks.open.has(focusNode.id),
+                              goes: endOf(focusNode.id),
+                              recap: Boolean(focusEnd?.chapter && chapters.find((c) => c.id === focusEnd.chapter)?.recap),
+                              guarded: graph.edges.some((e) => e.from === focusNode.id && e.guard),
+                              next: graph.nodes
+                                .filter((n) => n.kind !== "start" && n.id !== focusNode.id && chapterAssign.get(n.id)?.id === chapterAssign.get(focusNode.id)?.id)
+                                .map((n) => ({ value: n.id, label: nodeTitle(n.id) })),
+                              onEnd: () => endHere(focusNode.id),
+                              onCarryOn: (to) => onConnect({ source: focusNode.id, target: to, sourceHandle: null, targetHandle: null }),
+                              onRoute: () => void goRoute(chapterAssign.get(focusNode.id)?.id),
+                            },
+                          }
+                        : {})}
                       onOpen={() => {
                         const el = document.querySelector(`.react-flow__node[data-id="${CSS.escape(focusNode.id)}"]`);
                         openShotCanvas(focusNode.shot, el?.getBoundingClientRect() ?? new DOMRect(window.innerWidth / 2, window.innerHeight / 2, 0, 0));
@@ -1631,39 +1843,21 @@ function ProjectGraphEditor({
                 </div>
               </Panel>
               <Panel position="top-left">
-                {chapters.length > 0 && (
-                  <div className="isl chapter-chips" role="group" aria-label="只看本章">
-                    <span>只看本章</span>
-                    {chapterChips(chapters, chapterAssign).map((chip) => (
-                      <button
-                        key={chip.id}
-                        type="button"
-                        className={`chapter-chip${chip.id === "loose" ? " loose" : ""}${activeFilter === chip.id ? " active" : ""}`}
-                        aria-pressed={activeFilter === chip.id}
-                        onClick={() => {
-                          setChapterFilter(chip.id);
-                          focusChapter(chip.id);
-                        }}
-                      >
-                        <i aria-hidden="true" style={{ background: chip.color }} />
-                        {chip.label}
-                      </button>
-                    ))}
-                  </div>
-                )}
+                {!phone && view === "graph" && chapterBar}
               </Panel>
               {chapters.length > 0 && (
                 <ViewportPortal>
                   <div className="chapter-bands" aria-hidden="true">
-                    {chapterBands(nodes, chapterAssign, chapters, SCROLL_BOX).map((b) => (
+                    {bands.map((b) => (
                       <div
                         key={b.id}
-                        className={`chapter-band${activeFilter !== "all" && activeFilter !== b.id ? " dim" : ""}`}
+                        className={`chapter-band${activeFilter === "all" || activeFilter === b.id ? "" : marks ? " gone" : " dim"}`}
                         style={{ left: b.x, top: b.y, width: b.w, height: b.h, ["--band" as string]: b.color }}
                       >
                         <span>{b.label}</span>
                       </div>
                     ))}
+                    {marks && <RouteReturn band={bands.find((b) => b.id === activeFilter)} />}
                   </div>
                 </ViewportPortal>
               )}
@@ -1710,7 +1904,7 @@ function ProjectGraphEditor({
                   </Panel>
             </ReactFlow>
             </ScrollEditorContext.Provider>
-            {view === "canvas" && graph.nodes.length <= 1 && sidePanel === null && (
+            {view === "graph" && graph.nodes.length <= 1 && sidePanel === null && (
               <div className="graph-first-shot">
                 <h3>从第一个分镜开始</h3>
                 <p>一个分镜是一小段剧情。加好以后会自动接在「开始」后面。</p>
@@ -1719,7 +1913,7 @@ function ProjectGraphEditor({
                 </button>
               </div>
             )}
-            {coarse && view === "canvas" && (
+            {coarse && view === "graph" && (
               <TouchNodeBar
                 nodes={nodes}
                 nodeTitle={nodeTitle}
@@ -1729,45 +1923,61 @@ function ProjectGraphEditor({
                 readOnly={formFactor === "phone"}
               />
             )}
-            {view === "outline" && (
-              <div className="graph-outline">
-                <OutlineView
+            {view === "list" && (
+              <div className="story-list-page">
+                {!phone && (
+                  <div className="story-list-top">
+                    {editIsland}
+                    {chapterBar}
+                  </div>
+                )}
+                <StoryList
                   graph={graph}
+                  sections={sections}
                   shots={shots}
+                  choiceLines={data.choiceLines ?? []}
                   edgeKeys={edgeKeys}
-                  nodeTitle={nodeTitle}
+                  marks={marks}
+                  endOf={endOf}
+                  unreached={reach?.nodes}
+                  phone={phone}
+                  titleOf={nodeTitle}
+                  chapterOf={(nid) => chapterAssign.get(nid)?.id}
+                  guardText={(guard) => conditionText(guard, entityName, chapters)}
                   onOpen={openShotCanvas}
                   onEdit={openEditShot}
                   onEditEdge={(key) => {
                     setEditEdge(key);
                     setSidePanel("edge");
                   }}
-                  onConnect={(from, to) =>
-                    onConnect({ source: from, target: to, sourceHandle: null, targetHandle: null })
-                  }
+                  onConnect={(from, to) => onConnect({ source: from, target: to, sourceHandle: null, targetHandle: null })}
+                  onEndHere={endHere}
                   onDelete={deleteNode}
-                  chapterOf={chapterMarks}
-                  choiceLines={data?.choiceLines}
+                  onAdd={(chapter) => {
+                    addInRef.current = { chapter };
+                    setSidePanel("shot");
+                  }}
+                  onRoute={(chapter) => void goRoute(chapter)}
                 />
-                <div className="outline-savebar">
-                  <div className="isl-outline-add" data-stage="day">
-                    <IslandMenu icon="plus" label="添加" ariaLabel="添加" direction="up" align="start" items={addItems} />
+                {phone && (
+                  <div className="story-fab">
+                    <button type="button" className="graph-btn primary" onClick={() => setSidePanel("shot")}>
+                      <IslandIcon name="plus" size={18} />
+                      加一幕
+                    </button>
                   </div>
-                  <span>{dirty ? "有未保存的结构修改" : "结构已保存"}</span>
-                  {dirty && (
+                )}
+                {phone && dirty && (
+                  <div className="story-savebar">
+                    <span>有未保存的改动</span>
                     <button type="button" className="graph-btn" onClick={discard}>
                       放弃
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    className="graph-btn primary"
-                    disabled={!dirty || saving}
-                    onClick={save}
-                  >
-                    {saving ? "保存中…" : "保存"}
-                  </button>
-                </div>
+                    <button type="button" className="graph-btn primary" disabled={saving} onClick={save}>
+                      {saving ? "保存中…" : "保存"}
+                    </button>
+                  </div>
+                )}
               </div>
             )}
             {ctxMenu && (
@@ -1838,6 +2048,7 @@ function ProjectGraphEditor({
                 // 章节面板保存后仍开着,自己报告有没有没保存的改动
                 if (sidePanel === "chapters" && !(await confirmDiscardChanges(chaptersDirtyRef.current))) return;
                 splitRef.current = null;
+                addInRef.current = null;
                 setSidePanel(null);
               }}
             >
@@ -1855,6 +2066,7 @@ function ProjectGraphEditor({
                   onSaved={() => void refreshShots()}
                   onDirty={setChaptersDirty}
                   variables={variables}
+                  routed={marks !== null}
                 />
               )}
               {sidePanel === "backdrop" && (
@@ -1893,6 +2105,7 @@ function ProjectGraphEditor({
                   guard={panelEdge.edge.guard}
                   variables={variables}
                   entityName={entityName}
+                  chapters={chapters}
                   onPatch={(patch) => patchEdge(editEdge!, patch)}
                   onDelete={() => {
                     deleteEdgeKeys(new Set([editEdge!]));
@@ -1911,6 +2124,7 @@ function ProjectGraphEditor({
                       shot={shot}
                       busy={editingShot}
                       chapters={chapters}
+                      chapterName={chapterName}
                       onSave={saveShotEdit}
                     />
                   ) : null;
@@ -1992,7 +2206,7 @@ function ProjectGraphEditor({
 
 /**
  * 触屏选中节点后的操作条(ADR-052):代替双击下钻与右键编辑。
- * 删除与大纲视图共用 deleteNode(同步移除画布节点与图中节点及其连线)。
+ * 删除与列表共用 deleteNode(同步移除画布节点与图中节点及其连线)。
  */
 function TouchNodeBar({
   nodes,

@@ -32,6 +32,8 @@ export interface ShotIssueContext {
   assetOk?: (assetId: string) => boolean;
   variables: readonly VariableDecl[];
   shotIds: ReadonlySet<string>;
+  /** 作品的章,查「去过某章」的条件;不给就不查 */
+  chapterIds?: ReadonlySet<string>;
   /** 被结局节点引用的分镜(选择卡软警告用) */
   endingShots?: ReadonlySet<string>;
 }
@@ -75,7 +77,7 @@ export function shotIssues(shot: Shot | ShotDoc, ctx: ShotIssueContext): ShotIss
     if (!card) { out.push({ node: shotNode, field: at === "effects" ? "effects" : undefined, message, level }); return; }
     out.push({ node: { kind: "choice", id: card.id }, field: m?.[2] !== undefined ? `options.${card.options[Number(m[2])]?.id ?? m[2]}` : undefined, message, level });
   };
-  for (const i of validateShotChoices(shot, { variables: [...ctx.variables], shotIds: new Set(ctx.shotIds) })) mapChoiceAt(i.at, i.message, "issue");
+  for (const i of validateShotChoices(shot, { variables: [...ctx.variables], shotIds: new Set(ctx.shotIds), chapterIds: ctx.chapterIds })) mapChoiceAt(i.at, i.message, "issue");
   for (const w of choiceWarnings(shot, ctx.endingShots)) mapChoiceAt(w.at, w.message, "warning");
   if ("board" in shot) out.push(...boardIssues(shot, ctx, byId));
   return out;

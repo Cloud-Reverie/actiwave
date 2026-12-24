@@ -105,6 +105,35 @@ describe("buildScrollModel · 横向（编辑视图）", () => {
     }
   });
 
+  it("守卫的字多时往段尾挪，不压到起点那一幕底下；字少的差不多和闸对齐", () => {
+    const g: Graph = {
+      nodes: [
+        { id: "start", kind: "start" },
+        { id: "a", kind: "shot", shot: "a" },
+        { id: "b", kind: "shot", shot: "b" },
+        { id: "end", kind: "ending", shot: "end" },
+      ],
+      edges: [
+        { from: "start", to: "a" },
+        { from: "a", to: "b", guard: { visited: "ch_wreck", value: true } },
+        { from: "b", to: "end", guard: { var: "hp", op: "gte", value: 4 } },
+      ],
+    };
+    const m = buildScrollModel({
+      graph: g,
+      orientation: "lr",
+      chapterTitle: () => "瓦尼科罗沉船",
+      layout: { start: { x: 0, y: 0 }, a: { x: 300, y: 0 }, b: { x: 600, y: 0 }, end: { x: 900, y: 0 } },
+    });
+    const long = m.gates.find((x) => x.edge === "a->b")!;
+    const from = m.tracks.find((t) => t.id === long.edge)!.points[0]!;
+    expect(long).toMatchObject({ text: "去过「瓦尼科罗沉船」", textSide: "below" });
+    // 10 个字约 120 宽，左边从起点的右边缘开始
+    expect(long.textX! - 60).toBeGreaterThan(from.x);
+    const short = m.gates.find((x) => x.edge === "b->end")!;
+    expect(Math.abs((short.textX ?? short.x) - short.x)).toBeLessThan(8);
+  });
+
   it("焦点放大一档，状态注入节点", () => {
     const metro = model.nodes.find((n) => n.id === "metro")!;
     expect(metro.focus).toBe(true);
@@ -176,6 +205,21 @@ describe("性能", () => {
     expect(performance.now() - t0).toBeLessThan(1000);
     expect(model.tracks.length).toBeGreaterThan(300);
     expect(model.route.at(-1)).toBe("n120");
+  });
+});
+
+describe("不画出来的下一幕（章节路线）", () => {
+  const graph: Graph = {
+    nodes: [{ id: "start", kind: "start" }, { id: "a", kind: "shot", shot: "a" }, { id: "b", kind: "shot", shot: "b" }, { id: "c", kind: "ending", shot: "c" }],
+    edges: [{ from: "start", to: "a" }, { from: "b", to: "c" }],
+  };
+  it("没有连线也算走得到，不多画轨道，前面的连线照样点亮", () => {
+    expect(buildScrollModel({ graph, orientation: "lr" }).orphans).toEqual(["b", "c"]);
+    const model = buildScrollModel({ graph, orientation: "lr", focus: "c", hops: [{ from: "a", to: "b" }, { from: "a", to: "gone" }] });
+    expect(model.orphans).toEqual([]);
+    expect(model.route).toEqual(["start", "a", "b", "c"]);
+    expect(model.tracks.filter((t) => t.kind === "guard").map((t) => t.tier)).toEqual(["route", "route"]);
+    expect(model.nodes.map((n) => n.rect.x)).toEqual([...model.nodes.map((n) => n.rect.x)].sort((x, y) => x - y));
   });
 });
 

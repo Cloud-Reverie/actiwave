@@ -1,9 +1,15 @@
 "use client";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { EngineCommand, PlayBundle } from "@actiwave/runtime-core";
+import type { EngineCommand, PlayBundle, RouteCommand } from "@actiwave/runtime-core";
+import { galleryPanorama } from "@actiwave/theme";
 import { DEFAULT_PREFS } from "./prefs";
 import { Choices } from "./screens/choices";
 import { EndScreen } from "./screens/end";
+import { MAP_MARGIN, MAP_MARGIN_COMPACT, mapPlane, type Box } from "./route-map";
+import { RouteCards } from "./screens/route";
+import { useRouteChart } from "./screens/route-chart";
+import { RouteMapScreen, type RouteLinkSample } from "./screens/route-map";
+import type { RouteScreenProps } from "./screens/route-parts";
 import { SettingsScreen } from "./screens/settings";
 import { Subtitle } from "./screens/subtitle";
 import { LocaleContext, stringsFor, useStrings, type PlayerLocale } from "./i18n";
@@ -24,9 +30,9 @@ export interface PlayerTitlePreviewProps {
   className?: string;
 }
 
-/** 预览按 1280×720 渲染后等比缩放到容器宽度,与玩家在桌面上看到的一致;不可交互 */
-const PREVIEW_W = 1280;
-const PREVIEW_H = 720;
+/** 预览按玩家那边的画面大小渲染后等比缩放到容器宽度，与玩家看到的一致；手机横屏用紧凑排版 */
+const FRAMES = { desktop: { width: 1280, height: 720, compact: false }, phone: { width: 844, height: 390, compact: true } } as const;
+export type PreviewDevice = keyof typeof FRAMES;
 
 export function PlayerTitlePreview({ meta, theme, locale, branding, className }: PlayerTitlePreviewProps) {
   return (
@@ -41,42 +47,63 @@ export function PlayerTitlePreview({ meta, theme, locale, branding, className }:
   );
 }
 
-/** 1280×720 的不可交互画布：与播放器相同的上下文（文案、版式、样式、版式取值、皮肤），按容器宽度等比缩放 */
-function PreviewFrame({ theme, locale, className, children }: { theme?: PlayBundle["theme"] | null; locale?: PlayerLocale; className?: string; children: ReactNode }) {
+/** 样式里的 vw / vh 按真实视口计算，预览画布大小是固定的，换成等价像素 */
+function inFrame(styles: Styles, frame: { width: number; height: number }): Styles {
+  const px = (v: string) => v.replace(/(\d*\.?\d+)v([wh])\b/g, (_, n: string, side: string) => `${Math.round(Number(n) * (side === "w" ? frame.width : frame.height)) / 100}px`);
+  return Object.fromEntries(Object.entries(styles).map(([k, style]) => [k, Object.fromEntries(Object.entries(style).map(([p, v]) => [p, typeof v === "string" ? px(v) : v]))])) as Styles;
+}
+
+interface PreviewFrameProps {
+  theme?: PlayBundle["theme"] | null;
+  /** 主题自带的位图（发布包里的那份皮肤快照）；没有时画矢量的样子 */
+  skin?: unknown;
+  locale?: PlayerLocale;
+  className?: string;
+  device?: PreviewDevice;
+  /** 可以点：动画、快捷键与玩家那边一样 */
+  live?: boolean;
+  /** 盖在画面上、不跟着缩放的一层 */
+  over?: (scale: number) => ReactNode;
+  children: ReactNode;
+}
+
+/** 固定大小的画布：与播放器相同的上下文（文案、版式、样式、版式取值、皮肤），按容器宽度等比缩放 */
+function PreviewFrame({ theme, skin, locale, className, device = "desktop", live = false, over, children }: PreviewFrameProps) {
+  const frame = FRAMES[device];
   const t = useMemo(() => stringsFor(locale), [locale]);
-  const base = usePlayerStyles(theme ?? undefined, false);
+  const base = usePlayerStyles(theme ?? undefined, frame.compact);
   const kit = useResolvedKit(theme);
-  const skinInfo = usePlayerSkinInfo(theme ?? undefined);
-  // vw 按真实视口计算，预览画布是固定 1280 宽，换成等价像素
-  const s = useMemo<Styles>(() => ({ ...base, titlePanel: { ...base.titlePanel, maxWidth: PREVIEW_W * 0.8 } }), [base]);
+  const skinInfo = usePlayerSkinInfo(theme ?? undefined, undefined, skin);
+  const s = useMemo(() => inFrame(base, frame), [base, frame]);
   const box = useRef<HTMLDivElement | null>(null);
   const [scale, setScale] = useState(0.4);
   useEffect(() => {
     const el = box.current;
     if (!el) return;
-    const update = () => setScale(el.clientWidth / PREVIEW_W || 0.4);
+    const update = () => setScale(el.clientWidth / frame.width || 0.4);
     update();
     const ro = new ResizeObserver(update);
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
-  const layout = useMemo(() => ({ compact: false, portraitPhone: false, preview: true }), []);
+  }, [frame]);
+  const layout = useMemo(() => ({ compact: frame.compact, portraitPhone: false, preview: !live }), [frame, live]);
   return (
-    <div ref={box} className={className} style={{ position: "relative", aspectRatio: `${PREVIEW_W} / ${PREVIEW_H}`, overflow: "hidden" }} aria-hidden>
+    <div ref={box} className={className} style={{ position: "relative", aspectRatio: `${frame.width} / ${frame.height}`, overflow: "hidden" }} aria-hidden={live || over ? undefined : true}>
       <LocaleContext.Provider value={t}>
         <LayoutContext.Provider value={layout}>
           <StylesContext.Provider value={s}>
             <PlayerKitContext.Provider value={kit}>
               <SkinContext.Provider value={skinInfo}>
                 <div
-                  inert
+                  inert={!live}
                   data-aw-root=""
                   lang={t.lang}
-                  style={{ ...s.root, position: "absolute", inset: "auto", left: 0, top: 0, width: PREVIEW_W, height: PREVIEW_H, transform: `scale(${scale})`, transformOrigin: "0 0", zIndex: 0, pointerEvents: "none" }}
+                  style={{ ...s.root, position: "absolute", inset: "auto", left: 0, top: 0, width: frame.width, height: frame.height, transform: `scale(${scale})`, transformOrigin: "0 0", zIndex: 0, pointerEvents: live ? undefined : "none" }}
                 >
                   <TrackingRules />
                   {children}
                 </div>
+                {over?.(scale)}
               </SkinContext.Provider>
             </PlayerKitContext.Provider>
           </StylesContext.Provider>
@@ -219,4 +246,39 @@ function PreviewPage({ screen, meta, sample, locale }: Pick<PlayerScreenPreviewP
       <SettingsScreen prefs={DEFAULT_PREFS} locale={locale} onChange={noop} onClose={noop} />
     </div>
   );
+}
+
+// ---------- 选路页预览(创作端「选路页样式」,ADR-097) ----------
+
+export interface RoutePagePreviewProps extends Pick<PreviewFrameProps, "theme" | "skin" | "locale" | "className" | "device" | "live"> {
+  cmd: RouteCommand;
+  /** 摆地点时：每一条线都画出来 */
+  links?: RouteLinkSample[];
+  /** 卡片式的页面背景：这条线的画卷背景；缺省用纹样包的全景 */
+  backdropUrl?: string;
+  onPick?: (chapter: string) => void;
+  /** 盖在地图上面的东西（地点和弯折点的把手），plane 是底图在预览里占的位置；玩家看到的是卡片时不画 */
+  children?: (plane: Box) => ReactNode;
+}
+
+/** 玩家选下一章时看到的页面，与玩家那边同一套画法 */
+export function RoutePagePreview({ cmd, links, backdropUrl, onPick = noop, children, skin, ...frame }: RoutePagePreviewProps) {
+  return (
+    <PreviewFrame {...frame} skin={skin} over={children && ((scale) => <OverChart cmd={cmd} device={frame.device} scale={scale}>{children}</OverChart>)}>
+      <RoutePage cmd={cmd} links={links} onPick={onPick} onGallery={noop} onSettings={noop} onMenu={noop} backdropUrl={galleryPanorama({ landscape: backdropUrl }, skin, false)} />
+    </PreviewFrame>
+  );
+}
+
+function RoutePage({ links, ...props }: RouteScreenProps & { links?: RouteLinkSample[] }) {
+  const chart = useRouteChart(props.cmd.map);
+  return chart ? <RouteMapScreen {...props} chart={chart} links={links} /> : <RouteCards {...props} />;
+}
+
+function OverChart({ cmd, device = "desktop", scale, children }: { cmd: RouteCommand; device?: PreviewDevice; scale: number; children: (plane: Box) => ReactNode }) {
+  const chart = useRouteChart(cmd.map);
+  if (!chart) return null;
+  const spots = cmd.stops.flatMap((x) => (x.spot ? [x.spot] : []));
+  const plane = mapPlane(FRAMES[device], spots, FRAMES[device].compact ? MAP_MARGIN_COMPACT : MAP_MARGIN);
+  return children({ left: plane.left * scale, top: plane.top * scale, width: plane.width * scale, height: plane.height * scale });
 }

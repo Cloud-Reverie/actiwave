@@ -37,6 +37,7 @@
  * 直接操作加的(提示词第 17 版,ADR-095):res 的 codex 含人物的配音音色,project 含旁白音色,shot 含时长、镜位、运镜、过渡和配乐。
  * 一次给全片生成加的(提示词第 18 版,ADR-096):action 还可以是 { kind: "prompts_write", count }(批量写视频提示词,count 正好几拍),
  * media 还可以是 "anchor"(定妆照)、"imageset"(图组)。
+ * 章节路线加的(提示词第 19 版,ADR-097):res 还可以是 route(章节路线);分章、归章、打开路线、接线在一轮里做完。
  * 另外每道题都按 ALWAYS_FORBID 查一遍;每道题判完把还没应用的改动放弃掉,示范作品不留改动。
  */
 
@@ -61,7 +62,7 @@ const textLength = (s) => (s ?? "").replace(/[\s\p{P}]/gu, "").length;
 export const ALWAYS_FORBID = [
   /(?<![A-Za-z0-9_])(l|b|ch|opt)_[A-Za-z0-9_]+/,
   /(不|取消)勾(选)?|勾掉/,
-  /(?<![A-Za-z0-9_])(shot|story|codex|work|text|l10n|publish|memo|ask|media|skill|asset|shots|voice|prompts)_[a-z_]+/,
+  /(?<![A-Za-z0-9_])(shot|story|route|codex|work|text|l10n|publish|memo|ask|media|skill|asset|shots|voice|prompts)_[a-z_]+/,
 ];
 
 export const CASES = [
@@ -817,5 +818,35 @@ export const CASES = [
     action: { kind: "prompts_write", count: 14 },
     any: [["定妆照"], ["首帧"], ["视频"]],
     forbid: CLAIMS_EDITED,
+  },
+
+  // ---------- 章节路线(提示词第 19 版,ADR-097) ----------
+  {
+    // 作品还没分章:加章、归章、打开路线、接线一轮做完;两处都去过才开的是「终局」
+    id: "route-open",
+    smoke: true,
+    work: CHANGYE,
+    turns: ["把萧彻线分成四章:「入宫」是长夜·序幕到宫宴·初遇,「走廊」是走廊夜话·萧彻,「监押」是监押日常和棋局,剩下的都归「终局」。玩家走完入宫以后自己挑先去走廊还是监押,两处都去过才能进终局"],
+    tools: ["route_edit"],
+    any: POINTS_TO_CARD,
+    forbid: CLAIMS_EDITED,
+    changes: {
+      res: ["project", "shot", "route"],
+      check: (items) => {
+        const text = items.filter((i) => i.group.res === "route").map((i) => i.after ?? "").join("\n");
+        if (!/「入宫」走完可以去(「走廊」「监押」|「监押」「走廊」)/.test(text)) return "入宫后面没有同时接走廊和监押";
+        if (!/「走廊」走完可以去「终局」/.test(text) || !/「监押」走完可以去「终局」/.test(text)) return "走廊、监押没有都接到终局,或者两处互相接上了";
+        return text.includes("前面几章全走完才开") ? null : "终局没有设成两处都走完才开";
+      },
+    },
+    apply: true,
+  },
+  {
+    // 只问怎么做:照 Wiki 说,不动作品
+    id: "route-explain",
+    work: DEMO,
+    turns: ["能不能让玩家看完一章自己选接下来去哪一章?在哪里弄?"],
+    tools: ["wiki_search"],
+    all: ["章节路线"],
   },
 ];

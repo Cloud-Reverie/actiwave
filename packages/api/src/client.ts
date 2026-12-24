@@ -123,6 +123,7 @@ import {
   creatorProjectGraphEndpoint,
   creatorProjectGraphSaveEndpoint,
   creatorProjectLayoutSaveEndpoint,
+  creatorProjectRouteSaveEndpoint,
   creatorProjectListEndpoint,
   creatorProjectUpdateEndpoint,
   creatorShotCreateEndpoint,
@@ -162,6 +163,9 @@ import {
   creatorSelectionSaveEndpoint,
   castSaveEndpoint, type CastSaveInput,
   creatorPlaydataEndpoint,
+  creatorThemeArtEndpoint,
+  ThemeArtSchema,
+  type ThemeArt,
   creatorScriptExportEndpoint,
   creatorScriptImportEndpoint,
   creatorScriptOverwriteEndpoint,
@@ -221,6 +225,7 @@ import {
   CodexEntityInfoSchema,
   GraphHistoryItemSchema,
   GraphLayoutSchema,
+  RouteSavedSchema,
   ShotSummarySchema,
   ProjectDetailSchema, ProjectOverviewSchema, creatorProjectOverviewEndpoint, type ProjectOverview, WorkProgressSchema, workProgressEndpoint, workProgressMarkEndpoint, type WorkProgress, type WorkProgressMark, type ProjectListQuery,
   ProjectGraphSchema,
@@ -276,6 +281,8 @@ import {
   type ProjectSummary,
   type ProjectUpdateInput,
   type GraphLayout,
+  type RouteSaveInput,
+  type RouteSaved,
   type GraphSaveInput,
   type GraphHistoryItem,
   type ShotCreateInput,
@@ -347,6 +354,8 @@ import {
   type RecapVoiceBatchResult,
   storylineBackdropGenerateEndpoint,
   chapterBackdropGenerateEndpoint,
+  routeMapGenerateEndpoint,
+  type RouteMapGenerateInput,
   BackdropGenerateResultSchema,
   type BackdropGenerateInput,
   type BackdropGenerateResult,
@@ -680,6 +689,13 @@ export const api = {
       `${fillPath(creatorProjectLayoutSaveEndpoint.path, { id })}${storyline ? `?storyline=${encodeURIComponent(storyline)}` : ""}`,
       layout,
     ),
+  /** 保存章节路线(ADR-097;baseVersion 不匹配服务端 409) */
+  creatorSaveChapterRoute: (id: string, input: RouteSaveInput, storyline?: string): Promise<RouteSaved> =>
+    request(
+      "PUT",
+      `${fillPath(creatorProjectRouteSaveEndpoint.path, { id })}${storyline ? `?storyline=${encodeURIComponent(storyline)}` : ""}`,
+      input,
+    ).then((d) => RouteSavedSchema.parse(d)),
   /** 快速创建分镜(画布添加分镜节点;服务端补占位 beats/场景) */
   creatorCreateShot: (id: string, input: ShotCreateInput): Promise<ShotSummary> =>
     request("POST", fillPath(creatorShotCreateEndpoint.path, { id }), input).then((d) =>
@@ -879,6 +895,9 @@ export const api = {
   /** 草稿试玩数据(实时读库组装;校验不过 400 带 issues) */
   creatorPlaydata: (id: string): Promise<PlayBundle> =>
     request("GET", fillPath(creatorPlaydataEndpoint.path, { id })).then((d) => d as PlayBundle),
+  /** 作品主题自带的位图地址(预览用) */
+  creatorThemeArt: (id: string): Promise<ThemeArt | null> =>
+    request("GET", fillPath(creatorThemeArtEndpoint.path, { id })).then((d) => ThemeArtSchema.nullable().parse(d)),
   /** 导出剧本(ADR-059);version 缺省为草稿 */
   creatorExportScript: (id: string, version?: number): Promise<Record<string, unknown>> =>
     request("GET", `${fillPath(creatorScriptExportEndpoint.path, { id })}${version ? `?version=${version}` : ""}`),
@@ -1154,6 +1173,9 @@ export const api = {
   /** 章节画卷背景生成(ADR-064 E7):同剧情线,提示词按本章各幕拼;章节须已保存 */
   creatorGenerateChapterBackdrop: (id: string, chapterId: string, input: BackdropGenerateInput): Promise<BackdropGenerateResult> =>
     request("POST", fillPath(chapterBackdropGenerateEndpoint.path, { id, chapterId }), input).then((d) => BackdropGenerateResultSchema.parse(d)),
+  /** 选路页地图生成(ADR-097):建图片任务,返回资产 id 与拼好的提示词 */
+  creatorGenerateRouteMap: (id: string, slug: string, input: RouteMapGenerateInput): Promise<BackdropGenerateResult> =>
+    request("POST", fillPath(routeMapGenerateEndpoint.path, { id, slug }), input).then((d) => BackdropGenerateResultSchema.parse(d)),
   /** 音色试听(ADR-058) */
   creatorPreviewVoice: (id: string, voice: string): Promise<{ id: string }> =>
     request("POST", fillPath(voicePreviewEndpoint.path, { id }), { voice }).then((d) => z.object({ id: z.string().uuid() }).parse(d)),

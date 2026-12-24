@@ -3,8 +3,8 @@
  * 按改动项算,不做文本比对:操作自带旧值和新值。位置写人话(第几拍、谁的台词),名字取改动之前的作品,新加的取工作副本。
  * 连带影响写在 notes 里:要重新配音的台词、会标「剧本已改」的视频提示词、删拍时一并清掉的画布板设置。
  */
-import { fieldSpec, PROJECT_FIELDS, type GraphOp, type ShotOp } from "@actiwave/canvas-model";
-import { parseVoiceRef, type Beat, type ChoiceCard, type ChoiceOption, type Condition, type DialogueLine, type Project, type Shot, type ShotEnding, type VarEffect, type VariableDecl } from "@actiwave/dsl";
+import { fieldSpec, PROJECT_FIELDS, type GraphOp, type RouteOp, type ShotOp } from "@actiwave/canvas-model";
+import { parseVoiceRef, type Beat, type ChapterRoute, type ChoiceCard, type ChoiceOption, type Condition, type DialogueLine, type Project, type Shot, type ShotEnding, type VarEffect, type VariableDecl } from "@actiwave/dsl";
 import { codexFieldSpec, newCodexCard, VOICE_FIELD, type CodexOp } from "./codex-ops";
 import { shotDocOf, type StagedChange, type WorkCopy } from "./changeset";
 import { boardFieldText, nodeLabel } from "./board-view";
@@ -13,12 +13,13 @@ import { beatsWithOwnModel, GEN_FIELD_LABELS, modelLabel, type GenOp } from "./g
 import { NARRATOR } from "./search";
 import { clip, conditionText, effectText, namesOf, type Names } from "./format";
 import { keyOf, langName, unitsOf } from "./l10n";
+import { lockedText, ROUTE_FIELD_LABELS, routeFieldText, routeText } from "./route-view";
 import { dubbedNote, voiceLabel } from "./voice-names";
 
 export type ChangeKind = "set" | "insert" | "delete" | "move" | "create" | "remove";
 
 /** 卡片上的分组:新建的分镜和它所在的分镜同组(res 记成 shot) */
-export type GroupRes = "shot" | "project" | "codex" | "graph" | "l10n";
+export type GroupRes = "shot" | "project" | "codex" | "graph" | "route" | "l10n";
 
 export interface ChangeGroup {
   res: GroupRes;
@@ -77,7 +78,7 @@ const TONE: Record<string, string> = { good: "好结局", neutral: "中性结局
 function bothNames(base: Project, work: Project): Names {
   const a = namesOf(base);
   const b = namesOf(work);
-  return { entity: (id) => (a.entity(id) !== id ? a.entity(id) : b.entity(id)), shot: (id) => (a.shot(id) !== id ? a.shot(id) : b.shot(id)) };
+  return { entity: (id) => (a.entity(id) !== id ? a.entity(id) : b.entity(id)), shot: (id) => (a.shot(id) !== id ? a.shot(id) : b.shot(id)), chapter: (id) => (a.chapter(id) !== id ? a.chapter(id) : b.chapter(id)) };
 }
 
 function effectsText(list: unknown, names: Names): string | null {
@@ -255,7 +256,8 @@ function describeProject(change: Extract<StagedChange, { res: "project" }>, base
     const inserting = op.op === "insert";
     if (op.list === "chapters") {
       const text = [String(item.title ?? ""), item.epigraph ? `题记:${String(item.epigraph)}` : ""].filter(Boolean).join("\n");
-      return { where: `章节「${String(item.title ?? item.id)}」`, field: inserting ? "新加章节" : "删掉章节", kind: inserting ? "insert" : "delete", before: inserting ? null : text, after: inserting ? text : null, notes: [] };
+      const routed = !inserting && base.storylines.some((l) => l.route?.stops.some((s) => s.chapter === item.id));
+      return { where: `章节「${String(item.title ?? item.id)}」`, field: inserting ? "新加章节" : "删掉章节", kind: inserting ? "insert" : "delete", before: inserting ? null : text, after: inserting ? text : null, notes: routed ? ["它在章节路线上,那一站和接着它的线也跟着没有了"] : [] };
     }
     const names = bothNames(base, work);
     const text = variableText(item as Partial<VariableDecl>);
@@ -377,6 +379,42 @@ function describeGraph(change: Extract<StagedChange, { res: "graph" }>, base: Pr
   }
 }
 
+/** 章节路线的这一项(ADR-097):整条打开、接线断线、加减章,或改一章、改选路页的一个设置 */
+function describeRoute(change: Extract<StagedChange, { res: "route" }>, base: Project, work: Project): Omit<ChangeView, "id" | "group"> {
+  const names = bothNames(base, work);
+  const at = (id: string) => `「${names.chapter(id)}」`;
+  const ops = change.ops as RouteOp[];
+  const main = ops[ops.length - 1]!;
+  const whole = "整条路线";
+  switch (main.op) {
+    case "route-create":
+      return { where: whole, field: "打开章节路线", kind: "create", before: null, after: routeText(main.route, names), notes: ["打开以后,走完一章由玩家自己挑下一章;关上就回到一章接一章"] };
+    case "route-remove":
+      return { where: whole, field: "去掉章节路线", kind: "remove", before: routeText(main.route, names), after: null, notes: ["章和分镜都还在,玩起来一章接一章"] };
+    case "link-add": {
+      const added = ops.flatMap((o) => (o.op === "stop-add" ? [at(o.stop.chapter)] : []));
+      return { where: `${at(main.link.from)}→${at(main.link.to)}`, field: "新接线", kind: "insert", before: null, after: `走完${at(main.link.from)}可以去${at(main.link.to)}`, notes: added.length ? [`${added.join("、")}原来不在路线上,一起加进来`] : [] };
+    }
+    case "link-remove":
+      return { where: `${at(main.link.from)}→${at(main.link.to)}`, field: "断开接线", kind: "set", before: `走完${at(main.link.from)}可以去${at(main.link.to)}`, after: "不能直接去", notes: [] };
+    case "stop-add":
+      return { where: at(main.stop.chapter), field: "加进路线", kind: "insert", before: null, after: at(main.stop.chapter), notes: [] };
+    case "stop-remove": {
+      const cut = ops.filter((o) => o.op === "link-remove").length;
+      return { where: at(main.stop.chapter), field: "移出路线", kind: "remove", before: at(main.stop.chapter), after: null, notes: [...(cut ? [`接着它的 ${cut} 条线一并断开`] : []), "章和里面的分镜都还在,只是玩家在选路页上去不了"] };
+    }
+    case "route-set":
+      return { where: main.field === "on" ? whole : "选路页", field: ROUTE_FIELD_LABELS[main.field]!, kind: "set", before: routeFieldText(main.field, main.old, names), after: routeFieldText(main.field, main.value, names), notes: main.field === "on" && !main.value ? ["接好的线留着,玩起来一章接一章"] : [] };
+    case "stop-set": {
+      const route = [work, base].flatMap((p) => p.storylines.find((l) => l.id === change.line)?.route ?? [])[0];
+      const prev = route?.links.filter((l) => l.to === main.chapter).length;
+      const stop = work.storylines.find((l) => l.id === change.line)?.route?.stops.find((s) => s.chapter === main.chapter);
+      const notes = main.field === "condition" && main.value && stop ? [`没满足的玩家在选路页上看到的是:${lockedText(stop)}`] : [];
+      return { where: at(main.chapter), field: ROUTE_FIELD_LABELS[main.field]!, kind: "set", before: routeFieldText(main.field, main.old, names, prev), after: routeFieldText(main.field, main.value, names, prev), notes };
+    }
+  }
+}
+
 function shotText(shot: Partial<Shot>, names: Names): string {
   const parts = [
     shot.intent ? `导演意图:${shot.intent}` : "",
@@ -442,6 +480,10 @@ function groupOf(change: StagedChange, base: Project, work: Project): ChangeGrou
       const line = base.storylines.find((l) => l.id === change.line) ?? work.storylines.find((l) => l.id === change.line);
       return { res: "graph", id: change.line, title: `剧情线「${line?.title?.trim() || change.line}」` };
     }
+    case "route": {
+      const line = base.storylines.find((l) => l.id === change.line) ?? work.storylines.find((l) => l.id === change.line);
+      return { res: "route", id: change.line, title: base.storylines.length > 1 ? `章节路线「${line?.title?.trim() || change.line}」` : "章节路线" };
+    }
     case "newshot": {
       const title = (change.ops[0]!.doc as { title?: string }).title?.trim() || change.shot;
       return { res: "shot", id: change.shot, title };
@@ -468,6 +510,7 @@ export function describeChanges(base: WorkCopy, work: WorkCopy, staged: readonly
     const body = change.res === "shot" ? describeShot(change, base, work)
       : change.res === "project" ? describeProject(change, base.project, work.project)
         : change.res === "graph" ? describeGraph(change, base.project, work.project)
+        : change.res === "route" ? describeRoute(change, base.project, work.project)
           : change.res === "newshot" ? describeNewShot(change, base.project, work.project)
             : change.res === "l10n" ? describeL10n(change, base, work)
               : change.res === "gen" ? describeGen(change, base, work)
@@ -479,6 +522,10 @@ export function describeChanges(base: WorkCopy, work: WorkCopy, staged: readonly
 /** 冲突时「现在的值」里存的不是给人看的文字的几项(时长、过渡、配乐、音色)写成卡片上的样子;别的项返回 undefined,由调用方照常写 */
 export function settingText(change: StagedChange, at: number, value: unknown, work: WorkCopy): string | null | undefined {
   const op = change.ops[at] as { op: string; field?: string } | undefined;
+  if (change.res === "route") {
+    if (op?.op === "route-set" || op?.op === "stop-set") return routeFieldText(op.field!, value, namesOf(work.project));
+    return change.ops[at]!.op === "stop-remove" ? "这一章的设置之后被改过" : value ? routeText(value as ChapterRoute, namesOf(work.project)) : null;
+  }
   if (op?.op !== "set") return undefined;
   if (change.res === "shot" && (op.field === "durationMs" || op.field === "transition")) return fieldValue(op.field, value, namesOf(work.project), work.project, work.project);
   if (change.res === "shot" && op.field === "bgm") return bgmText(work, value);

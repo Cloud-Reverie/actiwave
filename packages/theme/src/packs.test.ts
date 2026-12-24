@@ -24,7 +24,7 @@ const glyphsOf = (pack: (typeof CULTURE_PACKS)[number]): [string, Glyph][] => [
   ...Object.entries(pack.badges ?? {}).map(([k, v]) => [`badge:${k}`, v] as [string, Glyph]),
   ...Object.entries(pack.player ?? {}).flatMap(([k, v]): [string, Glyph][] =>
     // 位图素材（全景、铭牌、入口图标）不是图形
-    k === "backdrop" || k === "plate" || k === "menuIcons" || k === "roundButton" || k === "progress" || k === "panelFrame" || k === "seal" || k === "portraitFrame" || k === "slider" || k === "chip" || k === "tab" || k === "controlIcons"
+    k === "backdrop" || k === "plate" || k === "menuIcons" || k === "roundButton" || k === "progress" || k === "panelFrame" || k === "seal" || k === "portraitFrame" || k === "slider" || k === "chip" || k === "tab" || k === "controlIcons" || k === "chart"
       ? []
       : k === "scenery"
       ? Object.entries(v as Record<string, unknown>).flatMap(([part, g]): [string, Glyph][] =>
@@ -232,8 +232,8 @@ describe("首批文化纹样包", () => {
     const [top, right, bottom, left] = plate.slice;
     expect(top + bottom).toBeLessThan(plate.size[1]);
     expect(left + right).toBeLessThan(plate.size[0]);
-    expect(packAssetFiles(pack)).toHaveLength(31);
-    expect(new Set(packAssetFiles(pack)).size).toBe(31);
+    expect(packAssetFiles(pack)).toHaveLength(33);
+    expect(new Set(packAssetFiles(pack)).size).toBe(33);
     const g = pack.player!.progress!;
     expect(g.cap * 2).toBeLessThan(g.trackSize[0]);
     expect(pack.player!.panelFrame!.slice * 2).toBeLessThan(pack.player!.panelFrame!.size);

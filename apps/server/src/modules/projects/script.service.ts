@@ -14,6 +14,8 @@ import {
   wiredBoardOf,
   importScript,
   readLanguages,
+  type Chapter,
+  type RouteShotOf,
   type ScriptBoard,
   type ScriptFile,
   type ScriptIssue,
@@ -46,6 +48,7 @@ import { readRowVoice } from "./localization-layers";
 import { ProjectsRepository } from "./projects.repository";
 import { ProjectsService } from "./projects.service";
 import { readChapters } from "./chapters";
+import { readRoute } from "./chapter-route";
 import { imageUsable } from "../assets/usable-image";
 import { readShotDoc } from "./shot-ops";
 
@@ -69,7 +72,7 @@ export class ScriptService {
     if (!row) throw new NotFoundException("作品不存在(或不属于你)");
     if (version !== undefined) return this.exportVersion(row, version);
 
-    const { codex, docs, shots, storylines } = await this.draftParts(id);
+    const { codex, docs, shots, storylines } = await this.draftParts(id, readChapters(row.chapters));
     const localizations = scriptLocalizations(await this.repo.listLocalizations(id));
     // 画布板:只带已连线的部分,图要能用(和发布进源快照同一条规则),不带每拍单独选的模型和分辨率
     const refIds = [...new Set(docs.flatMap((d) => boardImageRefs(d.board).map((r) => r.assetId)))];
@@ -94,7 +97,7 @@ export class ScriptService {
   async draftSource(userId: string, id: string): Promise<ScriptSource & { shotBoards: Record<string, ShotBoard> }> {
     const row = await this.repo.findOwned(id, userId);
     if (!row) throw new NotFoundException("作品不存在(或不属于你)");
-    const { codex, storylines } = await this.draftParts(id, { shots: false });
+    const { codex, storylines } = await this.draftParts(id, readChapters(row.chapters), { shots: false });
     const docs = (await this.repo.listShotRows(id)).map((r) => readShotDoc(r.id, { doc: r.doc, board: r.board }));
     const shots = docs.map(({ board: _board, ...shot }) => shot);
     const shotBoards = Object.fromEntries(docs.map((d) => [d.id, d.board]));
@@ -102,18 +105,19 @@ export class ScriptService {
   }
 
   /** 草稿的设定、分镜(含画布板的原始行)、剧情流(含排布) */
-  private async draftParts(id: string, opts: { shots: boolean } = { shots: true }) {
+  private async draftParts(id: string, chapters: Chapter[] | null, opts: { shots: boolean } = { shots: true }) {
     const codex = (await this.repo.listCodex(id)).flatMap((r) => {
       const parsed = EntityCard.safeParse(r.doc);
       return parsed.success ? [parsed.data] : [];
     });
     const docs = opts.shots ? await this.projects.allShotDocs(id) : [];
     const shots = docs.map(({ revision: _revision, board: _board, ...shot }) => shot);
+    const shotById = new Map(shots.map((s) => [s.id, s]));
     const storylines: ScriptStoryline[] = (await this.repo.listStorylineRows(id)).map((l) => {
       const graph = Graph.safeParse(l.doc);
       if (!graph.success) throw new ConflictException(`剧情流「${l.title}」是旧格式,先在剧情里打开一次再导出`);
       const layout = GraphLayoutSchema.safeParse(l.layout ?? null);
-      return { id: l.storylineSlug, title: l.title, graph: graph.data, ...(layout.success ? { layout: layout.data } : {}), ...(l.backdrop ? { backdrop: l.backdrop } : {}) };
+      return { id: l.storylineSlug, title: l.title, graph: graph.data, ...(layout.success ? { layout: layout.data } : {}), ...(l.backdrop ? { backdrop: l.backdrop } : {}), ...routeOf(l.route, chapters, graph.data, opts.shots ? (s) => shotById.get(s) : undefined) };
     });
     return { codex, docs, shots, storylines };
   }
@@ -153,7 +157,7 @@ export class ScriptService {
         codex: source.codex.map((c) => parse<EntityCard>(EntityCard, c.doc, `实体「${c.name}」`)),
         storylines: source.storylines.map((l) => {
           const layout = bundle.storylines.find((b) => b.id === l.slug)?.layout;
-          return { id: l.slug, title: l.title, graph: parse<Graph>(Graph, l.doc, `剧情流「${l.title}」`), ...(layout ? { layout } : {}), ...(l.backdrop ? { backdrop: l.backdrop } : {}) };
+          return { id: l.slug, title: l.title, graph: parse<Graph>(Graph, l.doc, `剧情流「${l.title}」`), ...(layout ? { layout } : {}), ...(l.backdrop ? { backdrop: l.backdrop } : {}), ...routeOf(l.route, readChapters(source.project.chapters)) };
         }),
         shots: source.shots.map((s) => parse<Shot>(Shot, s.doc, `分镜「${s.title ?? s.slug}」`)),
         localizations: scriptLocalizations(source.localizations ?? []),
@@ -319,9 +323,16 @@ export class ScriptService {
         doc: line.graph,
         ...(r.layouts[i] ? { layout: r.layouts[i] } : {}),
         ...(line.backdrop ? { backdrop: line.backdrop } : {}),
+        ...(line.route ? { route: line.route } : {}),
       });
     }
   }
+}
+
+/** 章节路线(ADR-097):从没打开过的不写 */
+function routeOf(raw: unknown, chapters: Chapter[] | null, graph?: Graph, shotOf?: RouteShotOf): Pick<ScriptStoryline, "route"> {
+  const route = readRoute(raw, { chapters, graph, shotOf });
+  return route ? { route } : {};
 }
 
 /** 只写有内容的画布板 */

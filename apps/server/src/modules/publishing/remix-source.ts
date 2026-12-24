@@ -17,7 +17,8 @@ export function remixIdentifiers(source: PublicationSource, assetIds: Map<string
   collect(source.project.chapters);
   // beat:待机片段引用的本幕拍(ADR-063 C8);chapter:分镜所属章节(ADR-064);
   // node、beatEnd、refsRemoved:画布板的连线来源、上一拍末帧、移除过的自动参考(第 2A 期;归属 owner 里是 beatId)
-  const keys = new Set(['id','shot','from','to','goto','anchorBeat','character','storyline','entity','shotId','beatId','speaker','hintShot','related','beat','chapter','node','beatEnd','refsRemoved']);
+  // entry:章节路线上本章从哪一幕开始(ADR-097;连线的 from、to 是章节)
+  const keys = new Set(['entry','id','shot','from','to','goto','anchorBeat','character','storyline','entity','shotId','beatId','speaker','hintShot','related','beat','chapter','node','beatEnd','refsRemoved']);
   const rewrite = (value: unknown, field = ''): any => {
     if (typeof value === 'string') {
       if (field === 'assetId' || field === 'coverAssetId' || field === 'titleImageAssetId') return assetIds.get(value) ?? value;
@@ -52,7 +53,7 @@ export function checkRemixSource(
       checkReferences(v);
     }
   };
-  checkReferences(source.project); source.codex.forEach(c => checkReferences(c.doc)); source.shots.forEach(s => { checkReferences(s.doc); checkReferences(s.board); }); source.storylines.forEach(l => checkReferences(l.backdrop));
+  checkReferences(source.project); source.codex.forEach(c => checkReferences(c.doc)); source.shots.forEach(s => { checkReferences(s.doc); checkReferences(s.board); }); source.storylines.forEach(l => { checkReferences(l.backdrop); checkReferences(l.route); });
   if (unbound) return { ok: false, reason: '源快照含未绑定资产' };
   const shots: CheckedRemixShot[] = [];
   for (const s of source.shots) {
@@ -65,7 +66,7 @@ export function checkRemixSource(
   const result = Project.safeParse({ schemaVersion: 1, meta: { title: project.title, tags: [] }, premise: project.premise,
     style: { prompt: project.stylePrompt }, variables: project.variables, ...(project.selection ? { selection: project.selection } : {}),
     codex: source.codex.map(c => transform.rewrite(c.doc)), shots: shots.map(s => s.shot),
-    storylines: source.storylines.map(l => ({ id: transform.idOf(l.slug), title: l.title, graph: transform.rewrite(l.doc) })),
+    storylines: source.storylines.map(l => ({ id: transform.idOf(l.slug), title: l.title, graph: transform.rewrite(l.doc), ...(l.route ? { route: transform.rewrite(l.route) } : {}) })),
     ...(project.chapters ? { chapters: project.chapters } : {}) });
   if (!result.success) return { ok: false, reason: `源快照内容读不过: ${result.error.issues[0]?.path.join('.') ?? ''} ${result.error.issues[0]?.message ?? ''}`.trim() };
   const issues = validateProject(result.data);

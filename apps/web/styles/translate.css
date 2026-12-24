@@ -3,9 +3,30 @@
   position: sticky;
   top: 0;
   z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 16px 0 8px;
   padding: 10px 0;
   background: color-mix(in srgb, var(--bg-deep) 88%, transparent);
   backdrop-filter: blur(8px);
+}
+.tr-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--ink-dim);
+}
+.tr-summary strong {
+  color: var(--ink);
+}
+.tr-tools {
+  display: flex;
+  gap: 8px;
 }
 .tr-status {
   margin: 0 0 8px;

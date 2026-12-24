@@ -353,8 +353,50 @@ const ISLAND_PATHS = {
       <path d="M2.5 14L10 18l7.5-4" />
     </>
   ),
+  // 章节路线(ADR-097)与它带来的标记
+  route: (
+    <>
+      <circle cx="4.5" cy="4.5" r="2" />
+      <circle cx="15.5" cy="15.5" r="2" />
+      <path d="M6.5 4.5h6a2.75 2.75 0 0 1 0 5.5h-5a2.75 2.75 0 0 0 0 5.5h6" />
+    </>
+  ),
+  walk: (
+    <>
+      <circle cx="11" cy="3.6" r="1.5" />
+      <path d="M6 17.5l2.4-5.8 2.6 2.5v3.3" />
+      <path d="M8.4 11.7l.8-5 3.4 2.5 2.4.8" />
+      <path d="M9.2 6.7L6 8.4l-.9 2.5" />
+    </>
+  ),
+  cards: (
+    <>
+      <rect x="3" y="3" width="5.5" height="5.5" rx="1.2" />
+      <rect x="11.5" y="3" width="5.5" height="5.5" rx="1.2" />
+      <rect x="3" y="11.5" width="5.5" height="5.5" rx="1.2" />
+      <rect x="11.5" y="11.5" width="5.5" height="5.5" rx="1.2" />
+    </>
+  ),
+  pin: (
+    <>
+      <path d="M10 18s6-5.2 6-9.8a6 6 0 0 0-12 0C4 12.8 10 18 10 18z" />
+      <circle cx="10" cy="8.2" r="2.1" />
+    </>
+  ),
+  move: <path d="M10 2.5v15M2.5 10h15M7.8 4.7L10 2.5l2.2 2.2M7.8 15.3l2.2 2.2 2.2-2.2M4.7 7.8L2.5 10l2.2 2.2M15.3 7.8l2.2 2.2-2.2 2.2" />,
+  list: <path d="M7.5 5H17M7.5 10H17M7.5 15H17M3.5 5h.01M3.5 10h.01M3.5 15h.01" />,
+  flag: <path d="M5 17V3.5M5 4h9.5l-2 3.25 2 3.25H5" />,
+  entry: <path d="M7 5l7 5-7 5z" />,
+  lock: (
+    <>
+      <rect x="4" y="9" width="12" height="8" rx="1.8" />
+      <path d="M6.5 9V6.5a3.5 3.5 0 0 1 7 0V9" />
+    </>
+  ),
+  warning: <path d="M10 3.5L2.5 16.5h15zM10 8.5v3.5M10 14.3v.1" />,
   // 手机版分镜(方案第 6 期)用到的
   next: <path d="M8 4l6 6-6 6" />,
+  arrow: <path d="M4 10h11M11 6l4 4-4 4" />,
   up: <path d="M4 12l6-6 6 6" />,
   down: <path d="M4 8l6 6 6-6" />,
   more: <path d="M4.5 10h.01M10 10h.01M15.5 10h.01" strokeWidth={2.4} />,

@@ -184,6 +184,7 @@ function OptionCard({ card, option, index }: { card: ChoiceCard; option: ChoiceO
           value={option.condition}
           variables={env.variables}
           entityName={env.entityName}
+          chapters={env.project?.chapters ?? undefined}
           addPlaceholder="选择变量，满足时才可选…"
           removeTitle="移除条件（总是可选）"
           onChange={(condition) =>

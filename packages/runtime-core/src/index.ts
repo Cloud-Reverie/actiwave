@@ -4,6 +4,10 @@
  */
 export * from "./engine";
 export * from "./progress";
+export * from "./voyage";
 export * from "./paths";
+export * from "./play-check";
+export { outcomeMark, playFrom, routeWalker, type Arrival, type ChapterOutcome, type RouteWalk, type RouteWalker, type WalkedChapter, type WalkStep, type WalkStop } from "./route-walk";
 export * from "./codex";
 export * from "./localize";
+export type { MapSpot, RouteLeg } from "@actiwave/dsl";

@@ -428,6 +428,13 @@
       "when": 1798061924258,
       "tag": "0060_text_skill_models",
       "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1798113133404,
+      "tag": "0061_chapter_route",
+      "breakpoints": true
     }
   ]
 }

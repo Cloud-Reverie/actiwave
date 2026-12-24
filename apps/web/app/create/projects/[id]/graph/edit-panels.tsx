@@ -8,7 +8,7 @@ import type { GraphHistoryItem, ShotSummary } from "@actiwave/api";
 import type { Chapter, Condition, VariableDecl } from "@actiwave/dsl";
 import { Select } from "@/components/select";
 import { useDraftSettled } from "@/components/draft-change";
-import { chapterLabel, type EntityName } from "./chapter-view";
+import { chapterLabel, type ChapterNames, type EntityName } from "./chapter-view";
 import { ConditionEditor } from "./condition-editor";
 import { useState } from "react";
 
@@ -143,12 +143,15 @@ export function EditShotControls({
   shot,
   busy,
   chapters = [],
+  chapterName = chapterLabel,
   onSave,
 }: {
   shot: ShotSummary;
   busy: boolean;
   /** 作品的章节(ADR-064);没有章节时不显示选章 */
   chapters?: Chapter[];
+  /** 章怎么叫:打开了章节路线的线不写第几章 */
+  chapterName?: (index: number, title: string) => string;
   onSave: (title: string, intent: string, chapter?: string | null) => void;
 }) {
   const [title, setTitle] = useState(shot.title ?? "");
@@ -180,7 +183,7 @@ export function EditShotControls({
           <Select
             value={chapter}
             ariaLabel="所属章节"
-            options={[{ value: "", label: "未分章" }, ...chapters.map((c, i) => ({ value: c.id, label: chapterLabel(i, c.title) }))]}
+            options={[{ value: "", label: "未分章" }, ...chapters.map((c, i) => ({ value: c.id, label: chapterName(i, c.title) }))]}
             onChange={setChapter}
           />
         </label>
@@ -245,6 +248,7 @@ export function EdgeEditPanel({
   guard,
   variables,
   entityName,
+  chapters,
   onPatch,
   onDelete,
   onClose,
@@ -255,6 +259,8 @@ export function EdgeEditPanel({
   guard: Condition | undefined;
   variables: VariableDecl[];
   entityName?: EntityName;
+  /** 条件里能写「去过某章」的章 */
+  chapters?: ChapterNames;
   onPatch: (patch: { label?: string; guard?: Condition }) => void;
   onDelete: () => void;
   onClose: () => void;
@@ -283,6 +289,7 @@ export function EdgeEditPanel({
           value={guard}
           variables={variables}
           entityName={entityName}
+          chapters={chapters}
           onChange={(next) => onPatch({ guard: next })}
           removeTitle="移除守卫（变为无条件兜底边）"
         />

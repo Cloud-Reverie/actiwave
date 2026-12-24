@@ -39,6 +39,7 @@ import type { AuthUser } from "../../common/decorators/current-user.decorator";
 import { log } from "../../common/log";
 import { db } from "../../infra/db/client";
 import { readChapters } from "../projects/chapters";
+import { readRoute } from "../projects/chapter-route";
 import { ProjectsRepository } from "../projects/projects.repository";
 import { assistantL10nRows, ProjectsService } from "../projects/projects.service";
 import { applyShotOps, readShotDoc } from "../projects/shot-ops";
@@ -143,6 +144,8 @@ interface LiveWork {
   codexRevisions: Map<string, number>;
   shotRevisions: Map<string, number>;
   storylineVersions: Map<string, number>;
+  /** 章节路线有自己的版本号(ADR-097) */
+  routeVersions: Map<string, number>;
 }
 
 async function loadLive(repo: ProjectsRepository, projectId: string, changes: readonly StagedChange[]): Promise<LiveWork> {
@@ -170,18 +173,23 @@ async function loadLive(repo: ProjectsRepository, projectId: string, changes: re
     shotRevisions.set(r.id, raw.revision);
   }
   const storylineVersions = new Map<string, number>();
+  const routeVersions = new Map<string, number>();
+  const chapters = readChapters(row.chapters);
+  const shotById = new Map(shots.map((s) => [s.id, s]));
   const storylines = (await repo.listStorylineRows(projectId)).flatMap((l) => {
     const graph = Graph.safeParse(l.doc);
     if (!graph.success) return []; // 旧格式的线:改它的项报「目标不在了」
     storylineVersions.set(l.storylineSlug, l.version);
-    return [{ id: l.storylineSlug, title: l.title, graph: graph.data }];
+    routeVersions.set(l.storylineSlug, l.routeVersion);
+    const route = readRoute(l.route, { chapters, graph: graph.data, shotOf: (id) => shotById.get(id) });
+    return [{ id: l.storylineSlug, title: l.title, graph: graph.data, ...(route ? { route } : {}) }];
   });
   // 改译文的项:带上语言设置和译文(只按条目名找译文,不需要知道哪些拍放视频)
   const l10n = changes.some((c) => c.res === "l10n") ? await assistantL10nRows(repo, projectId, row) : undefined;
   // 改配乐的项:冲突时要写出现在是哪个文件
   const music = changes.some((c) => c.res === "shot" && c.ops.some((o) => o.op === "set" && o.field === "bgm")) ? await musicFiles(repo.conn, projectId) : undefined;
   const work: WorkCopy = { project: projectOf(row, codex, shots, storylines), boards, ...(l10n ? { l10n } : {}), genDefaults: readGenDefaults(row.genDefaults), ...(music ? { music } : {}) };
-  return { work, codexRevisions, shotRevisions, storylineVersions };
+  return { work, codexRevisions, shotRevisions, storylineVersions, routeVersions };
 }
 
 /** 作品的生成默认写入前的检查(作品设置页的同一套规则);撤销时放回原来的值,不查 */
@@ -191,11 +199,23 @@ type GenCheck = (next: NonNullable<WorkCopy["genDefaults"]>) => Promise<NonNulla
  * 把试跑通过的改动写进库(在调用方的事务里)。live 是写之前的内容,next 是这些改动都做完之后的内容。
  * - 分镜:同一镜的操作按先后合成一次,走分镜操作服务(先留恢复点);新建的分镜插一行,撤销新建删这一行。
  * - 剧情图:改到的线先把改之前的图存进历史(标明是小秘书改之前),再整图保存(版本号对得上才写)。
+ * - 章节路线(ADR-097):整条写回,用它自己的版本号,不动剧情图。
  * - 作品信息:写改到的那几列;设定条目:按前后对比更新、新建或删除;译文:按前后对比写改了的行、删掉去掉的行。
  * - 作品的生成默认:应用时按 checkGen 检查(模型下线了、档没了就整批不写,报出原因);撤销时不传 checkGen,原样放回。
  */
 async function writeChanges(repo: ProjectsRepository, userId: string, projectId: string, live: LiveWork, next: WorkCopy, changes: readonly StagedChange[], checkGen?: GenCheck): Promise<void> {
   const changed = () => new ConflictException("写入时作品又被改了,这批改动一项都没有写入,请再试一次");
+
+  // 先写作品信息:分镜归章要查这一章在不在(同一批里新加的章)
+  const projectTargets = new Set(changes.flatMap((c) => (c.res === "project" ? c.ops.map((o) => (o.op === "set" ? o.target.kind : o.list === "chapters" ? "chapter" : "variable")) : [])));
+  if (projectTargets.size > 0) {
+    const info = projectInfoOf(next.project);
+    const fields: Parameters<ProjectsRepository["update"]>[1] = {};
+    if (projectTargets.has("project")) Object.assign(fields, { title: info.title, synopsis: info.synopsis ?? null, premise: info.premise, stylePrompt: info.stylePrompt, narratorVoice: info.narratorVoice ?? null });
+    if (projectTargets.has("chapter")) fields.chapters = info.chapters ?? null;
+    if (projectTargets.has("variable")) fields.variables = info.variables;
+    if (!(await repo.update(projectId, fields))) throw changed();
+  }
 
   const rows = new Map<string, "create" | "remove">();
   for (const c of changes) if (c.res === "newshot") rows.set(c.shot, c.ops[0]!.op);
@@ -226,14 +246,15 @@ async function writeChanges(repo: ProjectsRepository, userId: string, projectId:
     if (!(await repo.saveGraph(projectId, line, after.graph, live.storylineVersions.get(line) ?? -1))) throw changed();
   }
 
-  const projectTargets = new Set(changes.flatMap((c) => (c.res === "project" ? c.ops.map((o) => (o.op === "set" ? o.target.kind : o.list === "chapters" ? "chapter" : "variable")) : [])));
-  if (projectTargets.size > 0) {
-    const info = projectInfoOf(next.project);
-    const fields: Parameters<ProjectsRepository["update"]>[1] = {};
-    if (projectTargets.has("project")) Object.assign(fields, { title: info.title, synopsis: info.synopsis ?? null, premise: info.premise, stylePrompt: info.stylePrompt, narratorVoice: info.narratorVoice ?? null });
-    if (projectTargets.has("chapter")) fields.chapters = info.chapters ?? null;
-    if (projectTargets.has("variable")) fields.variables = info.variables;
-    if (!(await repo.update(projectId, fields))) throw changed();
+  const shotById = new Map(next.project.shots.map((s) => [s.id, s]));
+  for (const line of new Set(changes.flatMap((c) => (c.res === "route" ? [c.line] : [])))) {
+    const before = live.work.project.storylines.find((l) => l.id === line);
+    const after = next.project.storylines.find((l) => l.id === line);
+    if (!before || !after) throw changed();
+    // 和路线页保存时一样:先去掉已经不成立的部分(同一批里删掉的章、挪走的开头)
+    const route = readRoute(after.route, { chapters: next.project.chapters, graph: after.graph, shotOf: (id) => shotById.get(id) });
+    if (jsonEqual(before.route ?? null, route)) continue;
+    if (!(await repo.saveRoute(projectId, line, route, live.routeVersions.get(line) ?? -1))) throw changed();
   }
 
   if (changes.some((c) => c.res === "gen") && !jsonEqual(live.work.genDefaults ?? {}, next.genDefaults ?? {})) {

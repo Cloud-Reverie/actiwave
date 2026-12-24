@@ -108,6 +108,7 @@ import { useAssistantDockWidth } from "@/lib/assistant-dock";
 import { useAssistantFocus, type FocusItem } from "@/lib/assistant-focus";
 import { langName } from "@/lib/localization";
 import { useTranslationDesk } from "@/lib/translation-desk";
+import { playedGraph } from "../../../route/route-view";
 import { codexTypeLabel } from "../../../codex/codex-parts";
 import { AssetPickerOverlay } from "../../../codex/asset-picker";
 import { VIDEO_ACCEPT, useAssetUploader } from "@/components/asset-upload";
@@ -280,8 +281,8 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
   graphsRef.current = lineGraphs;
   const storylines = useMemo(
     () => lines.flatMap((l, i) => {
-      const graph = graphsRef.current[i]?.data?.graph;
-      return graph ? [{ id: l.slug, graph }] : [];
+      const d = graphsRef.current[i]?.data;
+      return d?.graph ? [{ id: l.slug, graph: playedGraph(d.graph, d.shots, d.route) }] : [];
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [lines, graphsStamp],
@@ -366,8 +367,11 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
   }, [shown, genModels, genSettings, portModels]);
   const issues = useMemo(() => {
     if (!shown) return [];
-    return shotIssues(shown, { codex, variables, shotIds: new Set(shotSummaries.map((x) => x.id)) });
-  }, [shown, codex, variables, shotSummaries]);
+    return shotIssues(shown, {
+      codex, variables, shotIds: new Set(shotSummaries.map((x) => x.id)),
+      ...(project ? { chapterIds: new Set((project.chapters ?? []).map((c) => c.id)) } : {}),
+    });
+  }, [shown, codex, variables, shotSummaries, project]);
   const issueNodes = useMemo(() => new Set(issues.filter((i) => i.level === "issue").map((i) => formatNodeRef(i.node))), [issues]);
 
   // ---------- 网址:选中和弹层 ----------
@@ -1361,7 +1365,7 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
     const line = index >= 0 ? lines[index]!.slug : (requested ?? "main");
     const data = index >= 0 ? graphs[index]?.data : undefined;
     if (!data?.graph || !isEnding(index)) return { line, targets: null };
-    const reachable = reachableShots(data.graph, (sid) => data.choiceLines.filter((l) => l.fromShot === sid).map((l) => l.toShot));
+    const reachable = reachableShots(playedGraph(data.graph, data.shots, data.route), (sid) => data.choiceLines.filter((l) => l.fromShot === sid).map((l) => l.toShot));
     return {
       line,
       targets: data.shots.filter((x) => x.id !== shotId && reachable.has(x.id) && (x.choices ?? 0) > 0).map((x) => ({ value: x.id, label: x.title || x.id })),

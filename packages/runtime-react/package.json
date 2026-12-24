@@ -14,6 +14,11 @@
       "import": "./dist/strings.js",
       "require": "./dist/strings.cjs"
     },
+    "./route-map": {
+      "types": "./dist/route-map.d.ts",
+      "import": "./dist/route-map.js",
+      "require": "./dist/route-map.cjs"
+    },
     "./scroll": {
       "types": "./dist/scroll/index.d.ts",
       "import": "./dist/scroll/index.js",
@@ -56,6 +61,9 @@
     "*": {
       "strings": [
         "./dist/strings.d.ts"
+      ],
+      "route-map": [
+        "./dist/route-map.d.ts"
       ],
       "scroll": [
         "./dist/scroll/index.d.ts"

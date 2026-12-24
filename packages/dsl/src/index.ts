@@ -4,6 +4,7 @@
  * 双轴锚点(叙事 premise→profile→intent / 视觉 style→visual→镜头)见 code/docs/product/content-model.md。
  */
 export * from "./types";
+export * from "./route";
 export * from "./validate";
 export * from "./play-problems";
 export * from "./normalize";
