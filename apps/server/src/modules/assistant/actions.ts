@@ -1,6 +1,7 @@
 /**
- * 需确认的动作(ADR-088、ADR-089):确认卡的提议(算条数、预估点数、挑额度池)、确认与取消的校验、动作轮的执行、结果的状态更新。
- * 批量补翻(l10n_translate)在这里;媒体生成(media_generate)的出卡、确认前检查、受理和配音写回在 ./media。
+ * 需确认的动作(ADR-088、ADR-089、ADR-096):确认卡的提议(算条数、预估点数、挑额度池)、确认与取消的校验、动作轮的执行、结果的状态更新。
+ * 批量补翻(l10n_translate)在这里;媒体生成(media_generate、codex_generate)的出卡、确认前检查、受理和配音写回在 ./media;
+ * 批量写视频提示词(prompts_write)在 ./prompts。
  * - 一张卡就是一条工具结果(details.action);确认或取消都记成一条运行记录(c_assistant_runs.action),取消的那条不执行;
  * - 卡还能确认:没有确认或取消过,之后用户没再说话,也没有同一范围(同一种动作、同一种语言或同几镜)的新卡;
  * - 补翻在动作轮里一批一批调翻译技能(来源 assistant、记在这一轮名下),每批存下就推一条进度;停止、出错都不丢已译的;
@@ -14,28 +15,25 @@ import {
   actionNote, langName, langOrThrow, mediaFinished, proposalOf, proposalScope, readActionRecord, toolError, ToolInputError,
   type ActionProposal, type ActionRecord, type L10nState, type MediaAnswers, type MediaProposal, type ToolOutput,
 } from "@actiwave/assistant";
-import { quote } from "@actiwave/db/budget";
-import { pickPool } from "@actiwave/db/credits";
-import { discounted, formatPoints } from "@actiwave/db/price";
+import { formatPoints } from "@actiwave/db/price";
 import { cAiLedger, cAssistantMessages, cAssistantRuns, type CAssistantMessageRow, type CAssistantRunRow } from "@actiwave/db";
 import { db } from "../../infra/db/client";
 import { log } from "../../common/log";
-import { CODEX_ONLINE_MS } from "@actiwave/db/codex-link";
-import { CodexLinkService } from "../codex-link/codex-link.service";
-import { CREATOR_LOCAL } from "../codex-link/local-text";
-import { LlmService } from "../llm/llm.service";
 import { LocalizationsService } from "../projects/localizations.service";
+import { ChatPricing, priceText } from "./chat-price";
 import { MediaActions } from "./media";
+import { PromptActions, type PromptEdit } from "./prompts";
 
 /** 一批最多重试几次:模型一条都没译成时再试一次,还不行就停(不会一直扣点数) */
 const EMPTY_BATCH_RETRIES = 1;
 /** 计划之外最多再跑几批(翻的时候作者又加了内容) */
 const EXTRA_BATCHES = 2;
 
-/** 动作轮执行时要的:谁、哪部作品、停止信号、每批之后推进度 */
+/** 动作轮执行时要的:停止信号、每批之后推进度;edit 打开这个对话的工作副本(批量写提示词把稿子暂存进改动卡片) */
 export interface ActionRunContext {
   signal: AbortSignal;
   progress(state: AssistantActionState): void;
+  edit(): Promise<PromptEdit>;
 }
 
 /** 运行状态 → 确认卡的状态 */
@@ -64,7 +62,7 @@ export function actionStateOf(run: CAssistantRunRow): AssistantActionState | nul
     remaining: media ? (record.skipped ?? null) : record.remaining ?? null,
     issues: record.issues ?? 0,
     progress: null,
-    spentMpt: Number(run.creationMpt), error: run.error,
+    spentMpt: Number(run.creationMpt), error: run.error ?? record.stopped ?? null,
     ...(record.route === "platform" ? { platform: true } : {}),
   };
 }
@@ -73,9 +71,9 @@ export function actionStateOf(run: CAssistantRunRow): AssistantActionState | nul
 export class ActionService {
   constructor(
     private readonly l10n: LocalizationsService,
-    private readonly llm: LlmService,
+    private readonly pricing: ChatPricing,
     readonly media: MediaActions,
-    private readonly codexLink: CodexLinkService,
+    private readonly prompts: PromptActions,
   ) {}
 
   // ---------- 提议 ----------
@@ -101,61 +99,12 @@ export class ActionService {
     if (!plan.count) {
       return { output: { text: `${name}没有要补翻的条目:都译过了,或者原文改过的都是人写的、确认过的译文(这些不由 AI 重译)。`, summary: `${name}不用补翻` }, card: false };
     }
-    let candidate;
-    try {
-      [candidate] = await this.llm.chatCandidates("work.translate");
-    } catch (err) {
-      return { output: toolError(`作品翻译暂时用不了:${err instanceof Error ? err.message : String(err)}`), card: false };
-    }
-    if (!candidate) return { output: toolError("作品翻译还没配置模型,没法补翻。"), card: false };
-    let viaCodex = false;
-    if (owner.runId) {
-      try {
-        const [mine] = await this.llm.chatCandidates("work.translate", { userId: owner.userId, origin: "assistant", originRef: owner.runId });
-        viaCodex = mine?.context.protocol === CREATOR_LOCAL;
-      } catch (err) {
-        return { output: toolError(`作品翻译暂时用不了:${err instanceof Error ? err.message : String(err)}`), card: false };
-      }
-    }
-    const context = candidate.context;
-    const modelDiscountPermille = context.discountPermille ?? 1000;
-    const priced = await db.transaction(async (tx) => {
-      const pending = new Map<string, number>();
-      let total = 0;
-      let short = false;
-      let first: { name: string; balanceMpt: number } | null = null;
-      for (const b of plan.batches) {
-        const listMpt = quote(context, "chat", { inputBytes: b.inputTokens, maxTokens: b.outputTokens }).listMpt;
-        const pick = await pickPool(tx, { userId: owner.userId, initiator: "assistant", skill: "work.translate", modelKey: candidate.modelKey, listMpt, modelDiscountPermille, pending });
-        if (!pick.picked) {
-          short = true;
-          total += discounted(listMpt, modelDiscountPermille, pick.eligible[0]?.pool.discountPermille ?? 1000, pick.planDiscountPermille);
-          first ??= pick.eligible[0] ? { name: pick.eligible[0].type.name, balanceMpt: Math.max(0, pick.eligible[0].balanceMpt) } : null;
-          continue;
-        }
-        const o = pick.picked.option;
-        first ??= { name: o.type.name, balanceMpt: o.balanceMpt };
-        pending.set(o.pool.id, (pending.get(o.pool.id) ?? 0) + pick.picked.chargeMpt);
-        total += pick.picked.chargeMpt;
-      }
-      return { total, short, first };
-    });
-    const device = viaCodex ? await this.codexLink.device(owner.userId) : null;
-    const proposal: ActionProposal = viaCodex
-      ? {
-        kind: "l10n_translate", lang, langName: name, count: plan.count, chars: plan.chars, batches: plan.batches.length,
-        estimateMpt: 0, pool: null, short: false,
-        local: { device: device?.name ?? null, online: !!device && Date.now() - device.lastSeenAt.getTime() < CODEX_ONLINE_MS,
-          platformMpt: priced.total, pool: priced.first, short: priced.short },
-      }
-      : {
-        kind: "l10n_translate", lang, langName: name, count: plan.count, chars: plan.chars, batches: plan.batches.length,
-        estimateMpt: priced.total, pool: priced.first, short: priced.short,
-      };
-    const from = viaCodex
-      ? `,交给用户电脑上的 Codex 译,不扣点数(卡上可以改用平台模型,约 ${formatPoints(priced.total)})`
-      : priced.first ? `,从${priced.first.name}扣(现在余额 ${formatPoints(priced.first.balanceMpt)})` : "";
-    const warn = !viaCodex && priced.short ? "。用户的点数可能不够,卡上已经提醒" : "";
+    const priced = await this.pricing.price(owner, "work.translate", "作品翻译", plan.batches);
+    if ("error" in priced) return { output: toolError(priced.error), card: false };
+    const proposal: ActionProposal = {
+      kind: "l10n_translate", lang, langName: name, count: plan.count, chars: plan.chars, batches: plan.batches.length, ...priced,
+    };
+    const { from, warn } = priceText(priced, "译");
     return {
       card: true,
       output: {
@@ -198,6 +147,7 @@ export class ActionService {
   recordOf(proposal: ActionProposal, callId: string, decision: ActionRecord["decision"], answers?: MediaAnswers, route?: "platform"): ActionRecord {
     const via = route === "platform" && proposal.local ? { route } : {};
     if (proposal.kind === "l10n_translate") return { kind: proposal.kind, callId, lang: proposal.lang, decision, ...via };
+    if (proposal.kind === "prompts_write") return { kind: proposal.kind, callId, decision, ...via };
     return { kind: proposal.kind, callId, media: proposal.media, decision, ...(answers ? { answers } : {}), ...via };
   }
 
@@ -243,10 +193,25 @@ export class ActionService {
     return { mpt: Number(row?.mpt ?? 0), milli: Number(row?.milli ?? 0) };
   }
 
-  /** 执行动作轮:补翻一批批译;媒体生成受理完就返回(生成在后台继续) */
+  /** 执行动作轮:补翻一批批译;写提示词几拍一起写、写好的暂存进改动卡片;媒体生成受理完就返回(生成在后台继续) */
   async execute(run: CAssistantRunRow, record: ActionRecord, ctx: ActionRunContext): Promise<ActionRecord> {
     if (record.kind === "media_generate") return this.executeMedia(run, record, ctx);
+    if (record.kind === "prompts_write") {
+      const proposal = await this.proposalOfRun(run, record.callId);
+      if (!proposal || proposal.kind !== "prompts_write") throw new Error("找不到这张确认卡");
+      return this.prompts.execute(run, record, proposal, { signal: ctx.signal, edit: await ctx.edit(), save: (next) => this.saveProgress(run.id, next, ctx) });
+    }
     return this.executeTranslate(run, record, ctx);
+  }
+
+  /** 记下执行到哪儿了和现在的花费,推一条进度 */
+  private async saveProgress(runId: string, record: ActionRecord, ctx: ActionRunContext): Promise<void> {
+    const cost = await this.spent(runId);
+    const [row] = await db.update(cAssistantRuns)
+      .set({ action: record, creationMpt: cost.mpt, costMilli: cost.milli, heartbeatAt: new Date() })
+      .where(eq(cAssistantRuns.id, runId)).returning();
+    const state = row ? await this.stateOf(row) : null;
+    if (state) ctx.progress(state);
   }
 
   /** 媒体生成:按确认的卡受理,记下受理的任务,推一条进度 */
@@ -254,11 +219,7 @@ export class ActionService {
     const proposal = await this.proposalOfRun(run, record.callId);
     if (!proposal || proposal.kind !== "media_generate") throw new Error("找不到这张确认卡");
     const next = await this.media.accept(run, record, proposal);
-    const cost = await this.spent(run.id);
-    const [row] = await db.update(cAssistantRuns).set({ action: next, creationMpt: cost.mpt, costMilli: cost.milli, heartbeatAt: new Date() })
-      .where(eq(cAssistantRuns.id, run.id)).returning();
-    const state = row ? await this.stateOf(row) : null;
-    if (state) ctx.progress(state);
+    await this.saveProgress(run.id, next, ctx);
     return next;
   }
 
@@ -274,12 +235,7 @@ export class ActionService {
     let current: ActionRecord = { ...record, total: plan.count, done: 0, remaining: plan.count, issues: 0 };
     const save = async (patch: Partial<ActionRecord>) => {
       current = { ...current, ...patch };
-      const cost = await this.spent(run.id);
-      const [row] = await db.update(cAssistantRuns)
-        .set({ action: current, creationMpt: cost.mpt, costMilli: cost.milli, heartbeatAt: new Date() })
-        .where(eq(cAssistantRuns.id, run.id)).returning();
-      const state = row ? actionStateOf(row) : null;
-      if (state) ctx.progress(state);
+      await this.saveProgress(run.id, current, ctx);
     };
     await save({});
     let empty = 0;
@@ -336,6 +292,16 @@ export class ActionService {
   /** media_generate 的处理函数:见 MediaActions.propose */
   proposeMedia(...args: Parameters<MediaActions["propose"]>) {
     return this.media.propose(...args);
+  }
+
+  /** codex_generate 的处理函数:见 MediaActions.proposeEntities */
+  proposeEntities(...args: Parameters<MediaActions["proposeEntities"]>) {
+    return this.media.proposeEntities(...args);
+  }
+
+  /** prompts_write 的处理函数:见 PromptActions.propose */
+  proposePrompts(...args: Parameters<PromptActions["propose"]>) {
+    return this.prompts.propose(...args);
   }
 
   /** 确认媒体生成卡之前的检查(在发起动作轮的锁外面做:要重算整张卡) */

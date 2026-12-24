@@ -9,7 +9,7 @@ import type { Shot } from "@actiwave/dsl";
 import { setOp, type ShotOp } from "@actiwave/canvas-model";
 import { shotDocOf } from "./changeset";
 import { BeatFilter, beatMatches, bgmOp, LOOK_FIELDS, LOOK_KEYS, lookOps } from "./beat-look";
-import { chapterOrThrow, shotOrThrow, type EditContext } from "./edit-refs";
+import { shotsInScope, type EditContext } from "./edit-refs";
 import { draftBuilder, type EditPlan, type EditTool } from "./edit-tools";
 import { ToolInputError, type ToolSpec } from "./tools";
 
@@ -41,19 +41,6 @@ export const shotsSetSpec: ToolSpec<ShotsSetInput> = {
   input: ShotsSetInput,
 };
 
-function scopeOf(input: ShotsSetInput, ctx: EditContext): Shot[] {
-  const { project } = ctx.work;
-  if ((input.shots === undefined) === (input.chapter === undefined)) throw new ToolInputError("shots 和 chapter 填一个:全部分镜写 shots=\"all\"。");
-  if (input.chapter !== undefined) {
-    const chapter = chapterOrThrow(project, input.chapter);
-    const shots = project.shots.filter((s) => s.chapter === chapter.id);
-    if (!shots.length) throw new ToolInputError(`章节「${chapter.title}」里还没有分镜。`);
-    return shots;
-  }
-  if (input.shots === "all") return project.shots;
-  return [...new Set(input.shots!.map((r) => shotOrThrow(project, r)))];
-}
-
 function beatsOf(shot: Shot, which: ShotsSetInput["beats"]) {
   if (which === "all") return shot.beats;
   if (which === "first") return shot.beats.slice(0, 1);
@@ -68,7 +55,7 @@ function shotsSetPlan(input: ShotsSetInput, ctx: EditContext): EditPlan {
   if (!setting && (input.only || input.beats !== "all")) throw new ToolInputError("beats 和 only 是用来挑拍的;配乐是整个分镜的,只设配乐时不用填。");
   const b = draftBuilder(ctx);
   let matched = 0;
-  for (const shot of scopeOf(input, ctx)) {
+  for (const shot of shotsInScope(ctx.work.project, input)) {
     const push = (op: ShotOp | undefined) => { if (op) b.push({ res: "shot", shot: shot.id, ops: [op] }); };
     if (input.bgm !== undefined) push(bgmOp(ctx.work, shotDocOf(b.work, shot.id)!, input.bgm));
     if (!setting) continue;

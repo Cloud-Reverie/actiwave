@@ -113,12 +113,13 @@ export class PromptWriteService {
    * 网页「AI 写」一样;note 是用户对写法的要求,单独一栏带给技能(不混进草稿:混进去会被当成要润色的正文);
    * 有草稿(polish)时在草稿上润色。
    * 没有归属的图片节点没有剧本可以跟随,只能润色。费用来源记 assistant、记在那一轮名下。
+   * platform = 批量写的确认卡上选了「改用平台模型」(ADR-096)。
    */
   async draftPrompt(
     owner: { userId: string; projectId: string; runId: string; signal?: AbortSignal },
     doc: ShotDoc,
     to: PromptWriteInput["target"],
-    opts: { note?: string; polish?: boolean },
+    opts: { note?: string; polish?: boolean; platform?: boolean },
   ): Promise<{ value: GenPrompt; warnings: string[] }> {
     const row = await this.repo.findOwned(owner.projectId, owner.userId);
     if (!row) throw new NotFoundException("作品不存在(或不属于你)");
@@ -147,13 +148,20 @@ export class PromptWriteService {
         ...(sentImages ? { sentImages } : {}),
         ...(moment ? { moment } : {}),
       },
-      { userId: owner.userId, projectId: owner.projectId, signal: owner.signal, origin: "assistant", originRef: owner.runId, ...(modelKey ? { modelKey } : {}) },
+      { userId: owner.userId, projectId: owner.projectId, signal: owner.signal, origin: "assistant", originRef: owner.runId, ...(modelKey ? { modelKey } : {}), ...(opts.platform ? { platform: true } : {}) },
     );
     const text = cleanPromptText(data);
     if (!text) throw new BadRequestException("AI 这次没有写出内容,再试一次");
     const warnings = [...(read?.warnings ?? [])];
     if (text.length > max) warnings.push(`AI 写了 ${text.length} 字,超过模型的 ${max} 字上限,生成前要压缩一下`);
     return { value: { src: "ai", text, ...(read ? { sourceHash: read.sourceHash } : {}), writtenAt: new Date().toISOString() }, warnings };
+  }
+
+  /** 这部作品写提示词用哪个模型(作品选的;没选为 undefined,按 skill 的默认):小秘书出批量写的确认卡前估价用 */
+  async workModel(owner: { userId: string; projectId: string }): Promise<string | undefined> {
+    const row = await this.repo.findOwned(owner.projectId, owner.userId);
+    if (!row) throw new NotFoundException("作品不存在(或不属于你)");
+    return this.modelFor(undefined, readGenDefaults(row.genDefaults).promptModelKey);
   }
 
   /** 停止:只能停自己在这部作品里发起的 */
