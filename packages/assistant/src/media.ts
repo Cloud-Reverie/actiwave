@@ -7,6 +7,8 @@ import type { Project } from "@actiwave/dsl";
 import type { MediaGenerateArgs } from "./actions";
 import type { StagedChange } from "./changeset";
 import { beatOrThrow, lineOrThrow, shotOrThrow } from "./edit-refs";
+import { VOICE_FIELD } from "./codex-ops";
+import { candidates } from "./format";
 import { ToolInputError } from "./tools";
 
 /** 一张卡最多几拍(和手动批量生成一样)、几句配音 */
@@ -62,11 +64,13 @@ export function resolveMediaTargets(project: Project, args: MediaGenerateArgs): 
   return targets;
 }
 
-/** 这一轮暂存的改动里和生成卡有关的:动到哪些分镜、动到哪些分镜的画布板(首尾帧、参考图、生成设置、画布上的节点)、动没动作品的生成默认 */
+/** 这一轮暂存的改动里和生成卡有关的:动到哪些分镜、动到哪些分镜的画布板(首尾帧、参考图、生成设置、画布上的节点)、哪些分镜的时长、动没动作品的生成默认、动没动配音音色 */
 export interface StagedForMedia {
   shots: ReadonlySet<string>;
   boards: ReadonlySet<string>;
+  durations: ReadonlySet<string>;
   defaults: boolean;
+  voices: boolean;
 }
 
 const boardOp = (op: ShotOp) => (op.op === "set" ? op.target.kind === "node" || op.target.kind === "beatBoard" : op.list.kind === "nodes");
@@ -74,25 +78,33 @@ const boardOp = (op: ShotOp) => (op.op === "set" ? op.target.kind === "node" || 
 export function stagedForMedia(staged: readonly StagedChange[]): StagedForMedia {
   const shots = new Set<string>();
   const boards = new Set<string>();
+  const durations = new Set<string>();
   let defaults = false;
+  let voices = false;
   for (const c of staged) {
+    if (c.res === "codex" && c.ops.some((o) => o.op === "set" && o.field === VOICE_FIELD)) voices = true;
+    if (c.res === "project" && c.ops.some((o) => o.op === "set" && o.field === "narratorVoice")) voices = true;
     if (c.res === "gen") defaults = true;
     if (c.res === "newshot") shots.add(c.shot);
     if (c.res !== "shot") continue;
     shots.add(c.shot);
     if (c.ops.some(boardOp)) boards.add(c.shot);
+    if (c.ops.some((o) => o.op === "set" && o.field === "durationMs")) durations.add(c.shot);
   }
-  return { shots, boards, defaults };
+  return { shots, boards, durations, defaults, voices };
 }
 
 /**
- * 出首帧、生成视频的卡按库里已应用的设置预检和估价:这一轮刚改了这几镜的画布板或作品的生成默认、还没应用时不出卡,
- * 返回要告诉模型的话(先请用户应用,应用后再出卡);配音按暂存的台词算,不受影响。
+ * 生成卡按库里已应用的设置预检和估价:这一轮刚改了这几镜的画布板、时长(生成视频时)或作品的生成默认、还没应用时不出卡,
+ * 返回要告诉模型的话(先请用户应用,应用后再出卡)。配音的台词按暂存的算,音色按库里的算:刚选了音色还没应用时也不出卡。
  */
 export function mediaSettingsPending(kind: MediaGenerateArgs["kind"], targets: readonly MediaTarget[], staged: StagedForMedia): string | undefined {
-  if (kind === "voice") return undefined;
-  const boards = targets.filter((t) => staged.boards.has(t.shotId)).map((t) => `「${t.title}」`);
-  const what = [boards.length ? `${boards.join("、")}的画布板设置` : "", staged.defaults ? "作品的生成默认" : ""].filter(Boolean).join("和");
+  const titles = (shots: ReadonlySet<string>) => candidates(targets.filter((t) => shots.has(t.shotId)).map((t) => `「${t.title}」`), 8);
+  const boards = titles(staged.boards);
+  const durations = kind === "video" ? titles(staged.durations) : "";
+  const what = (kind === "voice" ? [staged.voices ? "配音音色" : ""] : [
+    boards ? `${boards}的画布板设置` : "", durations ? `${durations}的时长` : "", staged.defaults ? "作品的生成默认" : "",
+  ]).filter(Boolean).join("和");
   if (!what) return undefined;
   return `${what}这一轮刚改过、还没应用;生成卡按已经应用的设置预检和估价,现在出卡会不准,所以这次没有出卡。` +
     "请用户先在改动卡片上看过并应用,应用之后再说一声,就能按新设置出生成卡。";

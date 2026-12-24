@@ -5,7 +5,7 @@
  * 旧数据里的描述文字不认,当作未设置。试听会真实合成一句(按一次配音计费),所以要点了才发。
  * 每种语言有自己的音色表(ADR-074 第 4 期):lang 缺省是作品的原文语言;试听按音色的语言念。
  */
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { DEFAULT_SOURCE_LANG, MINIMAX_VOICES, parseVoiceRef, voicesForLang, type VoiceOption } from "@actiwave/dsl";
 import { api } from "@actiwave/api/client";
 import { useCreatorProject } from "@actiwave/api/react";
@@ -33,6 +33,46 @@ export async function waitAudioUrl(projectId: string, assetId: string, timeoutMs
   throw new Error("合成超时，可稍后在任务队列查看");
 }
 
+/**
+ * 音色试听:合成一句再播放(按一次配音计费)。同一时间只放一段,点别的音色或离开页面就停;
+ * 同一个音色在这个页面上已经合成过,再点直接放,不重复花点数。
+ */
+export function useVoicePreview(projectId: string) {
+  const [loading, setLoading] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const audio = useRef<HTMLAudioElement | null>(null);
+  const urls = useRef(new Map<string, string>());
+  const turn = useRef(0);
+  useEffect(() => () => {
+    turn.current++;
+    audio.current?.pause();
+  }, []);
+
+  const preview = async (voice: string) => {
+    const mine = ++turn.current;
+    setError(null);
+    audio.current?.pause();
+    setLoading(voice);
+    try {
+      let url = urls.current.get(voice);
+      if (!url) {
+        const { id } = await api.creatorPreviewVoice(projectId, voice);
+        url = await waitAudioUrl(projectId, id);
+        urls.current.set(voice, url);
+      }
+      if (mine !== turn.current) return;
+      audio.current ??= new Audio();
+      audio.current.src = url;
+      await audio.current.play();
+    } catch (err) {
+      if (mine === turn.current) setError(err instanceof Error ? err.message : "试听失败");
+    } finally {
+      if (mine === turn.current) setLoading(null);
+    }
+  };
+  return { loading, error, preview };
+}
+
 export function VoicePicker({
   projectId,
   value,
@@ -50,27 +90,9 @@ export function VoicePicker({
   const project = useCreatorProject(lang ? "" : projectId);
   const forLang = lang ?? project.data?.languages?.source ?? DEFAULT_SOURCE_LANG;
   const current = parseVoiceRef(value) ? value! : "";
-  const [previewing, setPreviewing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const audio = useRef<HTMLAudioElement | null>(null);
+  const { loading, error, preview } = useVoicePreview(projectId);
+  const previewing = loading !== null;
   const legacy = !!value && !current;
-
-  const preview = async () => {
-    if (!current) return;
-    setError(null);
-    setPreviewing(true);
-    try {
-      const { id } = await api.creatorPreviewVoice(projectId, current);
-      const url = await waitAudioUrl(projectId, id);
-      audio.current ??= new Audio();
-      audio.current.src = url;
-      await audio.current.play();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "试听失败");
-    } finally {
-      setPreviewing(false);
-    }
-  };
 
   return (
     <div className="voice-picker">
@@ -81,7 +103,7 @@ export function VoicePicker({
           className="graph-btn"
           disabled={disabled || !current || previewing}
           title="用这个音色念一句试听（按一次配音计费）"
-          onClick={() => void preview()}
+          onClick={() => void preview(current)}
         >
           {previewing ? "合成中…" : "试听"}
         </button>

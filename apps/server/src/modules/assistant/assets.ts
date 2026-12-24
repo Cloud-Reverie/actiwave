@@ -5,7 +5,7 @@
  */
 import { Injectable } from "@nestjs/common";
 import { and, count, desc, eq, inArray, or, sql, type SQL } from "drizzle-orm";
-import type { AssetQuery, AssetRowLite, WorkCopy } from "@actiwave/assistant";
+import type { AssetQuery, AssetRowLite, MusicFile, WorkCopy } from "@actiwave/assistant";
 import { cAssets } from "@actiwave/db";
 import { hydrateAssetFiles } from "@actiwave/db/files";
 import { db } from "../../infra/db/client";
@@ -13,6 +13,17 @@ import { imageUsable } from "../assets/usable-image";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const uuids = (ids: Iterable<string>) => [...new Set(ids)].filter((x) => UUID.test(x));
+
+/** 选配乐时最多认最近上传的这么多个 */
+const MUSIC_MAX = 300;
+
+/** 素材库里能选作配乐的音频:上传的、已就绪,新的在前(分镜操作接配乐时按同样的条件检查) */
+export async function musicFiles(conn: Pick<typeof db, "select">, projectId: string): Promise<MusicFile[]> {
+  const rows = await conn.select({ id: cAssets.id, name: cAssets.displayName }).from(cAssets)
+    .where(and(eq(cAssets.projectId, projectId), eq(cAssets.source, "upload"), eq(cAssets.kind, "audio"), eq(cAssets.status, "ready"), eq(cAssets.adopted, true)))
+    .orderBy(desc(cAssets.createdAt)).limit(MUSIC_MAX);
+  return rows.map((r) => ({ id: r.id, name: r.name ?? "未命名音频" }));
+}
 
 @Injectable()
 export class AssistantAssets {
@@ -31,7 +42,7 @@ export class AssistantAssets {
       const byEntity = sql`${cAssets.provenance} @> ${JSON.stringify({ entitySlug: query.entityId })}::jsonb`;
       where.push(eq(cAssets.kind, "image"), own.length ? or(byEntity, inArray(cAssets.id, own))! : byEntity);
     } else {
-      where.push(eq(cAssets.source, "upload"), inArray(cAssets.kind, ["image", "video"]), eq(cAssets.status, "ready"));
+      where.push(eq(cAssets.source, "upload"), inArray(cAssets.kind, ["image", "video", "audio"]), eq(cAssets.status, "ready"));
     }
     const cond = and(...where)!;
     const [{ n }] = (await db.select({ n: count() }).from(cAssets).where(cond)) as [{ n: number }];
@@ -43,6 +54,10 @@ export class AssistantAssets {
       createdAt: r.createdAt.toISOString(), provenance: r.provenance, usableImage: imageUsable(r),
     }));
     return { rows, total: Number(n) };
+  }
+
+  async music(projectId: string): Promise<MusicFile[]> {
+    return musicFiles(db, projectId);
   }
 
   /** 这些素材里能接到画布板上的图(本作品、已就绪的单张图或已采纳的图组) */

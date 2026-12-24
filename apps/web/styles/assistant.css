@@ -1515,6 +1515,63 @@
   line-height: 1.6;
   color: var(--warning);
 }
+.asst-setting-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  font-size: 13px;
+  line-height: 1.65;
+}
+.asst-setting-row > .asst-dim {
+  font-size: 12px;
+}
+.asst-setting-value {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.asst-setting-new {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.asst-setting-value strong {
+  font-weight: 600;
+}
+.asst-setting-old {
+  color: var(--ink-dim);
+}
+.asst-setting-listen {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: inherit;
+  cursor: pointer;
+}
+.asst-setting-listen:disabled {
+  color: var(--ink-faint);
+  cursor: default;
+  text-decoration: none;
+}
+.asst-fold-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+.asst-fold-bar .asst-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: inherit;
+  cursor: pointer;
+}
 .asst-summary-rows {
   display: flex;
   flex-direction: column;
@@ -1599,7 +1656,8 @@
 }
 .asst-card-foot {
   position: sticky;
-  bottom: 0;
+  /* 抵掉 .asst-body 底部的 8px 留白,底栏下面不再露出半行字 */
+  bottom: -8px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;

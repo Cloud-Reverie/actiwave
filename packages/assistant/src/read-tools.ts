@@ -12,7 +12,10 @@ import { ToolInputError, type ToolOutput, type ToolSpec } from "./tools";
 import type { L10nState } from "./l10n";
 import type { ShotBoard } from "@actiwave/dsl";
 import { boardView, videoModelsView } from "./board-view";
+import { bgmText } from "./beat-look";
+import type { MusicFile } from "./changeset";
 import { genDefaultsView, type GenDefaults, type GenModels } from "./gen";
+import { voiceLabel } from "./voice-names";
 
 /** 读类工具看到的作品(多语言只在作品加了别的语言时有;画布板、生成默认和模型清单第三期起有) */
 export interface WorkView {
@@ -21,10 +24,12 @@ export interface WorkView {
   boards?: Readonly<Record<string, ShotBoard>>;
   genDefaults?: GenDefaults;
   models?: GenModels;
+  sourceLang?: string;
+  music?: readonly MusicFile[];
 }
 
 const json = (value: unknown) => JSON.stringify(value);
-const Detail = z.enum(["brief", "full"]).default("brief").describe("brief 精简(默认);full 带上镜头、运镜、光影、音效、时长等全部字段");
+const Detail = z.enum(["brief", "full"]).default("brief").describe("brief 精简(默认);full 带上镜头、运镜、过渡、光影、音效、时长、配乐等全部字段");
 
 // ---------- 名字解析:id、名称、标题都认 ----------
 
@@ -269,12 +274,14 @@ export const shotGetSpec: ToolSpec<z.infer<typeof ShotGetInput>> = {
   tier: "read",
   description:
     "读一个或多个分镜的内容:导演意图、简介、各拍(第几拍、拍 id、情节描述、台词:台词 id、说话人、原文)、选择卡(锚定第几拍、叙述、选项文案、变量效果、跳转、出现条件)、" +
-    "进入时的变量效果、结局信息。改台词或分析某一场之前先读它。detail=full 时再带上景别、运镜、光影、音效、时长;" +
+    "进入时的变量效果、结局信息。改台词或分析某一场之前先读它。detail=full 时再带上景别、运镜、过渡、光影、音效、时长和这一镜的配乐;" +
     "board=true 时带上画布板(首尾帧和参考图的连线、每拍的模型和分辨率、AI 图节点的画面提示词)。",
   input: ShotGetInput,
 };
 
-function shotView(shot: Shot, project: Project, names: Names, full: boolean) {
+function shotView(shot: Shot, view: WorkView, names: Names, full: boolean) {
+  const { project } = view;
+  const bgm = full ? bgmText(view, shot.bgm) : null;
   const beatIndex = new Map(shot.beats.map((b, i) => [b.id, i + 1]));
   const chapter = shot.chapter ? project.chapters?.find((c) => c.id === shot.chapter) : undefined;
   return {
@@ -284,13 +291,14 @@ function shotView(shot: Shot, project: Project, names: Names, full: boolean) {
     intent: shot.intent,
     ...(shot.summary ? { summary: shot.summary } : {}),
     ...(shot.ending ? { ending: shot.ending } : {}),
+    ...(bgm ? { bgm } : {}),
     beats: shot.beats.map((b, i) => ({
       beat: i + 1,
       id: b.id,
       description: full ? b.description : clip(b.description, 160),
       lines: b.dialogue.map((l) => ({ id: l.id, speaker: l.speaker, text: l.text })),
       ...(full ? { shotSize: b.shotSize, cameraMove: b.cameraMove, ...(b.cameraMoveNote ? { cameraMoveNote: b.cameraMoveNote } : {}),
-        lighting: b.lighting, sfx: b.sfx, durationMs: b.durationMs, ...(b.card ? { card: names.entity(b.card.entity) } : {}) } : {}),
+        transition: b.transition ?? "fade", lighting: b.lighting, sfx: b.sfx, durationSec: b.durationMs / 1000, ...(b.card ? { card: names.entity(b.card.entity) } : {}) } : {}),
     })),
     choices: shot.choices.map((c) => ({
       id: c.id,
@@ -325,7 +333,7 @@ export function shotGet(input: z.infer<typeof ShotGetInput>, view: WorkView): To
   const withBoard = input.board === true;
   const out = {
     shots: found.map((s) => ({
-      ...shotView(s, project, names, input.detail === "full"),
+      ...shotView(s, view, names, input.detail === "full"),
       ...(withBoard ? { board: boardView({ project, boards: view.boards ?? {}, ...(view.genDefaults ? { genDefaults: view.genDefaults } : {}), ...(view.models ? { models: view.models } : {}) }, s) } : {}),
     })),
     ...(missing.length ? { notFound: missing } : {}),
@@ -386,7 +394,7 @@ export function codexGet(input: z.infer<typeof CodexGetInput>, { project }: Work
       ...(c.player?.intro ? { intro: c.player.intro } : {}),
       ...(c.player?.bio ? { bio: clip(c.player.bio, 600) } : {}),
       ...(c.player?.related?.length ? { related: c.player.related.map((id) => names.entity(id)) } : {}),
-      ...(c.audio?.voice ? { voice: c.audio.voice } : {}),
+      ...(c.audio?.voice ? { voice: voiceLabel(c.audio.voice) } : {}),
       visualPrompt: clip(c.visual.prompt, 400),
       variables: project.variables.filter((v) => v.entity === c.id).map((v) => ({ key: v.key, type: v.type, initial: v.initial, ...(v.description ? { description: v.description } : {}) })),
       speaksIn: speaksIn.slice(0, 20).map((s) => ({ shot: s.id, title: names.shot(s.id) })),

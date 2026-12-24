@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { AssistantActionState, AssistantChange, AssistantChangeset, AssistantMessage, AssistantRun, MediaProposal, TranslateProposal } from "@actiwave/api";
 import {
-  ACTION_PILL, actionCardsOf, actionPhase, actionResultText, actionStateOf, applyEvent, askOf, blocks, cardStatus, cardsByTurn, changeLabel, elapsed,
+  ACTION_PILL, actionCardsOf, actionPhase, actionResultText, actionStateOf, applyEvent, askOf, blocks, cardStatus, cardsByTurn, batchSummary, changeLabel, changeLines, elapsed,
   compactedTurns, groupChanges, groupSummary, groupTurns, inlines, isActive, isRemovalItem, latestActionCalls, memoLines, memoProblem, mergeChangesets, mergeMessages, pageCue,
   mediaResultText, replyTexts, splitSources, startLive, toolRows, toolsLine,
 } from "./assistant-view";
@@ -276,6 +276,30 @@ describe("改动卡片", () => {
     expect(groupSummary(groups[1]!.items)).toBe("简介");
     expect(changeLabel(items[0]!)).toBe("第 1 拍 · 老周 · 台词");
     expect(changeLabel(change("x", { where: "夜里点灯", field: "标题" }))).toBe("标题");
+  });
+
+  it("设置类的项写成一行,同一镜里改法一样的几拍合成一行;文字类的项照旧", () => {
+    const beat = (id: string, n: number, extra: Partial<AssistantChange> = {}) => change(id, { where: `第 ${n} 拍`, field: "时长", before: "6 秒", after: "5 秒", notes: ["提示词会标「剧本已改」"], ...extra });
+    const lines = changeLines([
+      beat("c1", 1), beat("c2", 2), beat("c3", 3, { before: "4 秒" }), beat("c4", 4), beat("c5", 5), beat("c6", 6),
+      change("c7", { where: "这一镜", field: "配乐", before: null, after: "雨夜.mp3", notes: [] }),
+      change("c8"),
+    ]);
+    expect(lines.map((l) => (l.kind === "item" ? l.item.id : [l.label, l.before, l.after]))).toEqual([
+      ["第 1、2、4–6 拍 · 时长", "6 秒", "5 秒"], ["第 3 拍 · 时长", "4 秒", "5 秒"], ["配乐", "未设置", "雨夜.mp3"], "c8",
+    ]);
+    expect(lines[0]).toMatchObject({ notes: ["提示词会标「剧本已改」"], voice: null });
+    const voice = change("v1", { group: { res: "codex", id: "ent_1", title: "老周" }, where: "老周", field: "配音音色", before: null, after: "男声 · 沉稳高管", voice: "minimax:x", notes: [] });
+    const narrator = change("v2", { group: { res: "project", id: "project", title: "作品信息" }, where: "旁白", field: "旁白音色", before: "旁白 · 播报男声", after: null, notes: [] });
+    expect(changeLines([voice, narrator])).toEqual([
+      expect.objectContaining({ label: "配音音色", voice: "minimax:x" }), expect.objectContaining({ label: "旁白音色", after: "不设置", voice: null }),
+    ]);
+  });
+
+  it("一大批改动的小结:改成同一个值的写出值,不一样的只写有几处", () => {
+    const set = (id: string, field: string, after: string | null) => change(id, { field, before: "x", after });
+    expect(batchSummary([set("c1", "时长", "7 秒"), set("c2", "时长", "7 秒"), set("c3", "过渡", "硬切"), set("c4", "配乐", null), set("c5", "镜位", "近景"), set("c6", "镜位", "特写")]))
+      .toBe("时长改成 7 秒（2 处）、过渡改成硬切（1 处）、配乐清掉（1 处）、镜位（2 处）");
   });
 
   it("右上角的状态:待确认、冲突、已应用、撤销到一半、已撤销、未应用(和小秘书区的叫法一致)", () => {
