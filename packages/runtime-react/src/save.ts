@@ -62,3 +62,16 @@ export function createLocalStorageSaveStorage(projectId: string, versionTag: str
     },
   };
 }
+
+/** 只留在这一次打开里的存档:从某一章开始的试玩用,不碰原来的存档和探索进度 */
+export function createMemorySaveStorage(): SaveStorage {
+  let save: SaveData | null = null;
+  let progress: PlayProgress | null = null;
+  return {
+    load: () => save,
+    save: (data) => void (save = data),
+    clear: () => void (save = null),
+    loadProgress: () => progress,
+    saveProgress: (next) => void (progress = next),
+  };
+}

@@ -91,6 +91,11 @@ export interface ActiwavePlayerProps {
    */
   debug?: (api: PlayerDebugApi) => ReactNode;
   /**
+   * 打开就从这个状态玩起,不出标题画面(ADR-097 第三期「从这一章试玩」)。只看打开时的那一份;
+   * 内容改过、回不到这里时照常从标题画面开始。宿主要另给一份存档 port,免得盖掉原来的存档
+   */
+  startAt?: EngineState;
+  /**
    * 游玩埋点(ADR-062):开始游玩、进入分镜、做出选择(带停留时长)、到达结局、打开回廊。
    * 只有网页播放页传入;草稿试玩与导出 App 不传 = 不上报。回看一幕不记。
    */
@@ -127,7 +132,7 @@ interface Rewatch {
   paused: { state: EngineState | null; view: View | null };
 }
 
-export function ActiwavePlayer({ bundle: published, saveStorage, onExit, branding, locale, debug, onTelemetry, onTitleChange }: ActiwavePlayerProps) {
+export function ActiwavePlayer({ bundle: published, saveStorage, onExit, branding, locale, debug, startAt, onTelemetry, onTitleChange }: ActiwavePlayerProps) {
   // 先读入发布时的皮肤快照(必须在其他 hook 之前):之后所有地方都用改指向冻结纹样包的 bundle
   const { bundle: adopted, kit: frozenKit } = useAdoptedBundle(published);
   // 玩家偏好(A8):音量、静音、界面语言;语言没设时跟随宿主传入的 locale
@@ -152,9 +157,10 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
     () => saveStorage ?? createLocalStorageSaveStorage(adopted.meta.title, "draft"),
     [saveStorage, adopted.meta.title],
   );
-  const [screen, setScreen] = useState<Screen>("title");
-  const [state, setState] = useState<EngineState | null>(null);
-  const [view, setView] = useState<View | null>(null);
+  const [opening] = useState(() => (startAt ? deserialize(serialize({ ...startAt, run: newRunId() }), bundle) : null));
+  const [screen, setScreen] = useState<Screen>(opening ? screenOfPhase(opening.state.phase) : "title");
+  const [state, setState] = useState<EngineState | null>(opening?.state ?? null);
+  const [view, setView] = useState<View | null>(opening ? viewOf(opening.commands) : null);
   const [hasSave, setHasSave] = useState(false);
   /** 存档停在哪（主菜单「上次停在」）：读到的存档或最近一次落盘的状态 */
   const [savedAt, setSavedAt] = useState<EngineState | null>(null);
@@ -245,6 +251,14 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
     },
     [storage],
   );
+
+  // 从指定的状态打开(startAt):画面开头就画好了,这里补上存档与进度
+  useEffect(() => {
+    if (!opening) return;
+    apply(opening);
+    record(null, { type: "START" }, opening.state);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 只在打开时
+  }, []);
 
   /** 玩着的一局（有章节路线的作品分局，ADR-097）：暂离在 state 里，回看时在回看之前的状态里，从主菜单进来时在存档里 */
   const playing = (rewatch ? rewatch.paused.state : state) ?? savedAt;

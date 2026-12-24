@@ -41,7 +41,9 @@ export function RouteStage({
   onWidth: (w: number) => void;
   children?: ReactNode;
 }) {
-  const { preview, cards } = flow;
+  const { preview, cards, walk } = flow;
+  /** 走一遍时只能点,不能改 */
+  const fixed = preview || walk !== undefined;
   const pickedStop = picked && "stop" in picked ? picked.stop : null;
   const pickedLink = picked && "link" in picked ? picked.link : null;
   const { fitView, getViewport, setViewport } = useReactFlow();
@@ -60,13 +62,14 @@ export function RouteStage({
         return {
           ...(old.get(chapter) ?? { id: chapter, type: "stop", data: {} }),
           position: positions.get(chapter)!,
-          selected: pickedStop === chapter,
+          selected: !walk && pickedStop === chapter,
           deletable: !card?.first,
+          ...(walk ? { className: walk.marks.get(chapter)?.tone === "open" ? "walk-open" : "walk-still" } : { className: undefined }),
           ariaLabel: card ? `${card.title}，${stopNote(card).text}` : chapter,
         };
       });
     });
-  }, [route.stops, positions, cards, pickedStop]);
+  }, [route.stops, positions, cards, pickedStop, walk]);
 
   const edges = useMemo<Edge[]>(
     () => [
@@ -75,11 +78,12 @@ export function RouteStage({
         .map((j) => ({ id: `jump:${linkId(j.from, j.to)}`, type: "jump", source: j.from, target: j.to, selectable: false, focusable: false, deletable: false, markerEnd: "route-arrow-jump" })),
       ...route.links.map((l) => {
         const id = linkId(l.from, l.to);
-        const near = pickedStop === l.from || pickedStop === l.to || pickedLink === id;
-        return { id, type: "link", source: l.from, target: l.to, selected: pickedLink === id, selectable: !preview, focusable: !preview, zIndex: near ? 1 : 0, data: { near }, markerEnd: near ? "route-arrow-near" : "route-arrow" };
+        const walked = walk?.links.has(id) === true;
+        const near = walked || (walk ? walk.marks.get(l.from)?.tone === "visited" && walk.marks.get(l.to)?.tone === "open" : pickedStop === l.from || pickedStop === l.to || pickedLink === id);
+        return { id, type: "link", source: l.from, target: l.to, selected: !walk && pickedLink === id, selectable: !fixed, focusable: !fixed, zIndex: near ? 1 : 0, data: { near: near && !walk }, markerEnd: walked ? "route-arrow-walked" : near ? "route-arrow-near" : "route-arrow" };
       }),
     ],
-    [route.links, jumps, pickedStop, pickedLink, preview],
+    [route.links, jumps, pickedStop, pickedLink, fixed, walk],
   );
 
   const onNodesChange = useCallback(
@@ -125,7 +129,7 @@ export function RouteStage({
     <RouteFlowContext.Provider value={flow}>
       <svg className="route-markers" aria-hidden>
         <defs>
-          {["route-arrow", "route-arrow-near", "route-arrow-jump"].map((id) => (
+          {["route-arrow", "route-arrow-near", "route-arrow-walked", "route-arrow-jump"].map((id) => (
             <marker key={id} id={id} className={id} viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
               <path d="M2 1.5L8.5 5 2 8.5" />
             </marker>
@@ -146,14 +150,14 @@ export function RouteStage({
         onNodeDragStop={(_, moved) => onMove(new Map(nodes.map((n) => [n.id, n.id === moved.id ? moved.position : n.position])))}
         onConnect={(c) => onLink(c.source, c.target)}
         onDelete={(gone) => onDelete(gone.nodes.map((n) => n.id), gone.edges.map((e) => ({ from: e.source, to: e.target })))}
-        nodesDraggable={!preview}
-        nodesConnectable={!preview}
+        nodesDraggable={!fixed}
+        nodesConnectable={!fixed}
         elementsSelectable={!preview}
         nodesFocusable={!preview}
         selectNodesOnDrag={false}
         selectionKeyCode={null}
         multiSelectionKeyCode={null}
-        deleteKeyCode={preview ? null : ["Backspace", "Delete"]}
+        deleteKeyCode={fixed ? null : ["Backspace", "Delete"]}
         connectionRadius={36}
         minZoom={0.3}
         maxZoom={1.6}

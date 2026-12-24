@@ -104,6 +104,56 @@
   color: var(--isl-warn);
 }
 
+/* 走一遍:去过的带序号,现在能去的亮着,条件没到的带锁,别的退到后面 */
+.route-stop-order {
+  position: absolute;
+  z-index: 1;
+  left: -11px;
+  top: -11px;
+  display: grid;
+  place-items: center;
+  min-width: 26px;
+  height: 26px;
+  box-sizing: border-box;
+  border: 2px solid var(--isl-solid);
+  border-radius: 999px;
+  background: var(--isl-ok);
+  color: var(--isl-solid);
+  font-size: 13px;
+  font-style: normal;
+  font-weight: 700;
+}
+.route-stop.walk-visited {
+  border-color: color-mix(in srgb, var(--isl-ok) 55%, var(--isl-solid));
+  background: color-mix(in srgb, var(--isl-ok) 6%, var(--isl-solid));
+}
+.route-stop.walk-open {
+  border-color: var(--isl-fill);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--isl-fill) 18%, transparent), var(--isl-shadow);
+}
+.route-stop.walk-lock {
+  border-color: color-mix(in srgb, var(--isl-warn-dot) 60%, var(--isl-solid));
+  background: color-mix(in srgb, var(--isl-warn-dot) 6%, var(--isl-solid));
+}
+.route-stop.walk-far {
+  color: var(--isl-ink-muted);
+  box-shadow: none;
+}
+.route-stop.walk-far .route-stop-pic img {
+  opacity: 0.45;
+}
+.route-stop-badges > .far {
+  border-color: var(--isl-sep);
+  background: var(--isl-solid);
+  color: var(--isl-ink-muted);
+}
+.route-stage .react-flow__node.walk-open {
+  cursor: pointer;
+}
+.route-stage .react-flow__node.walk-still {
+  cursor: default;
+}
+
 /* 圆点:从右边拉出去,接到左边 */
 .route-stage .react-flow__handle {
   width: 9px;
@@ -146,6 +196,10 @@
   stroke: var(--isl-fill);
   stroke-width: 2px;
 }
+.route-markers .route-arrow-walked path {
+  stroke: var(--isl-ok);
+  stroke-width: 2px;
+}
 .route-markers .route-arrow-jump path {
   stroke: var(--isl-ink-muted);
 }
@@ -158,8 +212,16 @@
   stroke: var(--isl-fill);
   stroke-width: 2.4px;
 }
-.route-stage .react-flow__edge:hover .route-link {
+.route-stage .react-flow__edge:hover .route-link:not(.walked, .far) {
   stroke: var(--isl-fill);
+}
+.route-stage .react-flow__edge-path.route-link.walked {
+  stroke: var(--isl-ok);
+  stroke-width: 2.8px;
+}
+.route-stage .react-flow__edge-path.route-link.far {
+  stroke-dasharray: 5 5;
+  opacity: 0.7;
 }
 .route-stage .react-flow__edge-path.route-jump {
   stroke: var(--isl-ink-muted);
@@ -536,8 +598,421 @@ button.route-chip,
   background: color-mix(in srgb, var(--danger) 10%, transparent);
   color: var(--danger);
 }
-.route-remove {
-  align-self: flex-start;
+.route-stop-actions .graph-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* 不来这里会少什么 */
+.route-loss {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 16px;
+  border-top: 1px solid var(--isl-sep);
+}
+.route-panel-body .route-loss h4 {
+  font-size: 14px;
+  color: var(--ink);
+}
+.route-loss.stale {
+  opacity: 0.5;
+}
+.route-loss ul {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.route-loss li {
+  display: flex;
+  gap: 9px;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.route-loss li > svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--isl-warn);
+}
+.route-loss li > div {
+  min-width: 0;
+}
+.route-loss li p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.route-loss li a,
+.route-loss li button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--wave-ink);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.route-loss li a:hover,
+.route-loss li button:hover {
+  text-decoration: underline;
+}
+
+/* ---------- 走一遍 ---------- */
+
+.route-walk {
+  gap: 16px;
+}
+.walk-gates {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 11px 14px;
+  border-radius: 11px;
+  background: var(--wave-tint);
+  color: var(--wave-ink);
+}
+.walk-gates > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+}
+.walk-gates dd {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+.walk-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.walk-steps > li {
+  display: flex;
+  gap: 10px;
+}
+.walk-steps > li > i {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--isl-ok) 14%, transparent);
+  color: var(--isl-ok);
+  font-size: 13px;
+  font-style: normal;
+  font-weight: 700;
+}
+.walk-steps > li > div {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.walk-steps strong {
+  line-height: 24px;
+}
+.walk-dial {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 6px 6px 10px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+  font-size: 13px;
+}
+.walk-dial > span {
+  min-width: 0;
+  line-height: 1.4;
+}
+.walk-dial > .select-field {
+  flex: 0 1 150px;
+  min-width: 0;
+}
+.walk-next {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 14px;
+  border-top: 1px solid var(--isl-sep);
+}
+.route-panel-body .walk-next h4 {
+  font-size: 14px;
+  color: var(--ink);
+}
+.walk-go {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--wave) 34%, transparent);
+  border-radius: 11px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.walk-go > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+}
+.walk-go small {
+  display: block;
+  color: var(--isl-warn);
+}
+.walk-go.locked {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--isl-warn-dot) 14%, transparent);
+}
+.walk-go.locked > svg {
+  flex: none;
+  margin-right: 4px;
+  color: var(--isl-warn);
+}
+.walk-go.locked img {
+  filter: grayscale(1);
+}
+.walk-go > .graph-btn {
+  flex: none;
+}
+.walk-pic {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 58px;
+  height: 38px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--bg-deep);
+  color: var(--ink-faint);
+}
+.walk-pic img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.walk-legend {
+  gap: 16px;
+  min-height: var(--isl-ctl);
+  padding: 6px 16px;
+  font-size: 13px;
+}
+.walk-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.walk-legend i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--route-line);
+  opacity: 0.6;
+}
+.walk-legend i.visited {
+  background: var(--isl-ok);
+  opacity: 1;
+}
+.walk-legend i.open {
+  background: var(--isl-fill);
+  opacity: 1;
+}
+.walk-legend i.lock {
+  background: var(--isl-warn-dot);
+  opacity: 1;
+}
+.route-sheet-foot {
+  position: sticky;
+  bottom: -20px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+  padding: 12px 0;
+  background: var(--bg-island);
+}
+.route-panel > footer .graph-btn,
+.route-sheet-foot .graph-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* ---------- 从某一章开始试玩 ---------- */
+
+.app-modal-head h4.play-from-title {
+  font-size: 19px;
+  font-weight: 700;
+}
+.play-from {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.play-from section {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.play-from h5 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+}
+.play-from-ways {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+.play-from-ways button {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 11px 13px;
+  border: 1px solid var(--line-strong);
+  border-radius: 11px;
+  background: var(--bg-island);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+.play-from-ways button[aria-pressed="true"] {
+  border-color: var(--wave);
+  box-shadow: inset 0 0 0 1px var(--wave);
+  background: color-mix(in srgb, var(--wave) 5%, var(--bg-island));
+}
+.play-from small {
+  display: block;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--ink-dim);
+}
+.play-from-path {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.play-from-path > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.play-from-path > span > svg {
+  color: var(--ink-faint);
+}
+.play-from-path b {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  box-sizing: border-box;
+  padding: 5px 12px 5px 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--bg-island);
+  font-weight: 600;
+}
+.play-from-path b:not(:has(img)) {
+  padding-left: 12px;
+}
+.play-from-path img {
+  width: 48px;
+  height: 32px;
+  border-radius: 6px;
+  object-fit: cover;
+}
+.play-from-path em {
+  font-style: normal;
+  color: var(--wave-ink);
+}
+.play-from-path em.far {
+  color: var(--ink-faint);
+}
+.play-from .route-chips .warn {
+  color: var(--isl-warn, var(--warning-ink, var(--ink-dim)));
+}
+.play-from-vars {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 10px;
+}
+.play-from-vars > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-size: 13.5px;
+}
+.play-from-vars input {
+  flex: none;
+  width: 66px;
+  height: 34px;
+  box-sizing: border-box;
+}
+.play-from-vars input:not([type="number"]) {
+  width: 110px;
+}
+.play-from-vars .select-field {
+  flex: none;
+  width: 72px;
+}
+.play-from-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 20px;
+}
+.play-from-foot > span {
+  margin-right: auto;
+  font-size: 13px;
+  color: var(--ink-dim);
+}
+.play-from-foot .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+@media (max-width: 640px) {
+  .play-from-ways {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  .play-from-foot {
+    flex-wrap: wrap;
+  }
+  .play-from-foot > span {
+    flex-basis: 100%;
+  }
 }
 
 /* ---------- 走不走得通 ---------- */
@@ -1015,6 +1490,7 @@ button.route-verdict {
 .route-panel > footer {
   flex: none;
   display: flex;
+  gap: 8px;
   justify-content: flex-end;
   padding: 12px 18px;
   border-top: 1px solid var(--isl-sep);

@@ -9,6 +9,13 @@ import { createContext, useContext } from "react";
 import { IslandIcon } from "@/components/icons";
 import { stopNote, type StopCard } from "./route-view";
 
+/** 走一遍时一站的样子:去过的带序号,别的带一个小标签 */
+export interface WalkMark {
+  tone: "visited" | "open" | "lock" | "far";
+  order?: number;
+  text?: string;
+}
+
 export interface RouteFlowContextValue {
   cards: ReadonlyMap<string, StopCard>;
   /** 卡片上面的小标签:开启条件、走完几处才开 */
@@ -17,18 +24,31 @@ export interface RouteFlowContextValue {
   bad: ReadonlySet<string>;
   /** 还没打开路线时只看不改,第二行写第几章 */
   preview: boolean;
+  /** 正在走一遍:各站的样子、走过的线(from>to) */
+  walk?: { marks: ReadonlyMap<string, WalkMark>; links: ReadonlySet<string> };
   onUnlink: (from: string, to: string) => void;
 }
 export const RouteFlowContext = createContext<RouteFlowContextValue>({ cards: new Map(), badges: new Map(), bad: new Set(), preview: false, onUnlink: () => undefined });
 
 function StopNode({ id, selected }: NodeProps) {
-  const { cards, badges, bad, preview } = useContext(RouteFlowContext);
+  const { cards, badges, bad, preview, walk } = useContext(RouteFlowContext);
   const card = cards.get(id);
   if (!card) return null;
+  const mark = walk?.marks.get(id);
   const note = preview ? { text: card.ordinal } : stopNote(card);
-  const badge = badges.get(id);
+  const badge = walk ? undefined : badges.get(id);
+  const fixed = preview || walk !== undefined;
   return (
-    <div className={`route-stop${selected ? " selected" : ""}${bad.has(id) ? " bad" : ""}`}>
+    <div className={`route-stop${selected ? " selected" : ""}${!walk && bad.has(id) ? " bad" : ""}${mark ? ` walk-${mark.tone}` : ""}`}>
+      {mark?.order !== undefined && <i className="route-stop-order">{mark.order}</i>}
+      {mark?.text && (
+        <span className="route-stop-badges">
+          <span className={mark.tone}>
+            {mark.tone === "lock" && <IslandIcon name="lock" size={12} />}
+            {mark.text}
+          </span>
+        </span>
+      )}
       {badge && (badge.lock || badge.open) && (
         <span className="route-stop-badges">
           {badge.lock && (
@@ -40,23 +60,30 @@ function StopNode({ id, selected }: NodeProps) {
           {badge.open && <span>{badge.open}</span>}
         </span>
       )}
-      <Handle type="target" position={Position.Left} isConnectable={!preview} className={card.first ? "first" : undefined} />
+      <Handle type="target" position={Position.Left} isConnectable={!fixed} className={card.first ? "first" : undefined} />
       <span className="route-stop-pic">{card.pictureUrl ? <img src={card.pictureUrl} alt="" draggable={false} /> : <IslandIcon name="image" size={22} />}</span>
       <strong title={card.title}>{card.title}</strong>
       <small className={"warn" in note ? "warn" : undefined}>{note.text}</small>
-      <Handle type="source" position={Position.Right} isConnectable={!preview} />
+      <Handle type="source" position={Position.Right} isConnectable={!fixed} />
     </div>
   );
 }
 
 function LinkEdge({ source, target, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, selected, markerEnd, data }: EdgeProps) {
-  const { onUnlink, cards, preview } = useContext(RouteFlowContext);
+  const { onUnlink, cards, preview, walk } = useContext(RouteFlowContext);
   const [path, x, y] = getBezierPath({ sourceX, sourceY, targetX: targetX - 3, targetY, sourcePosition, targetPosition });
   const near = Boolean((data as { near?: boolean } | undefined)?.near);
+  const stage = !walk
+    ? ""
+    : walk.links.has(`${source}>${target}`)
+      ? " walked"
+      : walk.marks.get(source)?.tone === "visited" && walk.marks.get(target)?.tone === "open"
+        ? " near"
+        : " far";
   return (
     <>
-      <BaseEdge path={path} markerEnd={markerEnd} interactionWidth={22} className={`route-link${selected || near ? " near" : ""}`} />
-      {selected && !preview && (
+      <BaseEdge path={path} markerEnd={markerEnd} interactionWidth={22} className={`route-link${selected || near ? " near" : ""}${stage}`} />
+      {selected && !preview && !walk && (
         <EdgeLabelRenderer>
           <button
             type="button"

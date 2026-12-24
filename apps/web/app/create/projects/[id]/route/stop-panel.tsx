@@ -4,10 +4,11 @@
  * 章节路线上一站的设置(ADR-097):玩家看到的图和一句话、从哪里来、什么时候开、从哪一幕开始、走完去哪。
  * 改了就由页面自动存;写法上只说玩家会遇到什么,不提节点、连线这些词。
  */
+import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import type { ShotSummary } from "@actiwave/api";
 import { chapterShots, entryCandidates, type Condition, type RouteStop, type VariableDecl } from "@actiwave/dsl";
-import type { StopCoverage } from "@actiwave/runtime-core";
+import type { StopCoverage, StopLoss } from "@actiwave/runtime-core";
 import { IslandIcon } from "@/components/icons";
 import { Select } from "@/components/select";
 import { Tabs } from "@/components/tabs";
@@ -15,6 +16,7 @@ import { AssetPickerOverlay } from "../codex/asset-picker";
 import { coverFrames, type EntityName } from "../graph/chapter-view";
 import { ConditionRows } from "./condition-rows";
 import { reachText, shotLookup, type RouteContext, type StopCard } from "./route-view";
+import { lossLines } from "./walk-view";
 
 type StopPatch = { [K in keyof RouteStop]?: RouteStop[K] | undefined };
 
@@ -37,6 +39,9 @@ export interface StopPanelProps {
   onLink: (from: string, to: string) => void;
   onUnlink: (from: string, to: string) => void;
   onOpenStop: (chapter: string) => void;
+  /** 从这一章试玩;故事还没接完、读不出来时不能 */
+  onPlayFrom: () => void;
+  canPlayFrom: boolean;
   onRemove: () => void;
 }
 
@@ -59,7 +64,7 @@ function Block({ title, action, tone, children }: { title: string; action?: Reac
   );
 }
 
-export function StopPanel({ projectId, stop, card, cards, ctx, variables, titleOf, entityName, cover, stale, jumps, onPatch, onPicture, onLink, onUnlink, onOpenStop, onRemove }: StopPanelProps) {
+export function StopPanel({ projectId, stop, card, cards, ctx, variables, titleOf, entityName, cover, stale, jumps, onPatch, onPicture, onLink, onUnlink, onOpenStop, onPlayFrom, canPlayFrom, onRemove }: StopPanelProps) {
   const [editing, setEditing] = useState(false);
   const [picking, setPicking] = useState(false);
   const shotOf = shotLookup(ctx.shots);
@@ -233,11 +238,19 @@ export function StopPanel({ projectId, stop, card, cards, ctx, variables, titleO
         ))}
       </Block>
 
-      {!card.first && (
-        <button type="button" className="graph-btn danger route-remove" onClick={onRemove}>
-          移出路线
+      {cover?.loss && <LossBlock projectId={projectId} loss={cover.loss} stale={stale} titleOf={titleOf} shotTitle={shotTitle} chapterTitle={name} chapterOf={(s) => shotOf(s)?.chapter} onOpenStop={onOpenStop} />}
+
+      <div className="route-row route-stop-actions">
+        <button type="button" className="graph-btn" disabled={!canPlayFrom} title={canPlayFrom ? undefined : "故事还没接完，先看左下角差在哪"} onClick={onPlayFrom}>
+          <IslandIcon name="play" size={16} />
+          {card.first ? "从头试玩" : "从这一章试玩"}
         </button>
-      )}
+        {!card.first && (
+          <button type="button" className="graph-btn danger" onClick={onRemove}>
+            移出路线
+          </button>
+        )}
+      </div>
       {picking && (
         <AssetPickerOverlay
           projectId={projectId}
@@ -251,5 +264,54 @@ export function StopPanel({ projectId, stop, card, cards, ctx, variables, titleO
         />
       )}
     </div>
+  );
+}
+
+/** 玩家不来这里,后面会少什么:每种选法都算过,自动找出来的 */
+function LossBlock({ projectId, loss, stale, titleOf, shotTitle, chapterTitle, chapterOf, onOpenStop }: {
+  projectId: string;
+  loss: StopLoss;
+  stale: boolean;
+  titleOf: (key: string) => string;
+  shotTitle: (shot: string) => string;
+  chapterTitle: (chapter: string) => string;
+  chapterOf: (shot: string) => string | undefined;
+  onOpenStop: (chapter: string) => void;
+}) {
+  const lines = lossLines(loss, { shot: shotTitle, chapter: chapterTitle, chapterOf });
+  const helps = loss.helps.map(titleOf).join("、");
+  return (
+    <section className={`route-loss${stale ? " stale" : ""}`} aria-label="玩家不来这里，后面会少什么" aria-busy={stale}>
+      <h4>玩家不来这里，后面会少什么</h4>
+      {loss.must ? (
+        <p className="route-hint">谁都会经过这一章，错不过。</p>
+      ) : lines.length === 0 ? (
+        <p className="route-hint">什么也不少。{helps ? `这一章会改「${helps}」，后面用得到，不过别的章也补得上。` : "玩家不来，后面的剧情和选项都一样。"}</p>
+      ) : (
+        <>
+          <ul>
+            {lines.map((l) => {
+              const target = l.target;
+              return (
+                <li key={`${l.icon}${l.title}${l.text}`}>
+                  <IslandIcon name={l.icon} size={16} />
+                  <div>
+                    {"shot" in target ? (
+                      <Link href={`/create/projects/${projectId}/graph/shot/${encodeURIComponent(target.shot)}`}>{l.title}</Link>
+                    ) : (
+                      <button type="button" onClick={() => onOpenStop(target.chapter)}>
+                        {l.title}
+                      </button>
+                    )}
+                    <p>{l.text}</p>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+          <p className="route-hint">按后面用到的变量自动找出来，不用自己记。</p>
+        </>
+      )}
+    </section>
   );
 }

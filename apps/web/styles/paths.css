@@ -236,6 +236,11 @@
   font-size: 13px;
   color: var(--paper);
 }
+/* 选路页的标题在顶部正中,右上角是按钮:靠左放 */
+.playtest-debug.aside {
+  left: 16px;
+  transform: none;
+}
 .playtest-lang {
   display: inline-flex;
   padding: 2px;
@@ -256,6 +261,20 @@
 }
 .playtest-lang button[aria-pressed="true"] {
   background: color-mix(in srgb, var(--paper) 18%, transparent);
+  opacity: 1;
+}
+.playtest-from {
+  align-items: center;
+}
+.playtest-from > span {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0 6px 0 10px;
+  font-size: 12px;
+}
+.playtest-from button:hover {
   opacity: 1;
 }
 .playtest-vars {

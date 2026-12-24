@@ -993,10 +993,28 @@ function handOver(state: EngineState, bundle: PlayBundle, line: PlayStoryline): 
  * 这条连线是不是「本章结束」:无条件地接到另一章的开头。那一章这局去没去过都算:
  * 原来一章接一章的连线留着,玩家先去了后面那章再回头走完这一章时,不能顺着老连线又玩一遍
  */
-export function endsChapter(bundle: PlayBundle, line: PlayStoryline, fromShot: string, edge: { guard?: Condition }, target: string): boolean {
+function endsChapter(bundle: PlayBundle, line: PlayStoryline, fromShot: string, edge: { guard?: Condition }, target: string): boolean {
   if (!line.route || edge.guard) return false;
   const to = bundle.shots[target]?.chapter;
   return to !== undefined && to !== bundle.shots[fromShot]?.chapter && entryOf(line, to) === target;
+}
+
+/** 从这一幕沿连线离开(不是选项跳转、不是回问询卡)时,下一步去哪是不是由章节路线定 */
+export function leavesByRoute(bundle: PlayBundle, line: PlayStoryline, shotId: string, vars: Record<string, VarValue>): boolean {
+  const node = nodeOfShot(line, shotId);
+  if (!line.route || !node || node.kind === "ending") return false;
+  const edge = pickEdge(line, node.id, vars);
+  if (!edge) return true;
+  const target = line.graph.nodes.find((n) => n.id === edge.to);
+  return target !== undefined && target.kind !== "start" && endsChapter(bundle, line, shotId, edge, target.shot);
+}
+
+/** 进路线上的一章,不看开没开:选路页挑好以后、试玩从这一章开始时用。没有这一站、没定从哪一幕开始时为 null */
+export function enterChapter(state: EngineState, bundle: PlayBundle, chapter: string): StepResult | null {
+  const line = state.storylineId ? findStoryline(bundle, state.storylineId) : undefined;
+  const target = line && entryOf(line, chapter);
+  if (!line || !target || !bundle.shots[target]) return null;
+  return enterShot(reachShot({ ...state, phase: "beat" }, bundle, target), bundle, line.id, target);
 }
 
 /** 进入剧情线:定位 start 节点的出边(按序求守卫)→ 进首镜 */
@@ -1095,11 +1113,11 @@ function routeFromShot(
     state: { ...state, phase: "ended", endingShot: shotId, position: null },
     commands: [{ type: "END", endingShot: shotId, title: bundle.shots[shotId]?.title }],
   });
+  if (leavesByRoute(bundle, line, shotId, state.vars)) return handOver(state, bundle, line) ?? deadEnd();
   const edge = pickEdge(line, node.id, state.vars);
-  if (!edge) return (line.route && handOver(state, bundle, line)) || deadEnd(); // 死胡同(组装期校验应已拦截):按到达结局处理,避免玩家卡死
+  if (!edge) return deadEnd(); // 死胡同(组装期校验应已拦截):按到达结局处理,避免玩家卡死
   const target = line.graph.nodes.find((n) => n.id === edge.to)!;
   if (target.kind === "start") return deadEnd(); // 回到 start 无意义,同样按死胡同处理
-  if (endsChapter(bundle, line, shotId, edge, target.shot)) return handOver(state, bundle, line) ?? deadEnd();
   return advanceTo(state, bundle, storylineId, target.shot);
 }
 
@@ -1328,13 +1346,11 @@ export function transition(state: EngineState, event: EngineEvent, bundle: PlayB
       return continueFrom(state, bundle);
 
     case "SELECT_CHAPTER": {
-      if (state.phase !== "route" || !state.storylineId) return { state, commands: [] };
-      const line = findStoryline(bundle, state.storylineId);
+      if (state.phase !== "route") return { state, commands: [] };
       const view = routeView(state, bundle);
       // 锁着的、去过的、没露面的都不可选:忽略事件,状态不变
-      if (!line || !view || !openStops(view).some((s) => s.chapter === event.chapter)) return { state, commands: [] };
-      const target = entryOf(line, event.chapter)!;
-      return enterShot(reachShot({ ...state, phase: "beat" }, bundle, target), bundle, line.id, target);
+      const open = view && openStops(view).some((s) => s.chapter === event.chapter);
+      return (open && enterChapter(state, bundle, event.chapter)) || { state, commands: [] };
     }
   }
 }

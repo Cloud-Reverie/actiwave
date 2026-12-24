@@ -15,7 +15,7 @@ export {
   type RoutePagePreviewProps,
 } from "./preview";
 export { makePlayerStyles } from "./player-styles";
-export { createLocalStorageSaveStorage, progressKeyOf, type SaveStorage } from "./save";
+export { createLocalStorageSaveStorage, createMemorySaveStorage, progressKeyOf, type SaveStorage } from "./save";
 export { type PlayerLocale } from "./i18n";
 export { type PlayTelemetryEvent, type PlayTelemetryType } from "./telemetry";
 

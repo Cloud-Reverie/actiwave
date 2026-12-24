@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { applyBundleLocalization, localeOf, type PlayBundle } from "@actiwave/runtime-core";
 import { ActiwavePlayer } from "./player";
+import { createMemorySaveStorage } from "./save";
 
 /** 原文中文、带英文叠加层的作品(ADR-074) */
 function bundle(): PlayBundle {
@@ -30,5 +31,18 @@ describe("播放器内容语言(ADR-074)", () => {
   it("作品没有这种语言:显示原文", () => {
     const { languages: _l, locales: _o, ...plain } = bundle();
     expect(textOf(renderToStaticMarkup(<ActiwavePlayer bundle={plain} locale="en" />))).toContain("灯市");
+  });
+});
+
+describe("从某一章开始的试玩(ADR-097)", () => {
+  const beat = { id: "b", durationMs: 1000, description: "", shotSize: "中景" as const, cameraMove: "固定" as const, lighting: "", narration: "灯会散了。", dialogue: [], sfx: "" };
+  const playable = (): PlayBundle => ({ ...bundle(), shots: { s1: { id: "s1", beats: [beat], choices: [], effects: [] } } });
+  const at = (shot: string) => ({ schemaVersion: 1 as const, storylineId: "main", vars: {}, position: { shot, beatIndex: 0 }, phase: "beat" as const });
+
+  it("打开就是那一幕,不出标题画面;那一幕已经不在了就照常从标题画面开始", () => {
+    const html = textOf(renderToStaticMarkup(<ActiwavePlayer bundle={playable()} startAt={at("s1")} saveStorage={createMemorySaveStorage()} />));
+    expect(html).toContain("灯会散了。");
+    expect(html).not.toContain("开始游戏");
+    expect(textOf(renderToStaticMarkup(<ActiwavePlayer bundle={playable()} startAt={at("gone")} />))).toContain("开始游戏");
   });
 });

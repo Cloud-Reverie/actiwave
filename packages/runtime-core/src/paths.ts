@@ -15,8 +15,8 @@ import {
   applyVarEffects,
   askedKey,
   askedOf,
-  endsChapter,
   evalCondition,
+  leavesByRoute,
   newGame,
   nodeOfShot,
   optionOpen,
@@ -160,6 +160,24 @@ export interface StopCoverage {
   entered: number;
   /** 轮到它时,开启条件用到的变量可能是多少 */
   vars: Record<string, VarSpan>;
+  /** 不去这一章会少什么;没算完时没有 */
+  loss?: StopLoss;
+}
+
+/** 不去一章,后面会少什么:每种选法都算过,只有去过它才会有的 */
+export interface StopLoss {
+  /** 谁都会经过这里:不来就走不到任何结局 */
+  must?: true;
+  /** 去不了的章 */
+  chapters: string[];
+  /** 一直打不开的选项;hidden = 玩家连看都看不到 */
+  options: Array<{ shot: string; cardId: string; optionId: string; label: string; hidden?: true }>;
+  /** 走不到的剧情:从 from 那一幕分出去的几幕 */
+  scenes: Array<{ from?: string; shots: string[] }>;
+  /** 走不到的结局 */
+  endings: string[];
+  /** 这一章会改、别的章会用到的变量 */
+  helps: string[];
 }
 
 /** 一章走完却一章都去不了:停在 chapter 之后,那几处(locked)的条件都没到 */
@@ -201,7 +219,7 @@ export interface PathOptions {
 
 // ---------- 后面还会读到哪些变量 ----------
 
-function readVars(cond: Condition | undefined, into: Set<string>): void {
+export function readVars(cond: Condition | undefined, into: Set<string>): void {
   if (!cond) return;
   for (const c of cond.all ?? []) readVars(c, into);
   for (const c of cond.any ?? []) readVars(c, into);
@@ -251,7 +269,7 @@ function liveness(bundle: PlayBundle, line: PlayStoryline): { reads: Map<string,
 
 const MAX_VALUES = 24;
 
-class Span {
+export class Span {
   values = new Set<VarValue>();
   min?: number;
   max?: number;
@@ -373,7 +391,7 @@ export function analyzePaths(bundle: PlayBundle, opts: PathOptions = {}): PathRe
   );
   const optionOf = new Map(options.map((o) => [`${o.shot}/${o.cardId}/${o.optionId}`, o]));
   const stops = bundle.storylines.flatMap((line) =>
-    (line.route?.stops ?? []).map((s) => ({ storylineId: line.id, chapter: s.chapter, conditional: !!s.condition, ready: 0, open: 0, entered: 0, spans: new Map() as Spans })),
+    (line.route?.stops ?? []).map((s) => ({ storylineId: line.id, chapter: s.chapter, conditional: !!s.condition, ready: 0, open: 0, entered: 0, spans: new Map() as Spans, loss: undefined as StopLoss | undefined })),
   );
   const stopOf = new Map(stops.map((s) => [`${s.storylineId}|${s.chapter}`, s]));
   const stalls: Array<Omit<RouteStall, "vars"> & { spans: Spans }> = [];
@@ -440,10 +458,8 @@ export function analyzePaths(bundle: PlayBundle, opts: PathOptions = {}): PathRe
   const leave = (before: EngineState, vars: Record<string, VarValue>): string | undefined => {
     const line = before.storylineId ? lines.get(before.storylineId) : undefined;
     const node = line && before.position ? nodeOfShot(line, before.position.shot) : undefined;
-    if (!line || !node || node.kind === "ending") return undefined;
+    if (!line || !node || node.kind === "ending" || leavesByRoute(bundle, line, before.position!.shot, vars)) return undefined;
     const edge = pickEdge(line, node.id, vars);
-    const target = edge ? nodeShot(line, edge.to) : undefined;
-    if (line.route && (!edge || (target && endsChapter(bundle, line, before.position!.shot, edge, target)))) return undefined;
     return edge ? `${line.id}#${line.graph.edges.indexOf(edge)}` : undefined;
   };
 
@@ -730,6 +746,13 @@ export function analyzePaths(bundle: PlayBundle, opts: PathOptions = {}): PathRe
     return routeView(at, free)?.stops.some((x) => x.chapter === chapter && x.state === "open") ?? false;
   }
 
+  if (!truncated)
+    for (const line of bundle.storylines) {
+      if (!line.route) continue;
+      const all = reachWithout(graph, bundle, line);
+      for (const stop of stops) if (stop.storylineId === line.id && all.chapters.has(stop.chapter)) stop.loss = lossOf(bundle, line, stop.chapter, all, reachWithout(graph, bundle, line, stop.chapter));
+    }
+
   // ---- 选了以后还能走到哪些结局 ----
   const optionReach = reachOfOptions(graph, topo);
 
@@ -832,9 +855,116 @@ export function analyzePaths(bundle: PlayBundle, opts: PathOptions = {}): PathRe
     nodes: nodeCover,
     options,
     optionReach,
-    stops: stops.map(({ spans, ...s }) => ({ ...s, vars: spansJson(spans) })),
+    stops: stops.map(({ spans, loss, ...s }) => ({ ...s, vars: spansJson(spans), ...(loss ? { loss } : {}) })),
     stalls: stalls.map(({ spans, ...s }) => ({ ...s, vars: spansJson(spans) })),
   };
+}
+
+/** 一条线上走得到的东西 */
+interface Reached {
+  chapters: Set<string>;
+  /** 走到过的分镜,和是从哪一幕、选哪个选项过去的 */
+  shots: Map<string, Array<{ from?: string; option?: string }>>;
+  endings: Set<string>;
+  /** 弹出过的选择卡、能选的选项(键 askedKey / 加选项 id) */
+  cards: Set<string>;
+  options: Set<string>;
+}
+
+/** 这条线上走得到什么;给了 without 时,只算一次都没去过那一章的走法 */
+function reachWithout(graph: StateNode[], bundle: PlayBundle, line: PlayStoryline, without?: string): Reached {
+  const out: Reached = { chapters: new Set(), shots: new Map(), endings: new Set(), cards: new Set(), options: new Set() };
+  const seen = new Set([0]);
+  const stack = [0];
+  while (stack.length) {
+    const node = graph[stack.pop()!]!;
+    const s = node.state;
+    if (s.phase === "choices" && s.position) {
+      const shot = bundle.shots[s.position.shot]!;
+      const card = shot.choices.find((c) => c.id === s.pendingCardId);
+      if (card) {
+        const key = askedKey(shot.id, card.id);
+        out.cards.add(key);
+        for (const o of card.options) if (optionOpen(o, s.vars)) out.options.add(`${key}/${o.id}`);
+      }
+    }
+    for (const step of node.outs) {
+      const chapter = step.enters ? bundle.shots[step.enters]?.chapter : undefined;
+      if (without !== undefined && chapter === without) continue;
+      if (step.to !== undefined && graph[step.to]!.state.storylineId !== line.id) continue;
+      if (step.enters) {
+        const came = out.shots.get(step.enters) ?? [];
+        const option = step.choice?.kind === "option" ? `${askedKey(step.choice.shot!, step.choice.cardId!)}/${step.choice.optionId}` : undefined;
+        came.push({ ...(s.position ? { from: s.position.shot } : {}), ...(option ? { option } : {}) });
+        out.shots.set(step.enters, came);
+        if (chapter) out.chapters.add(chapter);
+      }
+      if (step.end?.outcome === "ending" && step.end.shot && s.storylineId === line.id) out.endings.add(step.end.shot);
+      if (step.to !== undefined && !seen.has(step.to)) {
+        seen.add(step.to);
+        stack.push(step.to);
+      }
+    }
+  }
+  return out;
+}
+
+function lossOf(bundle: PlayBundle, line: PlayStoryline, stop: string, all: Reached, rest: Reached): StopLoss {
+  const none: StopLoss = { chapters: [], options: [], scenes: [], endings: [], helps: [] };
+  if (all.endings.size > 0 && rest.endings.size === 0) return { ...none, must: true };
+  const chapterOf = (shot: string) => bundle.shots[shot]?.chapter;
+  const chapters = line.route!.stops.map((s) => s.chapter).filter((c) => c !== stop && all.chapters.has(c) && !rest.chapters.has(c));
+  const gone = new Set([stop, ...chapters]);
+  const elsewhere = (shot: string) => !gone.has(chapterOf(shot) ?? "");
+  const endings = [...all.endings].filter((e) => !rest.endings.has(e) && chapterOf(e) !== stop);
+  // 选择卡弹得出来、那个选项却一次都选不了的
+  const options = line.graph.nodes.flatMap((n) =>
+    n.kind === "start" || !elsewhere(n.shot)
+      ? []
+      : (bundle.shots[n.shot]?.choices ?? []).flatMap((card) => {
+          const key = askedKey(n.shot, card.id);
+          if (!rest.cards.has(key)) return [];
+          return card.options.flatMap((o) =>
+            all.options.has(`${key}/${o.id}`) && !rest.options.has(`${key}/${o.id}`)
+              ? [{ shot: n.shot, cardId: card.id, optionId: o.id, label: o.label, ...(o.lockedDisplay === "hide" ? { hidden: true as const } : {}) }]
+              : [],
+          );
+        }),
+  );
+  const shut = new Set(options.map((o) => `${askedKey(o.shot, o.cardId)}/${o.optionId}`));
+  // 走不到的幕按从哪一幕分出去合在一起;由锁住的选项通过去的、和结局本身,上面已经说过
+  const lost = new Set([...all.shots.keys()].filter((s) => elsewhere(s) && !rest.shots.has(s)));
+  const after = (shot: string) => [...all.shots].flatMap(([to, came]) => (lost.has(to) && came.some((c) => c.from === shot) ? [to] : []));
+  const told = new Set<string>();
+  const follow = (shot: string): string[] => {
+    if (told.has(shot)) return [];
+    told.add(shot);
+    return [shot, ...after(shot).flatMap(follow)];
+  };
+  const doors = [...lost].flatMap((shot) => (all.shots.get(shot) ?? []).filter((c) => !c.from || !lost.has(c.from)).map((c) => ({ shot, ...c })));
+  for (const d of doors) if (d.option && shut.has(d.option)) follow(d.shot);
+  const scenes = doors.flatMap((d) => {
+    const shots = follow(d.shot).filter((s) => !endings.includes(s));
+    return shots.length ? [{ ...(d.from ? { from: d.from } : {}), shots }] : [];
+  });
+  return { chapters, options, scenes, endings, helps: helpsOf(bundle, line, stop) };
+}
+
+/** 一章里会改、别的章会读到的变量 */
+function helpsOf(bundle: PlayBundle, line: PlayStoryline, stop: string): string[] {
+  const reads = new Set<string>();
+  const writes = new Set<string>();
+  for (const s of line.route!.stops) if (s.chapter !== stop) readVars(s.condition, reads);
+  const shotOf = new Map(line.graph.nodes.flatMap((n) => (n.kind === "start" ? [] : [[n.id, n.shot] as const])));
+  for (const shot of shotOf.values()) {
+    const def = bundle.shots[shot];
+    if (!def) continue;
+    const here = def.chapter === stop;
+    if (here) for (const f of [...def.effects, ...def.choices.flatMap((c) => c.options.flatMap((o) => o.effects))]) writes.add(varKeyOf(f.entity, f.key));
+    else for (const o of def.choices.flatMap((c) => c.options)) readVars(o.condition, reads);
+  }
+  for (const e of line.graph.edges) if (bundle.shots[shotOf.get(e.from) ?? ""]?.chapter !== stop) readVars(e.guard, reads);
+  return [...writes].filter((v) => reads.has(v));
 }
 
 /** 每个选项选了以后还能走到哪些结局(沿合并后的状态图往回传;绕圈的也算得到) */

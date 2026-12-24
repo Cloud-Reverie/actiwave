@@ -12,7 +12,7 @@ import {
 } from "@actiwave/api/react";
 import type { ProjectDetail, ProjectGraph } from "@actiwave/api";
 import { MAX_ROUTE_LINKS, routeProblems, startChapter, type ChapterRoute, type Graph } from "@actiwave/dsl";
-import { routePlayProblems, routeSummary } from "@actiwave/runtime-core";
+import { playFrom, routePlayProblems, routeSummary, routeWalker, type EngineState, type WalkStep } from "@actiwave/runtime-core";
 import { ScrollBackdrop, ScrollThemeScope } from "@actiwave/runtime-react/scroll";
 import { DEFAULT_THEME } from "@actiwave/theme";
 import { Panel, ReactFlowProvider } from "@xyflow/react";
@@ -31,12 +31,15 @@ import { useAssistantFocus } from "@/lib/assistant-focus";
 import { useFormFactor } from "@/lib/form-factor";
 import { islandFrameProps } from "@/lib/island-theme";
 import { usePathReport } from "@/lib/path-report";
+import { setPlayFrom } from "@/lib/play-from";
 import { countOf } from "@/lib/play-problems";
+import { PlayFromDialog } from "./play-from";
 import { RouteExample } from "./route-example";
 import { patchMap } from "./route-look";
 import { RouteLookEditor } from "./route-look-editor";
 import { PANEL_ROOM, RouteStage, linkId, type Picked } from "./route-stage";
-import type { RouteFlowContextValue } from "./route-flow";
+import type { RouteFlowContextValue, WalkMark } from "./route-flow";
+import { WalkFoot, WalkPanel } from "./route-walk-panel";
 import { StopPanel, stopSubtitle, type StopPanelProps } from "./stop-panel";
 import {
   conditionBadge,
@@ -56,6 +59,7 @@ import {
   type StopCard,
 } from "./route-view";
 import { useRouteDraft, type RouteSaveState } from "./use-route-draft";
+import { keepSteps, walkBadge, walkedLinks } from "./walk-view";
 
 /** 画布窄过这个宽度,设置面板改成从右边滑出 */
 const DOCK_MIN = 1000;
@@ -128,6 +132,10 @@ function RouteEditor({ projectId, line, lineTitle, backdropUrl, project, data, i
   const [note, setNote] = useState<string | null>(null);
   const [lookOpen, setLookOpen] = useState(false);
   const [exampleOpen, setExampleOpen] = useState(false);
+  /** 正在走一遍:走过的几步;null = 没在走 */
+  const [walkSteps, setWalkSteps] = useState<WalkStep[] | null>(null);
+  /** 从哪一章开始试玩的那个框 */
+  const [startAt, setStartAt] = useState<string | null>(null);
   /** 刚从资产库挑的图,接口还没给地址 */
   const [fresh, setFresh] = useState<Record<string, string>>({});
   useEffect(() => {
@@ -147,6 +155,7 @@ function RouteEditor({ projectId, line, lineTitle, backdropUrl, project, data, i
   const cards = useMemo(() => new Map(stopCards(shown, ctx).map((c) => [c.chapter, c])), [shown, ctx]);
   const first = useMemo(() => startChapter(ctx.graph, shotLookup(ctx.shots)), [ctx]);
   const jumps = useMemo(() => (on ? jumpLines(shown, ctx) : []), [on, shown, ctx]);
+  const shotTitle = useCallback((s: string) => ctx.shots.find((x) => x.id === s)?.title || s, [ctx.shots]);
   const chapterTitle = useCallback((c: string) => chapters.find((x) => x.id === c)?.title ?? "已删除的章", [chapters]);
 
   // ---------- 走不走得通 ----------
@@ -182,6 +191,34 @@ function RouteEditor({ projectId, line, lineTitle, backdropUrl, project, data, i
     [shown, cards, titleOf],
   );
 
+  // ---------- 走一遍、从某一章试玩 ----------
+  const walking = on && walkSteps !== null;
+  const walker = useMemo(() => (on && playdata.data ? routeWalker(playdata.data, line) : null), [on, playdata.data, line]);
+  const walk = useMemo(() => (walker && walkSteps ? walker.walk(walkSteps) : null), [walker, walkSteps]);
+  const walkMarks = useMemo<RouteFlowContextValue["walk"]>(() => {
+    if (!walking) return undefined;
+    const vars = walk?.state.vars ?? {};
+    const marks = (walk?.stops ?? []).map((s): [string, WalkMark] => {
+      if (s.state === "visited") return [s.chapter, { tone: "visited", order: s.order }];
+      const badge = walk!.ending === undefined || s.state === "missed" ? walkBadge(s, vars, titleOf) : null;
+      return [s.chapter, badge ?? { tone: "far" }];
+    });
+    return { marks: new Map(marks), links: walk ? walkedLinks(walk.steps) : new Set() };
+  }, [walking, walk, titleOf]);
+  const goWalk = (chapter: string) => {
+    const mark = walkMarks?.marks.get(chapter);
+    if (mark?.tone === "open") return setWalkSteps([...keepSteps(walk!.steps, walker!.reads), { chapter }]);
+    if (mark && mark.tone !== "visited") setNote(`「${chapterTitle(chapter)}」现在还去不了。`);
+  };
+  const toggleWalk = () => {
+    setPicked(null);
+    setWalkSteps((s) => (s ? null : []));
+    // 面板占掉右边一块:整条路线重新放进看得见的地方
+    setFitKey((k) => k + 1);
+  };
+  const routeHref = `/create/projects/${projectId}/route?storyline=${encodeURIComponent(line)}`;
+  const play = (state: EngineState, label: string, chapter?: string) => router.push(setPlayFrom(projectId, { label, back: chapter ? `${routeHref}&chapter=${encodeURIComponent(chapter)}` : routeHref, state }));
+
   // ---------- 改 ----------
   const { change, undo } = draft;
   const link = useCallback(
@@ -215,11 +252,13 @@ function RouteEditor({ projectId, line, lineTitle, backdropUrl, project, data, i
   // Ctrl/⌘ Z 撤销;Esc 收起设置面板。正在打字时交给输入框自己
   const undoRef = useRef(undo);
   undoRef.current = undo;
+  const escRef = useRef(() => undefined as void);
+  escRef.current = () => (walking ? toggleWalk() : setPicked(null));
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
       if (e.defaultPrevented || el?.closest("input, textarea, [contenteditable=true], [role=dialog]")) return;
-      if (e.key === "Escape") setPicked(null);
+      if (e.key === "Escape") escRef.current();
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z" && undoRef.current) {
         e.preventDefault();
         undoRef.current();
@@ -230,7 +269,7 @@ function RouteEditor({ projectId, line, lineTitle, backdropUrl, project, data, i
   }, []);
 
   // ---------- 设置面板 ----------
-  const stopId = on && picked && "stop" in picked ? picked.stop : null;
+  const stopId = on && !walking && picked && "stop" in picked ? picked.stop : null;
   const stop = shown.stops.find((s) => s.chapter === stopId);
   const card = stop && cards.get(stop.chapter);
   useAssistantFocus({ storyline: { id: line, label: lineTitle }, chapter: card ? { id: card.chapter, label: card.title } : null });
@@ -256,13 +295,16 @@ function RouteEditor({ projectId, line, lineTitle, backdropUrl, project, data, i
           onLink: link,
           onUnlink: unlink,
           onOpenStop: (chapter) => setPicked({ stop: chapter }),
+          onPlayFrom: () => (stop.chapter === first ? router.push(`/create/projects/${projectId}/play`) : setStartAt(stop.chapter)),
+          canPlayFrom: walker !== null,
           onRemove: () => remove([stop.chapter]),
         }
       : null;
   const docked = !phone && width >= DOCK_MIN;
   // 面板停靠着时,两个浮岛只剩左边那一段可排
   const styling = on && lookOpen;
-  const narrow = width > 0 && width - (panel && docked ? PANEL_ROOM : 0) < NARROW_STAGE;
+  const sided = docked && (Boolean(panel) || walking);
+  const narrow = width > 0 && width - (sided ? PANEL_ROOM : 0) < NARROW_STAGE;
 
   // ---------- 岛 ----------
   const chaptersHref = `/create/projects/${projectId}/graph?panel=chapters&storyline=${encodeURIComponent(line)}`;
@@ -312,8 +354,35 @@ function RouteEditor({ projectId, line, lineTitle, backdropUrl, project, data, i
   );
   const openLook = () => {
     setPicked(null);
+    setWalkSteps(null);
     setLookOpen(true);
   };
+  const walkButton = <IslandButton icon="walk" label={phone ? undefined : "走一遍"} collapsible={!phone} on={walking} aria-label="走一遍" aria-pressed={walking} title="像玩家那样一章一章点着走，看能去哪、好感变成多少" onClick={toggleWalk} />;
+  const walkBody = walk ? (
+    <WalkPanel walker={walker!} walk={walk} cards={cards} titleOf={titleOf} shotTitle={shotTitle} onWalk={setWalkSteps} />
+  ) : (
+    <div className="route-panel-body">
+      {playdata.isPending || playdata.isFetching ? (
+        <p className="route-hint">正在读剧情…</p>
+      ) : (
+        <p className="route-hint">
+          故事还没接完，暂时走不了。<Link href={`/create/projects/${projectId}/play`}>看差在哪</Link>
+        </p>
+      )}
+    </div>
+  );
+  const walkFoot = walk && (
+    <WalkFoot
+      walk={walk}
+      walker={walker!}
+      onWalk={setWalkSteps}
+      onPlay={() => {
+        const state = playFrom(walk.state, playdata.data!);
+        const at = state.phase === "route" ? undefined : state.visitedChapters?.at(-1);
+        play(state, at ? chapterTitle(at) : "选下一章");
+      }}
+    />
+  );
   const closeLook = useCallback(() => setLookOpen(false), []);
   const look = styling && (
     <RouteLookEditor
@@ -334,7 +403,7 @@ function RouteEditor({ projectId, line, lineTitle, backdropUrl, project, data, i
       onClose={closeLook}
     />
   );
-  const flow = useMemo<RouteFlowContextValue>(() => ({ cards, badges: on ? badges : new Map(), bad, preview: !on, onUnlink: unlink }), [cards, badges, bad, on, unlink]);
+  const flow = useMemo<RouteFlowContextValue>(() => ({ cards, badges: on ? badges : new Map(), bad, preview: !on, ...(walkMarks ? { walk: walkMarks } : {}), onUnlink: unlink }), [cards, badges, bad, on, walkMarks, unlink]);
 
   const summary = report ? routeSummary(report, line) : null;
   const verdict = (
@@ -410,7 +479,7 @@ function RouteEditor({ projectId, line, lineTitle, backdropUrl, project, data, i
       </div>
       <div className="canvas-frame" {...islandFrameProps(theme)}>
         {!phone && !(styling && docked) && stackNav}
-        <ScrollThemeScope theme={theme} className={`graph-canvas scroll-stage route-stage${narrow ? " stage-narrow" : ""}${panel && docked ? " with-panel" : ""}${styling && docked ? " styling" : ""}`}>
+        <ScrollThemeScope theme={theme} className={`graph-canvas scroll-stage route-stage${narrow ? " stage-narrow" : ""}${sided ? " with-panel" : ""}${styling && docked ? " styling" : ""}`}>
           <ScrollBackdrop coverUrl={project.coverUrl} />
           {docked && look}
           {!draft.ready ? null : phone ? (
@@ -420,6 +489,7 @@ function RouteEditor({ projectId, line, lineTitle, backdropUrl, project, data, i
                   <Island className="route-phone-bar" role="toolbar" aria-label="章节路线">
                     {addMenu}
                     <IslandButton icon="image" label="选路页" aria-label="选路页样式" onClick={openLook} />
+                    {walkButton}
                     <IslandButton icon="undo" aria-label="撤销上一步" disabled={!undo} onClick={() => undo?.()} />
                     <IslandSep />
                     <SaveState state={draft.state} />
@@ -438,9 +508,9 @@ function RouteEditor({ projectId, line, lineTitle, backdropUrl, project, data, i
                 flow={flow}
                 jumps={jumps}
                 picked={picked}
-                panelOpen={Boolean(panel) && docked}
+                panelOpen={sided}
                 fitKey={fitKey}
-                onPick={setPicked}
+                onPick={(next) => (walking ? next && "stop" in next && goWalk(next.stop) : setPicked(next))}
                 onMove={(at) => change({ ...shown, stops: shown.stops.map((s) => ({ ...s, at: roundPoint(at.get(s.chapter)!) })) })}
                 onLink={link}
                 onDelete={(stops, links) => {
@@ -455,11 +525,12 @@ function RouteEditor({ projectId, line, lineTitle, backdropUrl, project, data, i
                     <Panel position="top-right">
                       <Island className="isl-edit" role="toolbar" aria-label="编辑">
                         <IslandButton icon="image" label="选路页样式" collapsible aria-label="选路页样式" title="玩家挑下一章时看到的页面：卡片还是地图、标题、背景图" onClick={openLook} />
+                        {walkButton}
                         <IslandSep />
                         {tools}
                       </Island>
                     </Panel>
-                    <Panel position="bottom-left">{verdict}</Panel>
+                    <Panel position="bottom-left">{walking ? <WalkLegend missed={walk?.stops.some((s) => s.state === "missed") ?? false} /> : verdict}</Panel>
                     <Panel position="bottom-right">
                       <ViewIsland onFit={() => setFitKey((k) => k + 1)} />
                     </Panel>
@@ -467,6 +538,21 @@ function RouteEditor({ projectId, line, lineTitle, backdropUrl, project, data, i
                 )}
               </RouteStage>
               {!on && intro}
+              {walking && docked && (
+                <aside className="route-panel" aria-label="走一遍">
+                  <header>
+                    <div>
+                      <h3>走一遍</h3>
+                      <small>点哪章就当玩家去了哪章</small>
+                    </div>
+                    <button type="button" className="route-icon-btn framed" aria-label="不走了" onClick={toggleWalk}>
+                      <IslandIcon name="close" size={16} />
+                    </button>
+                  </header>
+                  {walkBody}
+                  {walkFoot && <footer>{walkFoot}</footer>}
+                </aside>
+              )}
               {panel && docked && (
                 <aside className="route-panel" aria-label={`${card!.title}的设置`}>
                   <header>
@@ -512,8 +598,46 @@ function RouteEditor({ projectId, line, lineTitle, backdropUrl, project, data, i
       <SideSheet open={Boolean(panel) && !docked} title={card ? `${card.title} · ${stopSubtitle(stop!, card)}` : ""} guardChanges={false} onClose={() => setPicked(null)}>
         {panel && <StopPanel key={stop!.chapter} {...panel} />}
       </SideSheet>
+      <SideSheet open={walking && !docked} title="走一遍" guardChanges={false} onClose={() => setWalkSteps(null)}>
+        {walkBody}
+        {walkFoot && <div className="route-sheet-foot">{walkFoot}</div>}
+      </SideSheet>
+      {startAt && walker && playdata.data && (
+        <PlayFromDialog
+          key={startAt}
+          chapter={startAt}
+          walker={walker}
+          bundle={playdata.data}
+          cards={cards}
+          variables={project.variables}
+          titleOf={titleOf}
+          onPlay={(state) => play(state, chapterTitle(startAt), startAt)}
+          onClose={() => setStartAt(null)}
+        />
+      )}
       {!docked && look}
       {exampleOpen && <RouteExample onClose={() => setExampleOpen(false)} />}
+    </div>
+  );
+}
+
+/** 走一遍时左下角:图上各种颜色是什么意思 */
+function WalkLegend({ missed }: { missed: boolean }) {
+  return (
+    <div className="isl walk-legend">
+      {(
+        [
+          ["visited", "去过"],
+          ["open", "现在可以去"],
+          ["lock", "条件没到"],
+          ["far", missed ? "还没连到，或错过了" : "还没连到这里"],
+        ] as const
+      ).map(([tone, text]) => (
+        <span key={tone}>
+          <i className={tone} aria-hidden />
+          {text}
+        </span>
+      ))}
     </div>
   );
 }
