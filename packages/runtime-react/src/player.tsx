@@ -609,7 +609,7 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
     <SkinContext.Provider value={skinInfo}>
     <div style={s.root} data-aw-root="" lang={t.lang}>
       <TrackingRules />
-      {branding && screen !== "game" && screen !== "gallery" && (
+      {branding && screen !== "game" && screen !== "gallery" && screen !== "route" && (
         <div style={SYSTEM_STYLES.branding}>
           <div style={lightTheme ? SYSTEM_STYLES.brandingPlate : undefined}>{branding}</div>
         </div>
