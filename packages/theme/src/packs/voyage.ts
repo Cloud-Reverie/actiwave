@@ -67,6 +67,17 @@ export const voyagePack = definePack({
       { d: "M-7,0C-7,-5 -1,-5 0,0S7,5 7,0S1,-5 0,0S-7,5 -7,0", stroke: "primary", width: 1.2 },
     ],
   },
+  // 地图式选路页上玩家所在处：一艘鼓满帆的小帆船
+  player: {
+    vessel: {
+      shapes: [
+        { d: "M-22,5H22L16,14H-15Z", fill: "stage-bg", stroke: "primary", width: 1.5 },
+        { d: "M-6,5V-15M8,5V-12", stroke: "primary", width: 1.3 },
+        { d: "M-5,-14C4,-12 5,-3 -5,1ZM9,-11C17,-9 18,-2 9,2Z", fill: "ink" },
+        { d: "M-6,-15L-13,-12.5L-6,-10.5Z", fill: "accent" },
+      ],
+    },
+  },
   stage: voyageStage,
   // 摊开的海图：左栏菜单、贴底字幕条、横排选项，制图飘带按钮，面板是卷起的海图
   kit: { title: "menu", subtitle: "strip", choices: "row", button: "ribbon", panel: "scroll", ending: "seal" },

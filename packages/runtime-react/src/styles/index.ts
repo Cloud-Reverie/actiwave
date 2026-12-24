@@ -7,6 +7,7 @@
  */
 import type { PlayerTokens } from "@actiwave/theme";
 import { baseStyles } from "./base";
+import { chartCompact, chartStyles } from "./chart";
 import { choicesCompact, choicesStyles } from "./choices";
 import { codexCompact, codexStyles } from "./codex";
 import { endCompact, endStyles } from "./end";
@@ -26,7 +27,7 @@ export { mergeStyles, styleKit, type StyleKit, type Styles } from "./kit";
 export { SYSTEM_STYLES } from "./system";
 export { scriptLang, track, TrackingRules } from "./tracking";
 
-const PAGES = [baseStyles, titleStyles, menuStyles, stageStyles, subtitleStyles, choicesStyles, selectStyles, endStyles, recapStyles, routeStyles, galleryStyles, settingsStyles, codexStyles];
+const PAGES = [baseStyles, titleStyles, menuStyles, stageStyles, subtitleStyles, choicesStyles, selectStyles, endStyles, recapStyles, routeStyles, chartStyles, galleryStyles, settingsStyles, codexStyles];
 
 export function makePlayerStyles(t: PlayerTokens): Styles {
   const kit = styleKit(t);
@@ -43,6 +44,7 @@ export const compactOverrides: Styles = withLocaleTracking({
   ...endCompact,
   ...recapCompact,
   ...routeCompact,
+  ...chartCompact,
   ...settingsCompact,
   ...codexCompact,
 });

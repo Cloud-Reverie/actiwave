@@ -7,7 +7,7 @@ import type { Styles } from "../styles";
 import { useS } from "../styles-context";
 import { PlayerButton } from "./button";
 import { CATEGORY_LABEL } from "./codex";
-import { RouteGem } from "./route";
+import { RouteGem } from "./route-parts";
 import { EchoAvatar, EchoVoiceButton, useVoiceToggle } from "./echoes";
 import { PlayerPanel } from "./panel";
 import { PlayerKitContext, usePlayerKit, useScreenLayout, type LayoutRegistry } from "./registry";

@@ -1,4 +1,4 @@
-import type { PlayBeat, PlayBundle, PlayShot } from "@actiwave/runtime-core";
+import type { MapSpot, PlayBeat, PlayBundle, PlayRouteStop, PlayShot, RouteLeg } from "@actiwave/runtime-core";
 import type { ThemeSpec } from "@actiwave/theme";
 
 /**
@@ -20,7 +20,32 @@ const PICTURES: Record<string, string> = {
   atlantis: art("#2f8f95", "#062427", `<g fill="#0f4a4c"><rect x="420" y="330" width="40" height="260"/><rect x="560" y="330" width="40" height="260"/><rect x="700" y="330" width="40" height="260"/><rect x="840" y="330" width="40" height="260"/><path d="M380,330L650,200L920,330Z"/></g>`),
 };
 
-export function labRouteBundle(options: { theme?: ThemeSpec; pics?: string; title?: string } = {}): PlayBundle {
+/** 各处在鹦鹉螺主题航海图上的位置：日本以东、克雷斯波岛、瓦尼科罗岛、锡兰、大西洋。图书室就在船上，不放上图 */
+const SPOTS: Record<string, MapSpot> = { a: { x: 0.7, y: 0.359 }, b: { x: 0.912, y: 0.338 }, c: { x: 0.815, y: 0.655 }, d: { x: 0.478, y: 0.517 }, e: { x: 0.11, y: 0.332 } };
+/** 过马六甲、过托雷斯海峡、过红海与地中海的几个弯折点 */
+const MALACCA: Array<[number, number]> = [[0.638, 0.435], [0.587, 0.547], [0.57, 0.564], [0.544, 0.532], [0.49, 0.541]];
+const RED_SEA: Array<[number, number]> = [[0.377, 0.484], [0.337, 0.478], [0.306, 0.384], [0.269, 0.329], [0.188, 0.291], [0.135, 0.322]];
+const TORRES: Array<[number, number]> = [[0.735, 0.657], [0.685, 0.644], [0.588, 0.642], [0.542, 0.598]];
+const leg = (from: string, to: string, via: Array<[number, number]>): RouteLeg => ({ from, to, via: via.map(([x, y]) => ({ x, y })) });
+const LEGS: RouteLeg[] = [
+  leg("a", "b", [[0.758, 0.327], [0.838, 0.31]]),
+  leg("b", "c", [[0.892, 0.478], [0.854, 0.581]]),
+  leg("a", "d", [[0.677, 0.405], ...MALACCA]),
+  leg("b", "d", [[0.85, 0.401], [0.72, 0.43], ...MALACCA]),
+  leg("c", "d", TORRES),
+  leg("c", "e", [[0.685, 0.644], [0.542, 0.598], ...RED_SEA]),
+  leg("d", "e", RED_SEA),
+];
+
+export interface LabRouteOptions {
+  theme?: ThemeSpec;
+  pics?: string;
+  title?: string;
+  /** 地图式选路页；给网址时用它当底图，否则用主题自带的 */
+  map?: true | string;
+}
+
+export function labRouteBundle(options: LabRouteOptions = {}): PlayBundle {
   const pic = (name: string) => (options.pics ? `${options.pics}/${name}.jpg` : PICTURES[name]!);
   const beat = (id: string, description: string, dialogue: PlayBeat["dialogue"] = []): PlayBeat => ({ id, durationMs: 6000, description, shotSize: "中景", cameraMove: "固定", lighting: "", dialogue, sfx: "" });
   const shot = (id: string, chapter: string, scene: string, title: string, beats: PlayBeat[], extra: Partial<PlayShot> = {}): PlayShot => ({
@@ -61,7 +86,8 @@ export function labRouteBundle(options: { theme?: ThemeSpec; pics?: string; titl
           { chapter: "d", entry: "d1", pictureUrl: pic("pearl"), teaser: "天不亮，采珠人就要下水了。" },
           { chapter: "e", entry: "e1", pictureUrl: pic("atlantis"), teaser: "夜里，尼莫一个人往海底的火光走去。" },
           { chapter: "lib", entry: "lib1", pictureUrl: pic("study"), teaser: "舱门关着，里面有翻书的声音。", condition: { var: "trust", op: "gte", value: 2 }, lockedHint: "尼莫还不够信任你" },
-        ],
+        ].map((stop) => (options.map && SPOTS[stop.chapter] ? { ...stop, spot: SPOTS[stop.chapter]! } : stop)) as PlayRouteStop[],
+        ...(options.map ? { map: { ...(options.map === true ? {} : { pictureUrl: options.map }), here: "鹦鹉螺号在这里", aside: "就在船上", legs: LEGS } } : {}),
         links: [
           { from: "a", to: "b" }, { from: "a", to: "d" }, { from: "a", to: "lib" }, { from: "b", to: "c" }, { from: "c", to: "e" }, { from: "d", to: "e" }, { from: "lib", to: "e" },
         ],

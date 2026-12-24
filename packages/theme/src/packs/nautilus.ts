@@ -151,6 +151,15 @@ export const nautilusPack = definePack({
     tab: { normal: "tab/normal.webp", active: "tab/active.webp", size: [176, 112], slice: [32, 24, 32, 24] },
     controlIcons: { sound: "icons/sound.webp", soundOff: "icons/sound-off.webp", gallery: "icons/gallery-small.webp", codex: "icons/codex-small.webp", close: "icons/close.webp" },
     backdrop: { landscape: "backdrop/landscape.webp", portrait: "backdrop/portrait.webp" },
+    chart: { zh: "map/zh.webp", en: "map/en.webp" },
+    vessel: {
+      shapes: [
+        { d: "M-25,1C-20,-6 -6,-8 6,-8C17,-8 25,-4 29,0C25,5 17,8 6,8C-6,8 -20,7 -25,1Z", fill: "stage-bg", stroke: "primary", width: 1.5 },
+        { d: "M-3,-8L0,-14H9L11,-8Z", fill: "stage-bg", stroke: "primary", width: 1.3 },
+        { d: "M-24,1L-32,-7V9Z", fill: "primary" },
+        { d: circle(17, -1, 2.9) + circle(7, -1, 1.6) + circle(1, -1, 1.6), fill: "ink" },
+      ],
+    },
     scenery: deepseaScenery,
     // 结局页背景：一扇大舷窗，外圈十六颗菱形饰钉
     endingMotif: {

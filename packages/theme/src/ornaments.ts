@@ -118,6 +118,10 @@ export interface PlayerGraphics {
   tab?: { normal: string; active: string; size: [number, number]; slice: [number, number, number, number] };
   /** 游戏内控制条与关闭钮的小图标（ADR-072 补充），正方形透明底；设置图标借用 roundButton.icons.settings */
   controlIcons?: { sound: string; soundOff: string; gallery: string; codex: string; close: string };
+  /** 地图式选路页自带的底图（ADR-097）：16:9，图上有地名，所以中英文界面各一张；作品没配底图时用它 */
+  chart?: { zh: string; en: string };
+  /** 地图式选路页上玩家所在处的小图（ADR-097）：朝右，以中心为原点，约 60 × 30；没有时画一颗菱形 */
+  vessel?: Glyph;
 }
 
 export interface SceneryGraphics {
@@ -344,7 +348,7 @@ export function packAssetKey(pack: Pick<OrnamentPack, "id" | "version">, rel: st
 export function packAssetFiles(pack: OrnamentPack): string[] {
   const pl = pack.player;
   if (!pl) return [];
-  const { backdrop: b, plate: p, menuIcons: i, roundButton: r, progress: g, panelFrame: f, seal: e, portraitFrame: o, slider: k, chip: c, tab: t, controlIcons: n } = pl;
+  const { backdrop: b, plate: p, menuIcons: i, roundButton: r, progress: g, panelFrame: f, seal: e, portraitFrame: o, slider: k, chip: c, tab: t, controlIcons: n, chart: m } = pl;
   return [
     ...(b ? [b.landscape, b.portrait] : []),
     ...(p ? [p.normal, p.active, ...(p.primary ? [p.primary.file] : [])] : []),
@@ -358,5 +362,6 @@ export function packAssetFiles(pack: OrnamentPack): string[] {
     ...(c ? [c.normal, c.active] : []),
     ...(t ? [t.normal, t.active] : []),
     ...(n ? [n.sound, n.soundOff, n.gallery, n.codex, n.close] : []),
+    ...(m ? [m.zh, m.en] : []),
   ];
 }

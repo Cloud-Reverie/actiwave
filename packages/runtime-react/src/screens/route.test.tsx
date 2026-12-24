@@ -13,20 +13,22 @@ import { SkinContext, StylesContext } from "../styles-context";
 import { screenOfPhase, viewOf } from "../view";
 import { emptyProgress } from "@actiwave/runtime-core";
 import { PlayerKitContext } from "./registry";
-import { RouteScreen, type RouteScreenProps } from "./route";
+import { RouteScreen } from "./route";
+import type { RouteScreenProps } from "./route-parts";
 
 const bundle = labRouteBundle();
+const charted = labRouteBundle({ map: "/chart.webp" });
 const noop = () => undefined;
 const A = { type: "ADVANCE" } as const;
 const C = { type: "CONTINUE" } as const;
 const go = (chapter: string) => ({ type: "SELECT_CHAPTER", chapter }) as const;
 
-function play(events: EngineEvent[]) {
-  let step = newGame(bundle);
-  for (const e of events) step = transition(step.state, e, bundle);
+function play(events: EngineEvent[], on = bundle) {
+  let step = newGame(on);
+  for (const e of events) step = transition(step.state, e, on);
   return step;
 }
-const routeAt = (events: EngineEvent[]) => play(events).commands[0] as RouteCommand;
+const routeAt = (events: EngineEvent[], on = bundle) => play(events, on).commands[0] as RouteCommand;
 
 function render(props: Partial<RouteScreenProps> & { cmd: RouteCommand }, over: { theme?: string; locale?: "zh" | "en"; compact?: boolean } = {}) {
   const theme = normalizeTheme(getPreset(over.theme ?? "tang")!.theme);
@@ -106,5 +108,47 @@ describe("回廊与探索度算上选路页能去的章（ADR-097）", () => {
     expect(scroll.exits.map((x) => x.chapterId)).toEqual(["b", "d", "lib"]);
     // 出口连线对应走过的连线键（回放点、进度里记的就是它）
     expect([...scroll.origin.values()].flat()).toContain("n_a1->n_b1");
+  });
+});
+
+describe("地图式选路页（ADR-097）", () => {
+  const jump = { type: "SELECT_OPTION", optionId: "jump" } as const;
+  const mapAt = (events: EngineEvent[]) => routeAt(events, charted);
+  const lines = (html: string) => [...html.matchAll(/data-chart-line="(\w+)"/g)].map((m) => m[1]);
+
+  it("放上图的画在图上，没放的收在角落；还没连到的只画问号，不给名字", () => {
+    const html = render({ cmd: mapAt([A, C]) });
+    expect(html).toContain('data-route-look="map"');
+    expect(html).toContain('src="/chart.webp"');
+    expect(cards(html)).toEqual(["a:visited", "b:open", "c:ahead", "d:open", "e:ahead", "lib:locked"]);
+    expect(html).toContain("鹦鹉螺号在这里");
+    expect(html).toMatch(/就在船上.*尼莫的图书室.*尼莫还不够信任你/);
+    expect(html).not.toContain("瓦尼科罗沉船");
+    expect(html).not.toContain("亚特兰蒂斯");
+    // 从现在的位置到两处能去的地方各一条虚线，还没有走过的路
+    expect(lines(html)).toEqual(["open", "open"]);
+  });
+
+  it("走过的路连成实线；作者关掉以后不画，问号也可以不露", () => {
+    const cmd = mapAt([A, C, go("d"), A, jump, A, C]);
+    expect(lines(render({ cmd }))).toEqual(["open", "open", "walked"]);
+    expect(render({ cmd })).toMatch(/登上鹦鹉螺.*去过/);
+    const quiet = render({ cmd: { ...cmd, map: { ...cmd.map, trail: false, ahead: false } } });
+    expect(lines(quiet)).toEqual(["open", "open"]);
+    expect(cards(quiet)).not.toContain("c:ahead");
+  });
+
+  it("这一局去不了的划掉", () => {
+    const cmd = mapAt([A, C]);
+    const html = render({ cmd: { ...cmd, stops: cmd.stops.map((x) => (x.chapter === "b" ? { ...x, state: "missed" as const } : x)) } });
+    expect(html).toContain("<s>克雷斯波海底森林</s>");
+    expect(html).toContain("这一局去不了了");
+  });
+
+  it("没有底图：主题自带航海图的用主题的，都没有时退回卡片", () => {
+    const { pictureUrl: _p, ...map } = charted.storylines[0]!.route!.map!;
+    const cmd = { ...mapAt([A, C]), map };
+    expect(render({ cmd })).toContain("data-route-walked");
+    expect(render({ cmd })).not.toContain("data-route-look");
   });
 });

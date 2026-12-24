@@ -9,3 +9,4 @@ export * from "./paths";
 export * from "./play-check";
 export * from "./codex";
 export * from "./localize";
+export type { MapSpot, RouteLeg } from "@actiwave/dsl";
