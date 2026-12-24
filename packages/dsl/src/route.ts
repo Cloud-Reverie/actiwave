@@ -127,47 +127,60 @@ const MAX_ARRIVAL_STATES = 5_000;
  */
 export function routeArrivals(route: RouteShape, first: string | undefined): Map<string, RouteArrival> {
   const order = route.stops.map((s) => s.chapter);
-  const seen = new Map<string, { from: Set<string>; every: Set<string>; some: Set<string> }>();
   if (!first || !order.includes(first)) return new Map();
   const { before } = routeNeighbors(route);
+  // 去过哪几章记成一串二进制位,一章一位:状态多的时候比集合快得多
+  const bit = new Map(order.map((c, i) => [c, 1n << BigInt(i)]));
+  const maskOf = (chapters: Iterable<string>) => [...chapters].reduce((m, c) => m | (bit.get(c) ?? 0n), 0n);
+  const listOf = (mask: bigint) => order.filter((c) => mask & bit.get(c)!);
   const upstream = new Map(order.map((c) => [c, routeUpstream(route, c)]));
-  const need = new Map(route.stops.map((s) => [s.chapter, stopNeed(s, before.get(s.chapter)!.length)]));
-  // 和 stopProgress 的 ready 一样,先算好各站的前后省得每一步重算
-  const ready = (visited: ReadonlySet<string>) =>
-    order.filter((c) => {
-      if (visited.has(c) || order.some((v) => visited.has(v) && upstream.get(v)!.has(c))) return false;
-      const done = before.get(c)!.filter((b) => visited.has(b)).length;
-      return done > 0 && done >= need.get(c)!;
-    });
-  const states = new Set<string>();
-  const queue: Array<{ visited: ReadonlySet<string>; last: string }> = [{ visited: new Set([first]), last: first }];
+  const stops = route.stops.map((s) => {
+    const prev = before.get(s.chapter)!;
+    const need = stopNeed(s, prev.length);
+    const all = maskOf(prev);
+    const prevBits = prev.map((p) => bit.get(p)!);
+    return {
+      self: bit.get(s.chapter)!,
+      // 去过它自己,或去过排在它后面的,就不能再去了
+      closed: bit.get(s.chapter)! | maskOf(order.filter((c) => upstream.get(c)!.has(s.chapter))),
+      opened: (visited: bigint) =>
+        need <= 1 ? (visited & all) !== 0n : need === prev.length ? (visited & all) === all : prevBits.filter((p) => visited & p).length >= need,
+    };
+  });
+  const start = bit.get(first)!;
+  const seen = new Map<bigint, { from: bigint; every: bigint; some: bigint }>([[start, { from: 0n, every: 0n, some: 0n }]]);
+  // 一层一层往下走,每层多去一章:去过哪几章 → 最后去的可能是哪几章
+  let level = new Map<bigint, bigint>([[start, start]]);
+  let states = 0;
   let truncated = false;
-  seen.set(first, { from: new Set(), every: new Set(), some: new Set() });
-  while (queue.length) {
-    const { visited, last } = queue.pop()!;
-    const key = `${last}<${order.filter((c) => visited.has(c)).join()}`;
-    if (states.has(key)) continue;
-    if (states.size >= MAX_ARRIVAL_STATES) { truncated = true; break; }
-    states.add(key);
-    for (const chapter of ready(visited)) {
-      const at = seen.get(chapter);
-      if (!at) seen.set(chapter, { from: new Set([last]), every: new Set(visited), some: new Set(visited) });
-      else {
-        at.from.add(last);
-        for (const c of at.every) if (!visited.has(c)) at.every.delete(c);
-        for (const c of visited) at.some.add(c);
+  while (level.size && !truncated) {
+    const next = new Map<bigint, bigint>();
+    for (const [visited, last] of level) {
+      if (++states > MAX_ARRIVAL_STATES) { truncated = true; break; }
+      for (const { self, closed, opened } of stops) {
+        if (visited & closed || !opened(visited)) continue;
+        const at = seen.get(self);
+        if (!at) seen.set(self, { from: last, every: visited, some: visited });
+        else {
+          at.from |= last;
+          at.every &= visited;
+          at.some |= visited;
+        }
+        next.set(visited | self, (next.get(visited | self) ?? 0n) | self);
       }
-      queue.push({ visited: new Set([...visited, chapter]), last: chapter });
     }
+    level = next;
   }
-  return new Map([...seen].map(([chapter, at]): [string, RouteArrival] => {
-    if (truncated && chapter !== first) {
-      const open = order.filter((c) => c !== chapter && !upstream.get(c)!.has(chapter));
-      return [chapter, { from: open, sure: [first], maybe: open.filter((c) => c !== first) }];
-    }
-    const sure = order.filter((c) => at.every.has(c));
-    return [chapter, { from: order.filter((c) => at.from.has(c)), sure, maybe: order.filter((c) => at.some.has(c) && !at.every.has(c)) }];
-  }));
+  if (truncated)
+    return new Map(
+      order.flatMap((chapter): Array<[string, RouteArrival]> => {
+        if (chapter === first) return [[chapter, { from: [], sure: [], maybe: [] }]];
+        if (!upstream.get(chapter)!.has(first)) return [];
+        const open = order.filter((c) => c !== chapter && !upstream.get(c)!.has(chapter));
+        return [[chapter, { from: open, sure: [first], maybe: open.filter((c) => c !== first) }]];
+      }),
+    );
+  return new Map([...seen].map(([self, at]): [string, RouteArrival] => [listOf(self)[0]!, { from: listOf(at.from), sure: listOf(at.every), maybe: listOf(at.some & ~at.every) }]));
 }
 
 /** 路线上绕成圈的站(互相要求对方先走完),每个圈一组;没有圈为空 */

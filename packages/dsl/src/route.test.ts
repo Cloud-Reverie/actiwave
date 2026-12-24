@@ -74,7 +74,7 @@ describe("章节路线:开放、去过、错过", () => {
 
   it("并排的章很多、先后算不完时:不在它后面的都算可能去过,一秒内算完", () => {
     const many = Array.from({ length: 28 }, (_, i) => `p${i}`);
-    const wide: RouteShape = { stops: ["a", ...many, "z"].map((chapter) => ({ chapter })), links: many.flatMap((c) => [{ from: "a", to: c }, { from: c, to: "z" }]) };
+    const wide: RouteShape = { stops: ["a", ...many, "z"].map((chapter) => ({ chapter, ...(chapter === "z" ? { open: "all" as const } : {}) })), links: many.flatMap((c) => [{ from: "a", to: c }, { from: c, to: "z" }]) };
     const began = Date.now();
     const at = routeArrivals(wide, "a");
     expect(Date.now() - began).toBeLessThan(1000);
