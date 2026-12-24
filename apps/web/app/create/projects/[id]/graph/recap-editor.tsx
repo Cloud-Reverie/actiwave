@@ -101,7 +101,7 @@ export type RecapVoices = ReturnType<typeof useRecapVoices>;
 export function RecapEditor({
   projectId,
   chapter,
-  index,
+  heading,
   saved,
   entities,
   variables,
@@ -111,8 +111,8 @@ export function RecapEditor({
 }: {
   projectId: string;
   chapter: Chapter;
-  /** 章序(从 0 起) */
-  index: number;
+  /** 顶上怎么叫这一章(带不带第几章看这条线有没有章节路线) */
+  heading: string;
   /** 章节面板没有未保存的改动(配音与 AI 起草都按已保存的内容) */
   saved: boolean;
   entities: CodexEntityInfo[];
@@ -175,7 +175,7 @@ export function RecapEditor({
           ← 章节列表
         </button>
         <strong>
-          {chapterOrdinal(index + 1)}　{chapter.title} · 结算
+          {heading} · 结算
         </strong>
       </div>
       <p className="graph-panel-hint">

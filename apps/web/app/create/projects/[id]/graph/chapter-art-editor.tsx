@@ -26,15 +26,15 @@ function useAssetUrl(projectId: string, assetId: string | undefined): string | n
 export function ChapterArtEditor({
   projectId,
   chapter,
-  index,
+  heading,
   shots,
   onChange,
   onBack,
 }: {
   projectId: string;
   chapter: Chapter;
-  /** 章序(从 0 起) */
-  index: number;
+  /** 顶上怎么叫这一章(带不带第几章看这条线有没有章节路线) */
+  heading: string;
   /** 分支图接口的全作品分镜表(带所属章节与首帧) */
   shots: ShotSummary[];
   /** 改了卷首图或画卷背景(只带改了的那一项);值为 undefined = 去掉 */
@@ -63,7 +63,7 @@ export function ChapterArtEditor({
           ← 章节列表
         </button>
         <strong>
-          {chapterOrdinal(index + 1)}　{chapter.title} · 卷首图与背景
+          {heading} · 卷首图与背景
         </strong>
       </div>
 

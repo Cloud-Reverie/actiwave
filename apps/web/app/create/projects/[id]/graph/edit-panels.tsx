@@ -143,12 +143,15 @@ export function EditShotControls({
   shot,
   busy,
   chapters = [],
+  chapterName = chapterLabel,
   onSave,
 }: {
   shot: ShotSummary;
   busy: boolean;
   /** 作品的章节(ADR-064);没有章节时不显示选章 */
   chapters?: Chapter[];
+  /** 章怎么叫:打开了章节路线的线不写第几章 */
+  chapterName?: (index: number, title: string) => string;
   onSave: (title: string, intent: string, chapter?: string | null) => void;
 }) {
   const [title, setTitle] = useState(shot.title ?? "");
@@ -180,7 +183,7 @@ export function EditShotControls({
           <Select
             value={chapter}
             ariaLabel="所属章节"
-            options={[{ value: "", label: "未分章" }, ...chapters.map((c, i) => ({ value: c.id, label: chapterLabel(i, c.title) }))]}
+            options={[{ value: "", label: "未分章" }, ...chapters.map((c, i) => ({ value: c.id, label: chapterName(i, c.title) }))]}
             onChange={setChapter}
           />
         </label>

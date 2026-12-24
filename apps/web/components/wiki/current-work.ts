@@ -36,6 +36,8 @@ export function workLink(page: WorkPage, work: Pick<ProjectSummary, "id" | "titl
       return { href: `${base}/codex?type=character`, label: `打开${name}的人物` };
     case "graph":
       return { href: `${base}/graph`, label: `打开${name}的剧情` };
+    case "route":
+      return { href: `${base}/route`, label: `打开${name}的章节路线` };
     case "frames":
       return { href: `${base}/frames`, label: `打开${name}的画面与视频` };
     case "paths":

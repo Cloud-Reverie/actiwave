@@ -2063,6 +2063,7 @@ function ProjectGraphEditor({
                   onSaved={() => void refreshShots()}
                   onDirty={setChaptersDirty}
                   variables={variables}
+                  routed={marks !== null}
                 />
               )}
               {sidePanel === "backdrop" && (
@@ -2119,6 +2120,7 @@ function ProjectGraphEditor({
                       shot={shot}
                       busy={editingShot}
                       chapters={chapters}
+                      chapterName={chapterName}
                       onSave={saveShotEdit}
                     />
                   ) : null;

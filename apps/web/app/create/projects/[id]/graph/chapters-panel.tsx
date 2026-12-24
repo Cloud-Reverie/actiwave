@@ -41,6 +41,7 @@ export function ChaptersPanel({
   onSaved,
   onDirty,
   variables,
+  routed,
 }: {
   projectId: string;
   revision: number;
@@ -54,6 +55,8 @@ export function ChaptersPanel({
   onSaved: (project: ProjectDetail) => void;
   /** 面板里有没保存的改动(页面关面板时据此确认;面板保存后仍开着,不能用侧栏的输入即脏) */
   onDirty?: (dirty: boolean) => void;
+  /** 这条线打开了章节路线:先后由玩家选,不写第几章 */
+  routed: boolean;
 }) {
   const update = useCreatorUpdateProject();
   // 设定集:评语说话人与音色(只在章节面板打开时取)
@@ -154,6 +157,7 @@ export function ChaptersPanel({
     </>
   );
 
+  const headingOf = (i: number) => `${routed ? "" : `${chapterOrdinal(i + 1)}　`}${draft[i]!.title || "（未命名）"}`;
   const artIndex = artOf ? draft.findIndex((c) => c.id === artOf) : -1;
   const artChapter = artIndex >= 0 ? draft[artIndex] : undefined;
   if (artChapter) {
@@ -162,7 +166,7 @@ export function ChaptersPanel({
         <ChapterArtEditor
           projectId={projectId}
           chapter={artChapter}
-          index={artIndex}
+          heading={headingOf(artIndex)}
           shots={shots}
           onChange={(change) => patch(artChapter.id, change)}
           onBack={() => setArtOf(null)}
@@ -178,7 +182,7 @@ export function ChaptersPanel({
         <RecapEditor
           projectId={projectId}
           chapter={recapChapter}
-          index={recapIndex}
+          heading={headingOf(recapIndex)}
           saved={!dirty}
           entities={entities}
           variables={variables}
@@ -193,7 +197,10 @@ export function ChaptersPanel({
 
   return (
     <div className="chapters-panel">
-      <p className="graph-panel-hint">章节各条线共用，列表顺序就是章序；分镜在「编辑分镜」里选章（右键分镜卡）。</p>
+      <p className="graph-panel-hint">
+        {routed ? "章节各条线共用。这条线上先去哪一章由玩家选，在「章节路线」里接；这里的顺序只管列表和回廊怎么排。" : "章节各条线共用，列表顺序就是章序。"}
+        分镜在「编辑分镜」里选章（右键分镜卡）。
+      </p>
       {draft.length === 0 && <p className="graph-panel-hint dim">还没有章节。没有章节的作品不分卷、不出章节结算；建了章节后，发布前每条线走得到的分镜都要分好章。</p>}
       <ol className="chapters-list">
         {draft.map((c, i) => {
@@ -229,7 +236,7 @@ export function ChaptersPanel({
                 <span className="chapters-dot" aria-hidden="true" style={{ background: chapterColor(i) }} />
                 <button type="button" className="chapters-head" aria-expanded={expanded} onClick={() => setOpen(expanded ? null : c.id)}>
                   <strong>
-                    {chapterOrdinal(i + 1)}　{c.title || "（未命名）"}
+                    {headingOf(i)}
                   </strong>
                   <span>{savedIds.has(c.id) ? chapterSummary(c, shots) : "新建 · 保存后可分镜归章"}</span>
                 </button>

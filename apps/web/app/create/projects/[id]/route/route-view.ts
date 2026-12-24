@@ -2,12 +2,14 @@
  * 章节路线页怎么摆、怎么写(ADR-095):各站的位置、卡片上的字、开启条件的读法和够不够得到。纯函数,页面与测试共用。
  */
 import {
+  activeRoute,
   chapterExits,
   chapterShots,
   defaultRoute,
   directJumps,
   routeEntries,
   routeEntry,
+  routeGraph,
   routeNeighbors,
   routeUpstream,
   startChapter,
@@ -35,6 +37,11 @@ export const routeShot = (s: ShotSummary): RouteShot & { id: string } => ({ id: 
 export function shotLookup(shots: readonly ShotSummary[]): RouteShotOf {
   const byId = new Map(shots.map((s) => [s.id, routeShot(s)]));
   return (id) => byId.get(id);
+}
+
+/** 玩家实际走的图:打开了章节路线的,接到下一章的连线换成通往后面各站的;没打开的原样 */
+export function playedGraph(graph: Graph, shots: readonly ShotSummary[], route: ChapterRoute | null | undefined): Graph {
+  return routeGraph(graph, activeRoute(route), shotLookup(shots));
 }
 
 /**

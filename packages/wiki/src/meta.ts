@@ -52,7 +52,7 @@ export const WIKI_INDEX: readonly WikiMeta[] = [
   {
     slug: "playtest-and-edit", category: "start", title: "试玩和改剧情", updated: D,
     summary: "草稿随时能玩。玩到哪里不对，就回到剧情里改哪里。",
-    keywords: "预览 测试 修改 台词 选项 分支 大纲 画布 路径表 加分镜 改台词",
+    keywords: "预览 测试 修改 台词 选项 分支 大纲 列表 画布 章节路线 路径表 加分镜 改台词",
   },
   {
     slug: "publish-work", category: "start", title: "发布给别人玩", updated: D,
@@ -148,6 +148,11 @@ export const WIKI_INDEX: readonly WikiMeta[] = [
     slug: "story-not-connected", category: "faq", title: "试玩提示有地方没接好", updated: D,
     summary: "有分镜走不到、没有出路，或者条件写不通，照着提示逐处改就行。",
     keywords: "不能试玩 报错 没接完 走不到 死胡同 卡住 循环 校验",
+  },
+  {
+    slug: "player-picks-chapter", category: "faq", title: "怎么让玩家自己选下一章", updated: "2026-12-24",
+    summary: "在「剧情」的「章节路线」里把章接起来，玩家走完一章就能挑下一章去哪。",
+    keywords: "章节路线 选路 航线 地图 自由探索 先去哪 顺序 特殊章节 隐藏章节 好感度 解锁 开启条件 第几章",
   },
   {
     slug: "voice-and-music", category: "faq", title: "怎么加配音和背景音乐", updated: D,
