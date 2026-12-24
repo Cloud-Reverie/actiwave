@@ -21,7 +21,7 @@ import { and, asc, eq, max, sql } from "drizzle-orm";
 import { addUsage, runKernel, ZERO_USAGE, type CallEnd, type KernelEvent, type KernelHooks, type KernelMessage, type KernelOutcome, type KernelTool, type KernelUsage } from "@actiwave/assistant-kernel";
 import {
   applyMemo, askUserOutput, askUserSpec, assetListOutput, assetListSpec, boardAssetIds, buildOutsidePrompt, buildSystemPrompt, contextTokens, estimateTokens, l10nTranslateSpec, mediaGenerateSpec, memoOutput, memoSaveSpec, messageTokens, proposalOf, readActionRecord, resolveAssetQuery, resolveDraft, shotBoardEditSpec, shouldCompact, skillDraftSpec, stageDraft, stagedForMedia, tokensSince, viewHistory,
-  BOARD_TOOLS, EDIT_TOOLS, L10N_EDIT_TOOLS, L10N_READ_TOOLS, STRUCTURE_TOOLS, parseInput, READ_TOOLS, rebuildWork, runEdit, toJsonSchema, toolError, ToolInputError, voiceOfRun, wikiMissOutput, wikiMissSpec, wikiSearchOutput, wikiSearchSpec,
+  BATCH_TOOLS, BOARD_TOOLS, EDIT_TOOLS, L10N_EDIT_TOOLS, L10N_READ_TOOLS, STRUCTURE_TOOLS, VOICE_EDIT_TOOLS, VOICE_READ_TOOLS, parseInput, READ_TOOLS, rebuildWork, runEdit, toJsonSchema, toolError, ToolInputError, voiceOfRun, wikiMissOutput, wikiMissSpec, wikiSearchOutput, wikiSearchSpec,
   type EditState, type GenModels, type ShotBoardEditInput, type StagedChange, type ToolOutput, type ToolSpec, type TurnLimits, type WorkCopy,
 } from "@actiwave/assistant";
 import { formatPoints } from "@actiwave/db/price";
@@ -271,6 +271,7 @@ export class AssistantRunner {
     const base: WorkCopy = {
       project: snapshot.project, boards: snapshot.boards, ...(snapshot.l10n ? { l10n: snapshot.l10n } : {}),
       ...(snapshot.genDefaults ? { genDefaults: snapshot.genDefaults } : {}), ...(models ? { models } : {}),
+      sourceLang: snapshot.sourceLang, music: snapshot.music,
     };
     const pending = await this.changesets.pendingOf(run.threadId);
     let staged: StagedChange[] = [];
@@ -372,7 +373,7 @@ export class AssistantRunner {
    * 读类工具读工作副本;写类工具在工作副本上试跑并暂存。
    */
   private workTools(box: EditBox, track: Track, state: TurnState, run: typeof cAssistantRuns.$inferSelect, ctx: RunContext): KernelTool[] {
-    const read: KernelTool[] = [...READ_TOOLS, ...L10N_READ_TOOLS].map(({ spec, run: exec }) => ({
+    const read: KernelTool[] = [...READ_TOOLS, ...VOICE_READ_TOOLS, ...L10N_READ_TOOLS].map(({ spec, run: exec }) => ({
       name: spec.name,
       label: spec.label,
       description: spec.description,
@@ -407,7 +408,7 @@ export class AssistantRunner {
         return result(out);
       },
     };
-    const write: KernelTool[] = [...EDIT_TOOLS, ...BOARD_TOOLS, ...STRUCTURE_TOOLS, ...L10N_EDIT_TOOLS].map((tool) => ({
+    const write: KernelTool[] = [...EDIT_TOOLS, ...BATCH_TOOLS, ...VOICE_EDIT_TOOLS, ...BOARD_TOOLS, ...STRUCTURE_TOOLS, ...L10N_EDIT_TOOLS].map((tool) => ({
       name: tool.spec.name,
       label: tool.spec.label,
       description: tool.spec.description,

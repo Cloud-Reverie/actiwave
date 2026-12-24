@@ -4,13 +4,16 @@
  * 连带影响写在 notes 里:要重新配音的台词、会标「剧本已改」的视频提示词、删拍时一并清掉的画布板设置。
  */
 import { fieldSpec, PROJECT_FIELDS, type GraphOp, type ShotOp } from "@actiwave/canvas-model";
-import type { Beat, ChoiceCard, ChoiceOption, Condition, DialogueLine, Project, Shot, ShotEnding, VarEffect, VariableDecl } from "@actiwave/dsl";
-import { codexFieldSpec, newCodexCard, type CodexOp } from "./codex-ops";
+import { parseVoiceRef, type Beat, type ChoiceCard, type ChoiceOption, type Condition, type DialogueLine, type Project, type Shot, type ShotEnding, type VarEffect, type VariableDecl } from "@actiwave/dsl";
+import { codexFieldSpec, newCodexCard, VOICE_FIELD, type CodexOp } from "./codex-ops";
 import { shotDocOf, type StagedChange, type WorkCopy } from "./changeset";
 import { boardFieldText, nodeLabel } from "./board-view";
+import { bgmText, secondsText, TRANSITION_TEXT } from "./beat-look";
 import { beatsWithOwnModel, GEN_FIELD_LABELS, modelLabel, type GenOp } from "./gen";
+import { NARRATOR } from "./search";
 import { clip, conditionText, effectText, namesOf, type Names } from "./format";
 import { keyOf, langName, unitsOf } from "./l10n";
+import { dubbedNote, voiceLabel } from "./voice-names";
 
 export type ChangeKind = "set" | "insert" | "delete" | "move" | "create" | "remove";
 
@@ -35,6 +38,8 @@ export interface ChangeView {
   before: string | null;
   after: string | null;
   notes: string[];
+  /** 选音色的项:新音色的 id,卡片上按它试听(ADR-095) */
+  voice?: string;
 }
 
 const VALUE_MAX = 600;
@@ -82,6 +87,7 @@ function effectsText(list: unknown, names: Names): string | null {
 
 /** 分镜里结构字段的值写成人话:章节写章节名,去向写分镜名,条件、效果、结局信息写成一行 */
 function fieldValue(field: string, v: unknown, names: Names, base: Project, work: Project): string | null {
+  if (field === "transition") return TRANSITION_TEXT[(v ?? "fade") as keyof typeof TRANSITION_TEXT] ?? valueText(v);
   if (v === undefined || v === null) return null;
   switch (field) {
     case "chapter": return [...(base.chapters ?? []), ...(work.chapters ?? [])].find((c) => c.id === v)?.title ?? String(v);
@@ -94,6 +100,7 @@ function fieldValue(field: string, v: unknown, names: Names, base: Project, work
     case "videoprompt": return typeof v === "object" && v && "text" in v ? String((v as { text: unknown }).text) : valueText(v);
     case "echoes": return Array.isArray(v) ? v.map((e: { speaker: string; text: string }) => `${names.entity(e.speaker)}:${e.text}`).join("\n") : valueText(v);
     case "anchorBeat": return valueText(v);
+    case "durationMs": return typeof v === "number" ? secondsText(v) : valueText(v);
     default: return valueText(v);
   }
 }
@@ -126,6 +133,10 @@ function describeShot(change: Extract<StagedChange, { res: "shot" }>, baseWork: 
       const label = fieldSpec(t.kind, main.field)?.label ?? main.field;
       const was = fieldValue(main.field, main.old, names, base, work);
       const now = fieldValue(main.field, main.value, names, base, work);
+      if (t.kind === "shot" && main.field === "bgm") {
+        const music = { music: workCopy.music ?? baseWork.music ?? [] };
+        return { where: "这一镜", field: label, kind: "set", before: bgmText(music, main.old), after: bgmText(music, main.value), notes };
+      }
       if (t.kind === "shot") return { where: main.field.startsWith("ending.") || main.field === "echoes" ? "结局信息" : "这一镜", field: label, kind: "set", before: was, after: now, notes };
       if (t.kind === "beat") {
         const note = promptNote(beatAt(before, t.beat)?.beat, "beat", main.field);
@@ -255,11 +266,19 @@ function describeProject(change: Extract<StagedChange, { res: "project" }>, base
   const where = t.kind === "project" ? "作品"
     : t.kind === "chapter" ? `章节「${base.chapters?.find((c) => c.id === t.chapter)?.title ?? t.chapter}」`
       : `变量「${t.entity ? `${base.codex.find((c) => c.id === t.entity)?.name ?? t.entity}.` : ""}${t.key}」`;
+  if (t.kind === "project" && op.field === "narratorVoice") return voiceView(NARRATOR, spec?.label ?? op.field, op, dubbedNote(base));
   if (op.field === "recap") {
     const names = bothNames(base, work);
     return { where, field: spec?.label ?? op.field, kind: "set", before: recapText(op.old, names), after: recapText(op.value, names), notes: [] };
   }
   return { where, field: spec?.label ?? op.field, kind: "set", before: valueText(op.old), after: valueText(op.value), notes: [] };
+}
+
+/** 配音音色:写音色的中文名,带上试听用的 id;已经配好的几句不跟着换 */
+function voiceView(where: string, field: string, op: { old?: unknown; value?: unknown }, note: string | undefined): Omit<ChangeView, "id" | "group"> {
+  const text = (v: unknown) => (typeof v === "string" ? voiceLabel(v) : null);
+  const voice = typeof op.value === "string" && parseVoiceRef(op.value) ? op.value : undefined;
+  return { where, field, kind: "set", before: text(op.old), after: text(op.value), notes: note ? [note] : [], ...(voice ? { voice } : {}) };
 }
 
 /** 章节结算写成人话:完成事件一行,评语一句一行(有条件的写明条件) */
@@ -288,6 +307,7 @@ function describeCodex(change: Extract<StagedChange, { res: "codex" }>, base: Pr
     case "set": {
       const card = base.codex.find((c) => c.id === op.entity) ?? work.codex.find((c) => c.id === op.entity);
       const label = card ? codexFieldSpec(card.type, op.field)?.label ?? op.field : op.field;
+      if (op.field === VOICE_FIELD) return voiceView(card?.name ?? op.entity, label, op, dubbedNote(base, card));
       return { where: card?.name ?? op.entity, field: label, kind: "set", before: valueText(op.old), after: valueText(op.value), notes: [] };
     }
   }
@@ -454,6 +474,16 @@ export function describeChanges(base: WorkCopy, work: WorkCopy, staged: readonly
                 : describeCodex(change, base.project, work.project);
     return { id: change.id, group, ...body };
   });
+}
+
+/** 冲突时「现在的值」里存的不是给人看的文字的几项(时长、过渡、配乐、音色)写成卡片上的样子;别的项返回 undefined,由调用方照常写 */
+export function settingText(change: StagedChange, at: number, value: unknown, work: WorkCopy): string | null | undefined {
+  const op = change.ops[at] as { op: string; field?: string } | undefined;
+  if (op?.op !== "set") return undefined;
+  if (change.res === "shot" && (op.field === "durationMs" || op.field === "transition")) return fieldValue(op.field, value, namesOf(work.project), work.project, work.project);
+  if (change.res === "shot" && op.field === "bgm") return bgmText(work, value);
+  if ((change.res === "codex" && op.field === VOICE_FIELD) || (change.res === "project" && op.field === "narratorVoice")) return typeof value === "string" ? voiceLabel(value) : null;
+  return undefined;
 }
 
 /** 一行文字的摘要(工具结果、给模型看的改动清单) */

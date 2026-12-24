@@ -245,6 +245,8 @@ export const AssistantChangeSchema = z.object({
   after: z.string().nullable(),
   /** 连带影响:要重新配音、提示词标「剧本已改」、一并清掉的画布板设置 */
   notes: z.array(z.string()),
+  /** 选配音音色的项(ADR-095):新音色的 id,卡片上按它试听 */
+  voice: z.string().optional(),
   state: z.enum(ASSISTANT_CHANGE_STATES),
   /** 冲突时这一处现在的值 */
   current: z.string().nullable(),

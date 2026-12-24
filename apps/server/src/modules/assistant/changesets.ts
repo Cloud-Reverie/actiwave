@@ -24,6 +24,7 @@ import {
   l10nWrites,
   projectInfoOf,
   readSettings,
+  settingText,
   shotDocOf,
   StagedChange,
   valueText,
@@ -41,6 +42,7 @@ import { readChapters } from "../projects/chapters";
 import { ProjectsRepository } from "../projects/projects.repository";
 import { assistantL10nRows, ProjectsService } from "../projects/projects.service";
 import { applyShotOps, readShotDoc } from "../projects/shot-ops";
+import { musicFiles } from "./assets";
 
 /** 改动集里存的操作格式;以后改形状时加一,数据结构升级时旧的批次按 lockAssistantChangesets 处理 */
 export const CHANGESET_FORMAT = 1;
@@ -99,9 +101,16 @@ function currentText(v: unknown): string | null {
   return valueText(v);
 }
 
-function markOf(outcome: Exclude<OpOutcome, { status: "applied" }>, phase: "apply" | "undo"): ItemMark {
+/** 冲突的那一处现在是什么:时长、配乐、音色这类写成卡片上的样子 */
+function conflictText(change: StagedChange, at: number, value: unknown, work: WorkCopy): string | null {
+  const text = settingText(change, at, value, work);
+  return text === undefined ? currentText(value) : text;
+}
+
+function markOf(change: StagedChange, r: { outcome: Exclude<OpOutcome, { status: "applied" }>; at: number }, work: WorkCopy, phase: "apply" | "undo"): ItemMark {
+  const { outcome } = r;
   if (outcome.status === "conflict") {
-    return { state: phase === "apply" ? "conflict" : "undo_conflict", current: currentText(outcome.current) };
+    return { state: phase === "apply" ? "conflict" : "undo_conflict", current: conflictText(change, r.at, outcome.current, work) };
   }
   if (outcome.rule === "target-missing") return { state: phase === "apply" ? "rejected" : "missing", reason: outcome.message };
   return { state: phase === "apply" ? "rejected" : "missing", reason: outcome.message };
@@ -169,7 +178,9 @@ async function loadLive(repo: ProjectsRepository, projectId: string, changes: re
   });
   // 改译文的项:带上语言设置和译文(只按条目名找译文,不需要知道哪些拍放视频)
   const l10n = changes.some((c) => c.res === "l10n") ? await assistantL10nRows(repo, projectId, row) : undefined;
-  const work: WorkCopy = { project: projectOf(row, codex, shots, storylines), boards, ...(l10n ? { l10n } : {}), genDefaults: readGenDefaults(row.genDefaults) };
+  // 改配乐的项:冲突时要写出现在是哪个文件
+  const music = changes.some((c) => c.res === "shot" && c.ops.some((o) => o.op === "set" && o.field === "bgm")) ? await musicFiles(repo.conn, projectId) : undefined;
+  const work: WorkCopy = { project: projectOf(row, codex, shots, storylines), boards, ...(l10n ? { l10n } : {}), genDefaults: readGenDefaults(row.genDefaults), ...(music ? { music } : {}) };
   return { work, codexRevisions, shotRevisions, storylineVersions };
 }
 
@@ -219,7 +230,7 @@ async function writeChanges(repo: ProjectsRepository, userId: string, projectId:
   if (projectTargets.size > 0) {
     const info = projectInfoOf(next.project);
     const fields: Parameters<ProjectsRepository["update"]>[1] = {};
-    if (projectTargets.has("project")) Object.assign(fields, { title: info.title, synopsis: info.synopsis ?? null, premise: info.premise, stylePrompt: info.stylePrompt });
+    if (projectTargets.has("project")) Object.assign(fields, { title: info.title, synopsis: info.synopsis ?? null, premise: info.premise, stylePrompt: info.stylePrompt, narratorVoice: info.narratorVoice ?? null });
     if (projectTargets.has("chapter")) fields.chapters = info.chapters ?? null;
     if (projectTargets.has("variable")) fields.variables = info.variables;
     if (!(await repo.update(projectId, fields))) throw changed();
@@ -267,7 +278,7 @@ function tryAll(work: WorkCopy, changes: readonly StagedChange[]): { work: WorkC
       ok.push(change);
       marks.set(change.id, { state: "applied" });
     } else {
-      marks.set(change.id, markOf(r.outcome, "apply"));
+      marks.set(change.id, markOf(change, { outcome: r.outcome, at: r.at }, current, "apply"));
     }
   }
   return { work: current, marks, ok };
@@ -541,9 +552,9 @@ export class ChangesetService {
           written.push(inverse);
           items[change.id] = { state: "undone" };
         } else if (r.outcome.status === "conflict" && decisions[change.id] === "keep") {
-          items[change.id] = { state: "kept", current: currentText(r.outcome.current) };
+          items[change.id] = { state: "kept", current: conflictText(inverse, r.at, r.outcome.current, current) };
         } else {
-          items[change.id] = markOf(r.outcome, "undo");
+          items[change.id] = markOf(inverse, { outcome: r.outcome, at: r.at }, current, "undo");
         }
       }
       if (written.length) await writeChanges(repo, user.id, fresh.projectId, live, current, written);

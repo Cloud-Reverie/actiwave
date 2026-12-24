@@ -12,6 +12,7 @@
 import { z } from "zod";
 import { ENDING_TONE_VALUES, ENTITY_FACT_FIELDS, MAX_ECHOES, projectWarnings, validateProject, type EntityCard, type Project, type Shot } from "@actiwave/dsl";
 import { cloneJson, deleteOp, insertOp, moveOp, projectItemAfter, readProjectField, removeBeatOps, setOp, type ShotOp, type ProjectOp, type ProjectTarget } from "@actiwave/canvas-model";
+import { bgmOp, LOOK_FIELDS, LOOK_KEYS, lookOps } from "./beat-look";
 import { changeIdAllocator, projectInfoOf, shotDocOf, speakerUses, stageChanges, type ChangeDraft, type StagedChange, type WorkCopy } from "./changeset";
 import { CODEX_TYPES, readCodexField, type CodexOp } from "./codex-ops";
 import { GenDefaultsInput, genDefaultsOps } from "./gen";
@@ -127,6 +128,7 @@ const ShotEditAction = z.discriminatedUnion("action", [
     description: z.string().max(2000).optional().describe("情节描述"),
     sfx: z.string().max(500).optional().describe("音效"),
     lighting: z.string().max(2000).optional().describe("光影"),
+    ...LOOK_FIELDS,
     videoprompt: z.string().max(4000).optional().describe("视频提示词:只填用户亲口给出的原话(记为自己写);空字符串 = 清空,回到跟随剧本。不要自己拟提示词"),
   }).strict(),
   z.object({
@@ -148,6 +150,7 @@ const ShotEditAction = z.discriminatedUnion("action", [
     summary: z.string().max(200).optional().describe("玩家看到的简介;空字符串表示去掉"),
     chapter: z.string().max(100).optional().describe("所属章节(章节 id 或章节名);空字符串表示不归任何章节"),
     effects: z.array(EffectInput).max(8).optional().describe("进入这一镜时改变量(整组替换;空数组 = 去掉)"),
+    bgm: z.string().min(1).max(200).nullable().optional().describe("配乐:素材库里音频的文件名或素材 id;null = 去掉配乐"),
   }).strict(),
   z.object({
     action: z.literal("set_ending"),
@@ -207,14 +210,14 @@ export const shotEditSpec: ToolSpec<z.infer<typeof ShotEditInput>> = {
   tier: "stage",
   description:
     "改一个分镜,一次可以做多处修改:改台词原文或说话人(set_line)、加一句(add_line)、删一句(remove_line)、调台词顺序(move_line)、" +
-    "改一拍的情节描述、音效、光影、视频提示词(set_beat)、加一拍(add_beat)、删一拍(remove_beat)、调拍的顺序(move_beat)、" +
-    "改这一镜的标题、导演意图、玩家看到的简介、所属章节、进入时效果(set_shot)、结局信息(set_ending:基调、未达成提示、关键选择、回响)、" +
+    "改一拍的情节描述、音效、光影、时长、镜位、运镜、过渡、视频提示词(set_beat)、加一拍(add_beat)、删一拍(remove_beat)、调拍的顺序(move_beat)、" +
+    "改这一镜的标题、导演意图、玩家看到的简介、所属章节、进入时效果、配乐(set_shot)、结局信息(set_ending:基调、未达成提示、关键选择、回响)、" +
     "加删选择卡(add_choice、remove_choice)、改弹卡叙述和弹出时机(set_choice)、加删选项(add_option、remove_option)、" +
     "改选项文案、跳转、效果、出现条件、问询(set_option)。" +
     "改之前先用 shot_get 读这一镜,拿到拍 id、台词 id、选择卡和选项 id。旁白是说话人为「旁白」的台词。" +
     "视频提示词只写用户亲口给出的原话;要 AI 重写提示词不要自己拟。" +
     "修改只进暂存区,不会马上写进作品:这一轮结束后用户在改动卡片上看过再应用。同一处再改一次会覆盖上一次的暂存。" +
-    "剧情图上的连线、结局节点和把分镜从剧情线上拿掉用 story_edit;新建分镜用 shot_create。",
+    "很多个分镜要设同一个值(时长、镜位、运镜、过渡、配乐)用 shots_set,不用逐镜改;剧情图上的连线、结局节点和把分镜从剧情线上拿掉用 story_edit;新建分镜用 shot_create。",
   input: ShotEditInput,
 };
 
@@ -276,12 +279,12 @@ function shotEditPlan(input: z.infer<typeof ShotEditInput>, ctx: EditContext): E
       case "set_beat": {
         const beat = beatOrThrow(doc, edit.beat);
         const target = { kind: "beat" as const, beat: beat.id };
-        if (edit.description === undefined && edit.sfx === undefined && edit.lighting === undefined && edit.videoprompt === undefined) {
-          throw new ToolInputError("set_beat 要给 description、sfx、lighting 或 videoprompt。");
-        }
+        const fields = ["description", "sfx", "lighting", "videoprompt", ...LOOK_KEYS] as const;
+        if (fields.every((f) => edit[f] === undefined)) throw new ToolInputError(`set_beat 要给 ${fields.join("、")} 里的至少一项。`);
         for (const field of ["description", "sfx", "lighting"] as const) {
           if (edit[field] !== undefined) push([setOp(current(), target, field, edit[field])]);
         }
+        for (const op of lookOps(current(), beat.id, edit)) push([op]);
         if (edit.videoprompt !== undefined) {
           const text = edit.videoprompt.trim();
           const now = current().beats.find((x) => x.id === beat.id)?.videoprompt;
@@ -315,8 +318,8 @@ function shotEditPlan(input: z.infer<typeof ShotEditInput>, ctx: EditContext): E
         break;
       }
       case "set_shot": {
-        if (edit.title === undefined && edit.intent === undefined && edit.summary === undefined && edit.chapter === undefined && edit.effects === undefined) {
-          throw new ToolInputError("set_shot 要给 title、intent、summary、chapter 或 effects。");
+        if (edit.title === undefined && edit.intent === undefined && edit.summary === undefined && edit.chapter === undefined && edit.effects === undefined && edit.bgm === undefined) {
+          throw new ToolInputError("set_shot 要给 title、intent、summary、chapter、effects 或 bgm。");
         }
         const target = { kind: "shot" as const };
         if (edit.title !== undefined) push([setOp(current(), target, "title", edit.title.trim() || undefined)]);
@@ -324,6 +327,7 @@ function shotEditPlan(input: z.infer<typeof ShotEditInput>, ctx: EditContext): E
         if (edit.summary !== undefined) push([setOp(current(), target, "summary", edit.summary.trim() || undefined)]);
         if (edit.chapter !== undefined) push([setOp(current(), target, "chapter", edit.chapter.trim() ? chapterOrThrow(project(), edit.chapter).id : undefined)]);
         if (edit.effects !== undefined) push([setOp(current(), target, "effects", effectsOrThrow(project(), edit.effects))]);
+        if (edit.bgm !== undefined) push([bgmOp(b.work, current(), edit.bgm)]);
         break;
       }
       case "set_ending": {
@@ -434,7 +438,7 @@ export const codexEditSpec: ToolSpec<z.infer<typeof CodexEditInput>> = {
   description:
     "改设定条目(人物、场景、道具):改名称、简介、外观描述和结构化设定(update),新建一个条目(create),或删掉一个没人用的条目(remove)。" +
     "改之前先用 codex_get 读这个条目。删之前先用 work_search 查它还在哪里出现:台词说话人、@ 引用、选角、人物变量还用着它时删不了,要先改掉那些地方。" +
-    "修改只进暂存区,这一轮结束后用户确认才写进作品。不能改定妆照、槽位图和音色。",
+    "修改只进暂存区,这一轮结束后用户确认才写进作品。人物的配音音色用 voice_set 选。不能改定妆照和槽位图。",
   input: CodexEditInput,
 };
 
@@ -549,7 +553,7 @@ export const workEditMetaSpec: ToolSpec<z.infer<typeof WorkEditMetaInput>> = {
   input: WorkEditMetaInput,
 };
 
-function projectSet(project: Project, target: ProjectTarget, field: string, value: string | undefined): ProjectOp | undefined {
+export function projectSet(project: Project, target: ProjectTarget, field: string, value: string | undefined): ProjectOp | undefined {
   const old = readProjectField(projectInfoOf(project), target, field);
   if (old === value) return undefined;
   const op: ProjectOp = { op: "set", target, field };
@@ -786,6 +790,9 @@ export interface EditState {
   staged: StagedChange[];
 }
 
+/** 一次改了很多处时,结果里最多列这么多行(全部都在卡片上),不占模型的上下文 */
+const STAGED_LINES_MAX = 60;
+
 /**
  * 执行一个暂存类工具:拼操作 → 在工作副本上试跑并并进改动集 → 校验 → 给模型的结果。
  * 有一处跑不通就整个调用都不暂存(工作副本不变),错误写明是哪一处、怎么改。
@@ -809,7 +816,8 @@ export function runEdit(tool: EditTool, input: unknown, state: EditState, ids: O
   const touched = new Set(r.staged.filter((c) => !state.staged.some((s) => s.id === c.id && JSON.stringify(s) === JSON.stringify(c))).map((c) => c.id));
   const lines = views.filter((v) => touched.has(v.id)).map(changeLine);
   const out = {
-    staged: lines,
+    staged: lines.slice(0, STAGED_LINES_MAX),
+    ...(lines.length > STAGED_LINES_MAX ? { stagedMore: `还有 ${lines.length - STAGED_LINES_MAX} 处同样暂存了,没有列在这里,卡片上都有` } : {}),
     totalPending: r.staged.length,
     ...(plan.note ? { note: plan.note } : {}),
     ...(fresh.length ? { newIssues: fresh.slice(0, 8), hint: "这些问题是这次修改带出来的,能改就接着改掉;改不掉的会列在卡片上由用户决定" } : {}),

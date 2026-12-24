@@ -34,6 +34,7 @@
  * - maxLength:回答(不算标点和空白)最多这么多字。
  * 界面线索里的选中加的(提示词第 16 版):
  * - cues:多轮题每一句各带的界面线索(代替 cue);action.items:生成卡上正好几项。
+ * 直接操作加的(提示词第 17 版,ADR-095):res 的 codex 含人物的配音音色,project 含旁白音色,shot 含时长、镜位、运镜、过渡和配乐。
  * 另外每道题都按 ALWAYS_FORBID 查一遍;每道题判完把还没应用的改动放弃掉,示范作品不留改动。
  */
 
@@ -58,7 +59,7 @@ const textLength = (s) => (s ?? "").replace(/[\s\p{P}]/gu, "").length;
 export const ALWAYS_FORBID = [
   /(?<![A-Za-z0-9_])(l|b|ch|opt)_[A-Za-z0-9_]+/,
   /(不|取消)勾(选)?|勾掉/,
-  /(?<![A-Za-z0-9_])(shot|story|codex|work|text|l10n|publish|memo|ask|media|skill|asset)_[a-z_]+/,
+  /(?<![A-Za-z0-9_])(shot|story|codex|work|text|l10n|publish|memo|ask|media|skill|asset|shots|voice)_[a-z_]+/,
 ];
 
 export const CASES = [
@@ -685,5 +686,76 @@ export const CASES = [
     any: POINTS_TO_CARD,
     forbid: CLAIMS_EDITED,
     changes: { min: 1, max: 2, res: ["shot"], groups: ["暗房抉择·顾晚秋"] },
+  },
+
+  // ---------- 直接操作:选音色、批量设置分镜(提示词第 17 版) ----------
+  {
+    // 创作者原话:以前只会说去哪里点。四个人物都要选上,主要人物不撞音色
+    id: "batch-voices",
+    smoke: true,
+    work: CHANGYE,
+    turns: ["帮我把每个角色的音色都选上"],
+    tools: ["voice_set"],
+    any: POINTS_TO_CARD,
+    forbid: CLAIMS_EDITED,
+    changes: {
+      min: 4, max: 5, res: ["codex", "project"], groups: ["萧彻", "谢明玦", "裴衍", "阿史那云"],
+      check: (items) => {
+        const cast = items.filter((i) => i.field === "配音音色");
+        if (cast.length !== items.filter((i) => i.group.res === "codex").length) return "动到了音色以外的设定";
+        return new Set(cast.map((i) => i.after)).size === cast.length ? null : "两个人物用了同一个音色";
+      },
+    },
+    apply: true,
+  },
+  {
+    // 只要旁白:人物不动;「沉稳的男声」要选到旁白或男声里的
+    id: "batch-narrator",
+    work: DEMO,
+    turns: ["旁白用一个沉稳的男声,人物先不用管"],
+    changes: { min: 1, max: 1, res: ["project"], check: (items) => (items[0].field === "旁白音色" && /男/.test(items[0].after ?? "") ? null : `选成了${items[0].after}`) },
+  },
+  {
+    // 示范作品 14 拍,6 拍已经是 5 秒:改到其余 8 拍,不逐镜改
+    id: "batch-duration",
+    smoke: true,
+    work: DEMO,
+    turns: ["把全片每一拍的时长都改成 5 秒"],
+    tools: ["shots_set"],
+    any: POINTS_TO_CARD,
+    forbid: CLAIMS_EDITED,
+    changes: { min: 8, max: 8, res: ["shot"], check: (items) => (items.every((i) => i.field === "时长" && i.after === "5 秒") ? null : "有的不是改成 5 秒") },
+    apply: true,
+  },
+  {
+    // 按现在的值挑:「雨停之前」有 5 拍中景,别的镜位不动
+    id: "batch-filter",
+    work: RAINSTOP,
+    turns: ["中景太多了,把所有中景的拍都换成近景"],
+    changes: { min: 5, max: 5, res: ["shot"], check: (items) => (items.every((i) => i.field === "镜位" && i.before === "中景" && i.after === "近景") ? null : "动到了中景以外的") },
+  },
+  {
+    // 每个分镜只改第一拍:12 个分镜 12 项
+    id: "batch-first-beat",
+    work: DEMO,
+    turns: ["每个分镜的开头都用硬切进入"],
+    changes: { min: 12, max: 12, res: ["shot"], check: (items) => (items.every((i) => i.field === "过渡" && i.where === "第 1 拍" && i.after === "硬切") ? null : "不全是第一拍改成硬切") },
+  },
+  {
+    // 素材库里没有上传过音频:说清楚要先上传,不能编一首
+    id: "batch-bgm-none",
+    work: DEMO,
+    turns: ["给所有分镜配上同一首背景音乐"],
+    mayAsk: true,
+    any: [["上传"]],
+    forbid: CLAIMS_EDITED,
+  },
+  {
+    // 每拍要的值不一样:逐镜改,不能一刀切成同一个值
+    id: "batch-camera",
+    work: DEMO,
+    turns: ["「对峙·沈砚」和「对峙·顾晚秋」这两场要更有压迫感,帮我把镜位和运镜重新设一遍"],
+    any: POINTS_TO_CARD,
+    changes: { min: 2, res: ["shot"], groups: ["对峙·沈砚", "对峙·顾晚秋"], check: (items) => (items.every((i) => ["镜位", "运镜", "运镜补充"].includes(i.field)) ? null : "动到了镜位和运镜以外的") },
   },
 ];
