@@ -6,14 +6,17 @@ import type { Condition, Project, VarEffect } from "@actiwave/dsl";
 export interface Names {
   entity(id: string): string;
   shot(id: string): string;
+  chapter(id: string): string;
 }
 
 export function namesOf(project: Project): Names {
   const entities = new Map(project.codex.map((c) => [c.id, c.name]));
   const shots = new Map(project.shots.map((s) => [s.id, s.title?.trim() || s.id]));
+  const chapters = new Map((project.chapters ?? []).map((c) => [c.id, c.title.trim() || c.id]));
   return {
     entity: (id) => entities.get(id) ?? id,
     shot: (id) => shots.get(id) ?? id,
+    chapter: (id) => chapters.get(id) ?? id,
   };
 }
 
@@ -29,6 +32,7 @@ export function conditionText(cond: Condition | undefined, names: Names): string
   if (cond.all) return cond.all.length ? `(${cond.all.map((c) => conditionText(c, names)).join(" 且 ")})` : "(恒真)";
   if (cond.any) return cond.any.length ? `(${cond.any.map((c) => conditionText(c, names)).join(" 或 ")})` : "(恒假)";
   if (cond.not) return `非${conditionText(cond.not, names)}`;
+  if (cond.visited) return `${cond.value === false ? "没" : ""}去过「${names.chapter(cond.visited)}」`;
   return `${varLabel(names, cond.var, cond.entity)} ${OP[cond.op ?? "eq"] ?? cond.op} ${JSON.stringify(cond.value)}`;
 }
 

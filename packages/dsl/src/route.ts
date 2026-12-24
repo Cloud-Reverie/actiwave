@@ -109,6 +109,67 @@ export function closedByGoing(route: RouteShape, visited: ReadonlySet<string>, t
   return route.stops.map((s) => s.chapter).filter((c) => then.has(c) && !now.has(c));
 }
 
+/** 玩家到一章时的来路(只看怎么接,不看开启条件) */
+export interface RouteArrival {
+  /** 刚走完的可能是哪几章;不一定直接接着:并排的几处可以换先后去 */
+  from: string[];
+  /** 不管怎么走,到这里时都去过的章 */
+  sure: string[];
+  /** 到这里时可能去过、也可能没去过的章 */
+  maybe: string[];
+}
+
+const MAX_ARRIVAL_STATES = 5_000;
+
+/**
+ * 从故事开头那一章起把能走的先后都走一遍,看每一章可能怎么过来(AI 写这一章时要每种来路都说得通)。
+ * 走法多到算不完时,不在它后面的都按「可能去过、可能刚从那里过来」算,宁可多说一章
+ */
+export function routeArrivals(route: RouteShape, first: string | undefined): Map<string, RouteArrival> {
+  const order = route.stops.map((s) => s.chapter);
+  const seen = new Map<string, { from: Set<string>; every: Set<string>; some: Set<string> }>();
+  if (!first || !order.includes(first)) return new Map();
+  const { before } = routeNeighbors(route);
+  const upstream = new Map(order.map((c) => [c, routeUpstream(route, c)]));
+  const need = new Map(route.stops.map((s) => [s.chapter, stopNeed(s, before.get(s.chapter)!.length)]));
+  // 和 stopProgress 的 ready 一样,先算好各站的前后省得每一步重算
+  const ready = (visited: ReadonlySet<string>) =>
+    order.filter((c) => {
+      if (visited.has(c) || order.some((v) => visited.has(v) && upstream.get(v)!.has(c))) return false;
+      const done = before.get(c)!.filter((b) => visited.has(b)).length;
+      return done > 0 && done >= need.get(c)!;
+    });
+  const states = new Set<string>();
+  const queue: Array<{ visited: ReadonlySet<string>; last: string }> = [{ visited: new Set([first]), last: first }];
+  let truncated = false;
+  seen.set(first, { from: new Set(), every: new Set(), some: new Set() });
+  while (queue.length) {
+    const { visited, last } = queue.pop()!;
+    const key = `${last}<${order.filter((c) => visited.has(c)).join()}`;
+    if (states.has(key)) continue;
+    if (states.size >= MAX_ARRIVAL_STATES) { truncated = true; break; }
+    states.add(key);
+    for (const chapter of ready(visited)) {
+      const at = seen.get(chapter);
+      if (!at) seen.set(chapter, { from: new Set([last]), every: new Set(visited), some: new Set(visited) });
+      else {
+        at.from.add(last);
+        for (const c of at.every) if (!visited.has(c)) at.every.delete(c);
+        for (const c of visited) at.some.add(c);
+      }
+      queue.push({ visited: new Set([...visited, chapter]), last: chapter });
+    }
+  }
+  return new Map([...seen].map(([chapter, at]): [string, RouteArrival] => {
+    if (truncated && chapter !== first) {
+      const open = order.filter((c) => c !== chapter && !upstream.get(c)!.has(chapter));
+      return [chapter, { from: open, sure: [first], maybe: open.filter((c) => c !== first) }];
+    }
+    const sure = order.filter((c) => at.every.has(c));
+    return [chapter, { from: order.filter((c) => at.from.has(c)), sure, maybe: order.filter((c) => at.some.has(c) && !at.every.has(c)) }];
+  }));
+}
+
 /** 路线上绕成圈的站(互相要求对方先走完),每个圈一组;没有圈为空 */
 export function routeCycles(route: RouteShape): string[][] {
   const up = new Map(route.stops.map((s) => [s.chapter, routeUpstream(route, s.chapter)]));

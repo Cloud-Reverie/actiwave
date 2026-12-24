@@ -69,7 +69,7 @@ export function focusView(pathname: string | null | undefined, focus: AssistantF
   const detail = [
     `页面：${page}`,
     storyline && `剧情线：${storyline.label}`,
-    chapter && `只看：${chapter.label}`,
+    chapter && `${page === "章节路线" ? "选中" : "只看"}：${chapter.label}`,
     shot && `分镜：${shot.label}`,
     selected.length > 0 && `选中：${selected.map((i) => i.label).join("、")}`,
     lang && `正在编辑：${lang}`,

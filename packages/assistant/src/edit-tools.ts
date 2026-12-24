@@ -36,6 +36,7 @@ import {
   type EditContext,
 } from "./edit-refs";
 import { candidates, findEntity } from "./read-tools";
+import { routeGaps } from "./route-view";
 import { NARRATOR, SEARCH_KINDS, type SearchKind } from "./search";
 import { ToolInputError, type ToolOutput, type ToolSpec } from "./tools";
 
@@ -636,7 +637,7 @@ export const TextReplaceInput = z.object({
   find: z.string().min(1).max(200).describe("要找的原文(按字面匹配,区分大小写)"),
   replace: z.string().max(200).describe("换成的文字;空字符串表示删掉这段文字"),
   kinds: z.array(z.enum([...SEARCH_KINDS, "work"] as const)).max(SEARCH_KINDS.length + 1).optional()
-    .describe("只在这些地方换:dialogue 台词(含说话人)、narration 旁白、description 拍的情节、choice 选择卡与选项、shot 分镜标题意图简介、codex 设定条目、work 作品标题简介世界设定和章节名;不填 = 全部"),
+    .describe("只在这些地方换:dialogue 台词(含说话人)、narration 旁白、description 拍的情节、choice 选择卡与选项、shot 分镜标题意图简介、codex 设定条目、work 作品标题简介世界设定、章节名和选路页上的文字;不填 = 全部"),
   shots: z.array(z.string().min(1).max(100)).max(50).optional().describe("只在这些分镜里换(id 或标题);不填 = 全部分镜"),
   maxHits: z.number().int().min(1).max(300).default(100).describe("命中超过这个数就不换,请缩小范围"),
 }).strict();
@@ -730,6 +731,14 @@ function textReplacePlan(input: z.infer<typeof TextReplaceInput>, ctx: EditConte
       const op = projectSet(project, { kind: "chapter", chapter: c.id }, "title", next.trim());
       if (op) drafts.push({ res: "project", ops: [op] });
     }
+    for (const l of project.storylines) {
+      const pageTitle = swap(l.route?.title);
+      if (pageTitle !== undefined) drafts.push({ res: "route", line: l.id, ops: [{ op: "route-set", field: "title", old: l.route!.title, ...(pageTitle.trim() ? { value: pageTitle } : {}) }] });
+      for (const s of l.route?.stops ?? []) for (const field of ["teaser", "lockedHint"] as const) {
+        const next = swap(s[field]);
+        if (next !== undefined) drafts.push({ res: "route", line: l.id, ops: [{ op: "stop-set", chapter: s.chapter, field, old: s[field], ...(next.trim() ? { value: next } : {}) }] });
+      }
+    }
   }
   if (blanks.length) throw new ToolInputError(`换完以后这些地方会变成空的,不能这样换:${candidates(blanks, 5)}。请换一个 find,或者用 shot_edit 单独处理。`);
   if (drafts.length === 0) throw new ToolInputError(`没有找到「${input.find}」。可以先用 work_search 确认原文的写法。`);
@@ -774,6 +783,7 @@ export const EDIT_TOOLS: EditTool[] = [
 function issueKeys(project: Project): Map<string, string> {
   const out = new Map<string, string>();
   for (const i of [...validateProject(project), ...projectWarnings(project)]) out.set(`${i.at}\n${i.message}`, `${i.at}:${i.message}`);
+  for (const gap of routeGaps(project)) out.set(`route\n${gap}`, `章节路线:${gap}`);
   return out;
 }
 

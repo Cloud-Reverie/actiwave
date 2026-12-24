@@ -370,7 +370,7 @@ const DRAFT_SKILLS: Record<string, SkillDef> = {
       },
     ],
     systemForbidden: [
-      "speaker 只能取说话人清单里的 id;condition 只能引用变量清单里的变量",
+      "speaker 只能取说话人清单里的 id;condition 只能引用变量清单里的变量,和「本章」里列出的章 id(没列就只用变量)",
       "不复述剧情经过,不剧透后面的章节",
       "台词里不写括号动作、舞台说明和 @ 记号",
       "不使用 markdown",

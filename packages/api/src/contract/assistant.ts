@@ -233,8 +233,8 @@ export type AssistantChangeState = (typeof ASSISTANT_CHANGE_STATES)[number];
 
 export const AssistantChangeSchema = z.object({
   id: z.string(),
-  /** 分组:分镜(含这一批新建的)、作品信息、设定条目、剧情线(第二期) */
-  group: z.object({ res: z.enum(["shot", "project", "codex", "graph", "l10n"]), id: z.string(), title: z.string() }),
+  /** 分组:分镜(含这一批新建的)、作品信息、设定条目、剧情线(第二期)、章节路线(ADR-097) */
+  group: z.object({ res: z.enum(["shot", "project", "codex", "graph", "route", "l10n"]), id: z.string(), title: z.string() }),
   /** 在哪里:「第 2 拍 · 沈砚」 */
   where: z.string(),
   /** 改的是什么:「台词」「新加一句」 */

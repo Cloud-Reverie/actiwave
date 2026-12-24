@@ -27,6 +27,7 @@ export function isTextChange(change: StagedChange): boolean {
   switch (change.res) {
     case "l10n": return true;
     case "graph":
+    case "route":
     case "newshot":
     case "gen": return false;
     case "shot": return change.ops.every((op) => op.op === "set" && !!SHOT_TEXT[op.target.kind]?.has(op.field));

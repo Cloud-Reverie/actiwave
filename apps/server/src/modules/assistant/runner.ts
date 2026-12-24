@@ -21,7 +21,7 @@ import { and, asc, eq, max, sql } from "drizzle-orm";
 import { addUsage, runKernel, ZERO_USAGE, type CallEnd, type KernelEvent, type KernelHooks, type KernelMessage, type KernelOutcome, type KernelTool, type KernelUsage } from "@actiwave/assistant-kernel";
 import {
   applyMemo, askUserOutput, askUserSpec, assetListOutput, assetListSpec, boardAssetIds, buildOutsidePrompt, buildSystemPrompt, codexGenerateSpec, contextTokens, estimateTokens, l10nTranslateSpec, mediaGenerateSpec, memoOutput, memoSaveSpec, messageTokens, promptsWriteSpec, proposalOf, readActionRecord, resolveAssetQuery, resolveDraft, shotBoardEditSpec, shouldCompact, skillDraftSpec, stageDraft, stagedForMedia, tokensSince, viewHistory,
-  BATCH_TOOLS, BOARD_TOOLS, EDIT_TOOLS, L10N_EDIT_TOOLS, L10N_READ_TOOLS, STRUCTURE_TOOLS, VOICE_EDIT_TOOLS, VOICE_READ_TOOLS, parseInput, READ_TOOLS, rebuildWork, runEdit, toJsonSchema, toolError, ToolInputError, voiceOfRun, wikiMissOutput, wikiMissSpec, wikiSearchOutput, wikiSearchSpec,
+  BATCH_TOOLS, BOARD_TOOLS, EDIT_TOOLS, L10N_EDIT_TOOLS, L10N_READ_TOOLS, ROUTE_TOOLS, STRUCTURE_TOOLS, VOICE_EDIT_TOOLS, VOICE_READ_TOOLS, parseInput, READ_TOOLS, rebuildWork, runEdit, toJsonSchema, toolError, ToolInputError, voiceOfRun, wikiMissOutput, wikiMissSpec, wikiSearchOutput, wikiSearchSpec,
   type EditState, type GenModels, type ShotBoardEditInput, type StagedChange, type ToolOutput, type ToolSpec, type TurnLimits, type WorkCopy,
 } from "@actiwave/assistant";
 import { formatPoints } from "@actiwave/db/price";
@@ -413,7 +413,7 @@ export class AssistantRunner {
         return result(out);
       },
     };
-    const write: KernelTool[] = [...EDIT_TOOLS, ...BATCH_TOOLS, ...VOICE_EDIT_TOOLS, ...BOARD_TOOLS, ...STRUCTURE_TOOLS, ...L10N_EDIT_TOOLS].map((tool) => ({
+    const write: KernelTool[] = [...EDIT_TOOLS, ...BATCH_TOOLS, ...VOICE_EDIT_TOOLS, ...BOARD_TOOLS, ...STRUCTURE_TOOLS, ...ROUTE_TOOLS, ...L10N_EDIT_TOOLS].map((tool) => ({
       name: tool.spec.name,
       label: tool.spec.label,
       description: tool.spec.description,

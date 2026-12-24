@@ -36,7 +36,7 @@ export class WorkSnapshots {
     const music = await this.assets.music(projectId);
     const l10n = row ? await this.projects.assistantL10n(projectId, row, source.shots) : undefined;
     const info = source.project;
-    const storylines = source.storylines.map((l) => ({ id: l.id, title: l.title, graph: l.graph }));
+    const storylines = source.storylines.map((l) => ({ id: l.id, title: l.title, graph: l.graph, ...(l.route ? { route: l.route } : {}) }));
     const project = {
       schemaVersion: 1,
       meta: { title: info.title, tags: [], ...(info.synopsis ? { synopsis: info.synopsis } : {}), ...(info.narratorVoice ? { narratorVoice: info.narratorVoice } : {}) },

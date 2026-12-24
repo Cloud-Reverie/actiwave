@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Beat, ChoiceCard, VariableDecl, withContentIds } from "@actiwave/dsl";
 import { analyzePaths, type PlayBundle, type PlayShot } from "@actiwave/runtime-core";
-import { candidateLines, chapterScenes, choicesToEnding, clip, echoSpeakers, endingLines, endingText, entitySnippets, keyChoiceCandidates, otherEndingsText, recapSpeakers, shotStages, variableLines } from "./drafts.context";
+import { candidateLines, chapterScenes, chapterText, choicesToEnding, clip, echoSpeakers, endingLines, endingText, entitySnippets, keyChoiceCandidates, otherEndingsText, recapSpeakers, shotStages, unsureChapters, variableLines } from "./drafts.context";
 
 const shot = (id: string, title: string, beats: unknown[], choices: unknown[] = [], extra: Partial<PlayShot> = {}): PlayShot => ({
   id,
@@ -182,6 +182,43 @@ describe("回响上下文(C7)", () => {
   it("走到本结局的选法一行一处", () => {
     const b = bundle();
     expect(choicesToEnding(keyChoiceCandidates(b, analyzePaths(b).optionReach, "with"))).toBe("「甲板夜谈」选了「留下」\n「舱内点灯」选了「点灯」或「不点」");
+  });
+});
+
+describe("章节路线(ADR-097):写给一章的文字每种来路都要说得通", () => {
+  /** 点灯 → 甲板、海沟(先后随便)→ 同行;一章一幕 */
+  const routed = (on: boolean): PlayBundle => {
+    const b = bundle();
+    const line = b.storylines[0]!;
+    const chapterOf: Record<string, string> = { lamp: "ch_lamp", deck: "ch_deck", trench: "ch_trench", with: "ch_end" };
+    const shots = { ...b.shots, trench: shot("trench", "海沟", [{ id: "b0", description: "漆黑" }]) };
+    const names = [["ch_lamp", "启程"], ["ch_deck", "甲板"], ["ch_trench", "海沟"], ["ch_end", "同行"]] as const;
+    return {
+      ...b,
+      chapters: names.map(([id, title]) => ({ id, title })),
+      shots: Object.fromEntries(Object.entries(shots).map(([id, s]) => [id, { ...s, ...(chapterOf[id] ? { chapter: chapterOf[id] } : {}) }])),
+      storylines: [{
+        ...line,
+        graph: { nodes: [...line.graph.nodes, { id: "n_trench", kind: "shot", shot: "trench" }], edges: [{ from: "n_start", to: "n_lamp" }] },
+        ...(on ? { route: { stops: names.map(([chapter]) => ({ chapter })), links: [["ch_lamp", "ch_deck"], ["ch_lamp", "ch_trench"], ["ch_deck", "ch_end"], ["ch_trench", "ch_end"]].map(([from, to]) => ({ from: from!, to: to! })) } } : {}),
+      }],
+    };
+  };
+
+  it("没有路线时写第几章;有路线时不写第几章,写可能从哪几章过来、哪些不一定去过、条件怎么写", () => {
+    expect(chapterText(routed(false), "ch_trench")).toBe("第 3 章「海沟」");
+    const text = chapterText(routed(true), "ch_trench");
+    expect(text).not.toContain("第 3 章");
+    expect(text).toContain("玩家可能刚从「启程」「甲板」中的一章过来");
+    expect(text).toContain("「甲板」可能去过,也可能没去过");
+    expect(text).toContain("「甲板」=ch_deck");
+    expect(chapterText(routed(true), "ch_lamp")).not.toContain("过来");
+  });
+
+  it("回响:走到这个结局时不一定去过的章写明;没有路线、没分章的结局不写", () => {
+    expect(unsureChapters(routed(true), "with")).toContain("「甲板」「海沟」这几章玩家可能去过,也可能没去过");
+    expect(unsureChapters(routed(false), "with")).toBe("");
+    expect(unsureChapters(routed(true), "away")).toBe("");
   });
 });
 

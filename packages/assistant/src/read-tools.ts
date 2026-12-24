@@ -5,7 +5,7 @@
  * 结果按设计规则:返回名字和 id;默认精简,可要详细;长结果分页并说明怎么取下一页;错误能照着改。
  */
 import { z } from "zod";
-import { activeRoute, lineGotos, projectWarnings, reachableShots, routeHops, routeNeighbors, validateProject, type EntityCard, type Graph, type Project, type Shot, type Storyline } from "@actiwave/dsl";
+import { activeRoute, lineGotos, projectWarnings, reachableShots, routeHops, validateProject, type EntityCard, type Graph, type Project, type Shot, type Storyline } from "@actiwave/dsl";
 import { candidates, clip, conditionText, effectText, namesOf, type Names } from "./format";
 import { searchWork, SEARCH_KINDS } from "./search";
 import { ToolInputError, type ToolOutput, type ToolSpec } from "./tools";
@@ -16,6 +16,7 @@ import { bgmText } from "./beat-look";
 import type { MusicFile } from "./changeset";
 import { genDefaultsView, type GenDefaults, type GenModels } from "./gen";
 import { voiceLabel } from "./voice-names";
+import { routeGaps, routeView } from "./route-view";
 
 /** 读类工具看到的作品(多语言只在作品加了别的语言时有;画布板、生成默认和模型清单第三期起有) */
 export interface WorkView {
@@ -162,7 +163,8 @@ export const storyGetSpec: ToolSpec<z.infer<typeof StoryGetInput>> = {
   tier: "read",
   description:
     "一条剧情线的分支图:节点(引用哪个分镜)、连线及其条件、结局,每个结局从开始怎么走到(一条最短路线,带途经的条件和选项),以及从开始到不了的分镜。" +
-    "chapterRoute 有内容时,这条线打开了章节路线:走完一章由玩家自己挑下一章,各章接在哪几章后面、开启条件是什么都在里面(现在只能看,要改请创作者去「剧情 › 章节路线」)。" +
+    "chapterRoute 是章节路线(这条线分了好几章才有):on=true 时走完一章由玩家自己挑下一章。各章接在哪几章后面(after)、走完能去哪几章(next)、" +
+    "玩家到这里之前刚走完的可能是哪几章(comesFrom,并排的几处能换先后,所以比 after 多)、到这里时可能去过也可能没去过的章(maybeVisited)、从哪一镜开始、开启条件、没满足时看到什么都在里面,problems 是还没接好的地方;要改用 route_edit。" +
     "问结局、分支、走向时用它。条件写成「变量 运算 值」,实体变量写成「人物.变量」。",
   input: StoryGetInput,
 };
@@ -199,23 +201,6 @@ function transitions(project: Project, { graph, route }: Storyline, names: Names
     }
   }
   return out;
-}
-
-/** 打开着的章节路线:每一章走完能去哪几章、怎样才开;没打开为 undefined */
-function routeView(project: Project, line: Storyline, names: Names) {
-  const route = activeRoute(line.route);
-  if (!route) return undefined;
-  const titleOf = (id: string) => project.chapters?.find((c) => c.id === id)?.title ?? id;
-  const { before, after } = routeNeighbors(route);
-  return route.stops.map((s) => {
-    const prev = before.get(s.chapter)!;
-    return {
-      chapter: titleOf(s.chapter),
-      next: after.get(s.chapter)!.map(titleOf),
-      ...(prev.length > 1 ? { opensAfter: s.open === "all" ? "前面几章全走完" : `前面任意 ${s.open ?? 1} 章走完` } : {}),
-      ...(s.condition ? { condition: conditionText(s.condition, names), whenLocked: s.lockedDisplay === "hide" ? "完全不显示" : s.lockedHint ? `锁着,提示「${s.lockedHint}」` : "锁着" } : {}),
-    };
-  });
 }
 
 /** 从开始到每个结局的一条最短路线(广度优先) */
@@ -450,7 +435,7 @@ export const workValidateSpec: ToolSpec<z.infer<typeof WorkValidateInput>> = {
 
 export function workValidate(_input: z.infer<typeof WorkValidateInput>, { project }: WorkView): ToolOutput {
   const errors = validateProject(project);
-  const warnings = projectWarnings(project);
+  const warnings = [...projectWarnings(project), ...routeGaps(project).map((message) => ({ at: "chapterRoute", message }))];
   const list = (items: Array<{ at: string; message: string }>) => items.slice(0, 50).map((i) => ({ at: i.at, message: i.message }));
   const out = {
     ok: errors.length === 0,

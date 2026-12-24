@@ -6,6 +6,7 @@ import {
   defaultRoute,
   directJumps,
   missedStops,
+  routeArrivals,
   routeCycles,
   routeEntries,
   routeGraph,
@@ -58,6 +59,27 @@ describe("章节路线:开放、去过、错过", () => {
     expect(ready(two, ["a", "b", "d"])).toEqual(["c", "e"]);
     // 要的处数比前面的章还多:按前面的章数算,不会永远打不开
     expect(ready({ stops: [{ chapter: "a" }, { chapter: "b", open: 5 }], links: [{ from: "a", to: "b" }] }, ["a"])).toEqual(["b"]);
+  });
+
+  it("到一章时的来路:并排的几处能换先后,所以不只从直接接着的那章过来;哪些一定去过、哪些不一定", () => {
+    const at = routeArrivals(voyage, "a");
+    expect(at.get("a")).toEqual({ from: [], sure: [], maybe: [] });
+    expect(at.get("d")).toEqual({ from: ["a", "b", "c"], sure: ["a"], maybe: ["b", "c"] });
+    expect(at.get("c")).toEqual({ from: ["b", "d"], sure: ["a", "b"], maybe: ["d"] });
+    expect(at.get("e")).toEqual({ from: ["c", "d", "b"].sort(), sure: ["a"], maybe: ["b", "c", "d"] });
+    const all: RouteShape = { ...voyage, stops: voyage.stops.map((s) => (s.chapter === "e" ? { ...s, open: "all" as const } : s)) };
+    expect(routeArrivals(all, "a").get("e")).toEqual({ from: ["c", "d"], sure: ["a", "b", "c", "d"], maybe: [] });
+    expect(routeArrivals(voyage, undefined).size).toBe(0);
+  });
+
+  it("并排的章很多、先后算不完时:不在它后面的都算可能去过,一秒内算完", () => {
+    const many = Array.from({ length: 28 }, (_, i) => `p${i}`);
+    const wide: RouteShape = { stops: ["a", ...many, "z"].map((chapter) => ({ chapter })), links: many.flatMap((c) => [{ from: "a", to: c }, { from: c, to: "z" }]) };
+    const began = Date.now();
+    const at = routeArrivals(wide, "a");
+    expect(Date.now() - began).toBeLessThan(1000);
+    expect(at.get("p3")).toMatchObject({ sure: ["a"], maybe: many.filter((c) => c !== "p3") });
+    expect(at.get("z")!.from).toHaveLength(29);
   });
 
   it("绕成的圈一组一组给", () => {

@@ -282,15 +282,15 @@ function checkRouteConditions(route: ChapterRoute, refs: CondRefs, at: string): 
   return issues;
 }
 
-/** 保存章节路线时查的:开启条件引用的变量须已声明且类型相符(断头的连线、已删的章由 cleanRoute 去掉) */
-export function validateRoute(route: ChapterRoute, variables: VariableDecl[]): ValidationIssue[] {
-  return checkRouteConditions(route, { vars: new Map(variables.map((v) => [varKeyOf(v.entity, v.key), v])) }, "route");
+/** 保存章节路线时查的:开启条件引用的变量须已声明且类型相符(断头的连线、已删的章由 cleanRoute 去掉);给了 chapterIds 时连「去过某章」的章在不在一起查 */
+export function validateRoute(route: ChapterRoute, variables: VariableDecl[], chapterIds?: ReadonlySet<string>): ValidationIssue[] {
+  return checkRouteConditions(route, { vars: new Map(variables.map((v) => [varKeyOf(v.entity, v.key), v])), ...(chapterIds ? { chapterIds } : {}) }, "route");
 }
 
 /** 一个条件里引用的变量都已声明、比较值与算子和声明的类型相符(AI 起草的评语条件用,ADR-064 E3) */
-export function validateCondition(cond: Condition, variables: VariableDecl[], at = "condition"): ValidationIssue[] {
+export function validateCondition(cond: Condition, variables: VariableDecl[], at = "condition", chapterIds?: ReadonlySet<string>): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
-  checkCondition(cond, { vars: new Map(variables.map((v) => [varKeyOf(v.entity, v.key), v])) }, issues, at);
+  checkCondition(cond, { vars: new Map(variables.map((v) => [varKeyOf(v.entity, v.key), v])), ...(chapterIds ? { chapterIds } : {}) }, issues, at);
   return issues;
 }
 
@@ -567,11 +567,11 @@ function checkGraph(
  *  带 incomplete 的是还没写完,存得进去;拦保存的用 graphSaveIssues */
 export function validateGraph(
   graph: Graph,
-  ctx: { variables: VariableDecl[]; shotIds: Set<string> },
+  ctx: { variables: VariableDecl[]; shotIds: Set<string>; chapterIds?: ReadonlySet<string> },
 ): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
   const vars = new Map(ctx.variables.map((v) => [varKeyOf(v.entity, v.key), v]));
-  checkGraph(graph, { vars, shotIds: ctx.shotIds }, issues);
+  checkGraph(graph, { vars, shotIds: ctx.shotIds, ...(ctx.chapterIds ? { chapterIds: ctx.chapterIds } : {}) }, issues);
   return issues;
 }
 
@@ -583,7 +583,7 @@ export function blankGraph(): Graph {
 /** 拦保存的图结构问题:还没写完(没有开头或结局)不算,写到一半也要存得下 */
 export function graphSaveIssues(
   graph: Graph,
-  ctx: { variables: VariableDecl[]; shotIds: Set<string> },
+  ctx: { variables: VariableDecl[]; shotIds: Set<string>; chapterIds?: ReadonlySet<string> },
 ): ValidationIssue[] {
   return validateGraph(graph, ctx).filter((i) => !i.incomplete);
 }

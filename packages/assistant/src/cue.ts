@@ -44,7 +44,8 @@ export function cueLines(cue: UiCue | undefined, work: CueWork | null): string[]
   if (line) lines.push(`剧情线:${named(line.title, line.id)}`);
 
   const chapter = project.chapters?.find((c) => c.id === cue.chapter);
-  if (chapter) lines.push(`只看章节:${named(chapter.title, chapter.id)}`);
+  // 章节路线页上选中的是一站,剧情画布上是「只看本章」
+  if (chapter) lines.push(`${cue.page === "章节路线" ? "选中的章" : "只看章节"}:${named(chapter.title, chapter.id)}`);
   else if (cue.chapter === "loose") lines.push("只看还没分章的分镜");
 
   const open = shotOf(cue.shot);
