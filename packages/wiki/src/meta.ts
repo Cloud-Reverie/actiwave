@@ -152,7 +152,7 @@ export const WIKI_INDEX: readonly WikiMeta[] = [
   {
     slug: "player-picks-chapter", category: "faq", title: "怎么让玩家自己选下一章", updated: "2026-12-24",
     summary: "在「剧情」的「章节路线」里把章接起来，玩家走完一章就能挑下一章去哪。",
-    keywords: "章节路线 选路 航线 地图 自由探索 先去哪 顺序 特殊章节 隐藏章节 好感度 解锁 开启条件 第几章",
+    keywords: "章节路线 选路 航线 地图 自由探索 先去哪 顺序 特殊章节 隐藏章节 好感度 解锁 开启条件 第几章 选路页 走一遍 从某一章试玩 去过 错过",
   },
   {
     slug: "voice-and-music", category: "faq", title: "怎么加配音和背景音乐", updated: D,

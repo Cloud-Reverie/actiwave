@@ -266,8 +266,8 @@ describe("先后能自己挑的章里把数设死", () => {
     expect(routeOrderNotes(b)).toEqual([{
       storyline: "main",
       chapter: "d",
-      title: "「d」把「trust」直接设成 3",
-      detail: "玩家先去过「b」「c」的话，在那里攒的「trust」会被盖掉。先后能自己挑的章里，用加减更稳。",
+      title: "「d」把「trust」直接设为 3",
+      detail: "玩家先去过「b」「c」的话，在那里攒的「trust」会被盖掉。先后能自己挑的章里，用「增减」更稳。",
       action: "去看看",
       target: { kind: "shot", shot: "d1", storyline: "main", ref: "choice:d1_c" },
     }]);

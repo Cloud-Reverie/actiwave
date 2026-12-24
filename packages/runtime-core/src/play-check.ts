@@ -160,8 +160,8 @@ export function routeOrderNotes(bundle: PlayBundle): OrderNote[] {
         out.push({
           storyline: line.id,
           chapter,
-          title: `${titleOf(chapter)}把${quote(name)}直接设成 ${String(fixed.effect.value)}`,
-          detail: `玩家先去过${others.map(titleOf).join("")}的话，在那里攒的${quote(name)}会被盖掉。先后能自己挑的章里，用加减更稳。`,
+          title: `${titleOf(chapter)}把${quote(name)}直接设为 ${String(fixed.effect.value)}`,
+          detail: `玩家先去过${others.map(titleOf).join("")}的话，在那里攒的${quote(name)}会被盖掉。先后能自己挑的章里，用「增减」更稳。`,
           action: "去看看",
           target: { kind: "shot", shot: fixed.shot, storyline: line.id, ...(fixed.card ? { ref: `choice:${fixed.card}` } : {}) },
         });
