@@ -44,7 +44,10 @@ import {
   actionPhase,
   actionResultText,
   cardStatus,
+  batchSummary,
+  CARD_FOLD_OVER,
   changeLabel,
+  changeLines,
   GROUP_KIND,
   groupChanges,
   groupSummary,
@@ -56,7 +59,9 @@ import {
   MEDIA_UNIT,
   type ActionCardView,
   type ChangeGroupView,
+  type ChangeLineView,
 } from "@/lib/assistant-view";
+import { useVoicePreview } from "@/components/voice-picker";
 import { points } from "@/lib/usage-format";
 import { hasUnsavedDrafts } from "@/lib/unsaved-changes";
 
@@ -182,6 +187,42 @@ function ItemDiff({ item }: { item: AssistantChange }) {
   );
 }
 
+type VoicePreview = ReturnType<typeof useVoicePreview>;
+
+/** 设置类的几项合成的一行:「第 1–4 拍 · 时长 6 秒 → 5 秒」;选音色的行带试听 */
+function SettingLine({ line, voice }: { line: Extract<ChangeLineView, { kind: "setting" }>; voice: VoicePreview }) {
+  return (
+    <div className="asst-diff-item">
+      <div className="asst-setting-row">
+        <span className="asst-dim">{line.label}</span>
+        <span className="asst-setting-value">
+          <span className="asst-setting-old">{line.before}</span>
+          <span aria-label="改成">→</span>
+          <span className="asst-setting-new">
+            <strong>{line.after}</strong>
+            {line.voice && (
+              <button
+                type="button"
+                className="asst-link asst-setting-listen"
+                disabled={voice.loading !== null}
+                title="用这个音色念一句试听（按一次配音计费）"
+                onClick={() => void voice.preview(line.voice!)}
+              >
+                {voice.loading === line.voice ? "合成中…" : "试听"}
+              </button>
+            )}
+          </span>
+        </span>
+      </div>
+      {line.notes.map((n) => (
+        <p key={n} className="asst-diff-note">
+          {n}
+        </p>
+      ))}
+    </div>
+  );
+}
+
 /** 去编辑器看这一组:分镜页、人物与场景(按条目的类型)、概览 */
 function useGroupHref(projectId: string, groups: ChangeGroupView[]) {
   const needCodex = groups.some((g) => g.res === "codex");
@@ -225,32 +266,47 @@ function GroupHead({ g, href, open, onToggle, right }: { g: ChangeGroupView; hre
   );
 }
 
-function PendingGroups({ groups, href }: { groups: ChangeGroupView[]; href: (g: ChangeGroupView) => string }) {
-  const [closed, setClosed] = useState<Set<string>>(() => new Set());
+function PendingGroups({ groups, href, projectId }: { groups: ChangeGroupView[]; href: (g: ChangeGroupView) => string; projectId: string }) {
+  // 改动很多时各组先收起来(有删除的组照样展开);点过的组按点的来
+  const total = groups.reduce((n, g) => n + g.items.length, 0);
+  const fold = total > CARD_FOLD_OVER && groups.length > 1;
+  const [toggled, setToggled] = useState<Map<string, boolean>>(() => new Map());
+  const voice = useVoicePreview(projectId);
+  const isOpen = (g: ChangeGroupView) => toggled.get(g.key) ?? (!fold || g.items.some(isRemovalItem));
+  const allOpen = groups.every(isOpen);
   return (
     <>
+      {fold && (
+        <div className="asst-fold-bar">
+          <span className="asst-dim">
+            共 {groups.length} 组：{batchSummary(groups.flatMap((g) => g.items))}
+          </span>
+          <span className="asst-spacer" />
+          <button type="button" className="asst-link" onClick={() => setToggled(new Map(groups.map((g) => [g.key, !allOpen])))}>
+            {allOpen ? "全部收起" : "全部展开"}
+          </button>
+        </div>
+      )}
       {groups.map((g) => {
-        const open = !closed.has(g.key);
+        const open = isOpen(g);
         return (
           <div key={g.key} className="asst-group">
             <GroupHead
               g={g}
               href={href(g)}
               open={open}
-              onToggle={() =>
-                setClosed((s) => {
-                  const next = new Set(s);
-                  if (open) next.add(g.key);
-                  else next.delete(g.key);
-                  return next;
-                })
-              }
-              right={open ? undefined : <span className="asst-dim">{g.items.length} 项</span>}
+              onToggle={() => setToggled((m) => new Map(m).set(g.key, !open))}
+              right={open ? undefined : <span className="asst-dim asst-summary-what">{groupSummary(g.items)}</span>}
             />
-            {open && g.items.map((item) => <ItemDiff key={item.id} item={item} />)}
+            {open && changeLines(g.items).map((l) => (l.kind === "item" ? <ItemDiff key={l.key} item={l.item} /> : <SettingLine key={l.key} line={l} voice={voice} />))}
           </div>
         );
       })}
+      {voice.error && (
+        <p className="asst-card-warn" role="alert">
+          {voice.error}
+        </p>
+      )}
     </>
   );
 }
@@ -404,7 +460,7 @@ export function ChangesetCard({
             <Notice>本批将删除 {removals} 项内容（标有「删除」），请在应用前确认；应用后仍可撤销。</Notice>
           </div>
         )}
-        <PendingGroups groups={groups} href={href} />
+        <PendingGroups groups={groups} href={href} projectId={projectId} />
       </>
     );
     foot = (

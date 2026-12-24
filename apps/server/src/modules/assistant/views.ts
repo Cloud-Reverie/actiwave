@@ -4,14 +4,14 @@
  */
 import type { AssistantAuditMessage, AssistantMessage, AssistantRun, AssistantThread, AssistantToolCall, AssistantUsage } from "@actiwave/api";
 import {
-  askUserSpec, AskUserInput, assetListSpec, BOARD_TOOLS, EDIT_TOOLS, L10N_EDIT_TOOLS, L10N_READ_TOOLS, l10nTranslateSpec, mediaGenerateSpec, memoSaveSpec, proposalOf, readActionRecord, READ_TOOLS, skillDraftSpec, STRUCTURE_TOOLS, voiceOfRun, wikiMissSpec, wikiSearchSpec,
+  askUserSpec, AskUserInput, assetListSpec, BATCH_TOOLS, BOARD_TOOLS, EDIT_TOOLS, L10N_EDIT_TOOLS, L10N_READ_TOOLS, l10nTranslateSpec, mediaGenerateSpec, memoSaveSpec, proposalOf, readActionRecord, READ_TOOLS, skillDraftSpec, STRUCTURE_TOOLS, VOICE_EDIT_TOOLS, VOICE_READ_TOOLS, voiceOfRun, wikiMissSpec, wikiSearchSpec,
   type ActionProposal,
 } from "@actiwave/assistant";
 import type { CAssistantMessageRow, CAssistantRunRow, CAssistantThreadRow } from "@actiwave/db";
 
 const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
 
-const LABELS = new Map<string, string>([...READ_TOOLS, ...L10N_READ_TOOLS, ...EDIT_TOOLS, ...STRUCTURE_TOOLS, ...L10N_EDIT_TOOLS].map((t) => [t.spec.name, t.spec.label] as const));
+const LABELS = new Map<string, string>([...READ_TOOLS, ...VOICE_READ_TOOLS, ...L10N_READ_TOOLS, ...EDIT_TOOLS, ...BATCH_TOOLS, ...VOICE_EDIT_TOOLS, ...STRUCTURE_TOOLS, ...L10N_EDIT_TOOLS].map((t) => [t.spec.name, t.spec.label] as const));
 LABELS.set(askUserSpec.name, askUserSpec.label);
 LABELS.set(l10nTranslateSpec.name, l10nTranslateSpec.label);
 LABELS.set(mediaGenerateSpec.name, mediaGenerateSpec.label);

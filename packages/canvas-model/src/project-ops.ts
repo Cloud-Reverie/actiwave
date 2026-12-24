@@ -1,5 +1,5 @@
 /**
- * 作品信息的操作与重放(ADR-087,和分镜的操作同一套写法,见 ops.ts):作品标题、简介、世界设定、画风、章节名与题记、章节结算、变量说明。
+ * 作品信息的操作与重放(ADR-087,和分镜的操作同一套写法,见 ops.ts):作品标题、简介、世界设定、画风、旁白音色、章节名与题记、章节结算、变量说明。
  * - 带旧值:重放时现在的值和旧值对得上才应用,对不上就是冲突,带上现在的值;同一个字段两边都改了才算冲突。
  * - 章节按 id 认,变量按 (实体, 变量名) 认,不按「第几个」定位。
  * - 逆操作就是旧值和新值对调;小秘书的撤销和应用走同一个重放。
@@ -59,6 +59,8 @@ export interface ProjectInfoDoc {
   synopsis?: string;
   premise: string;
   stylePrompt: string;
+  /** 旁白音色 id(ADR-058);没设就没有这个字段 */
+  narratorVoice?: string;
   chapters?: Chapter[];
   variables: VariableDecl[];
 }
@@ -77,6 +79,7 @@ export const PROJECT_FIELDS: Record<ProjectTarget["kind"], readonly ProjectField
     { field: "synopsis", label: "作品简介", value: z.string().max(2000, "作品简介最多 2000 字"), optional: true },
     { field: "premise", label: "世界设定", value: z.string().max(20_000, "世界设定最多 20000 字"), optional: false },
     { field: "stylePrompt", label: "画风", value: z.string().max(2000, "画风最多 2000 字"), optional: false },
+    { field: "narratorVoice", label: "旁白音色", value: z.string().min(1).max(200, "旁白音色不对"), optional: true },
   ],
   chapter: [
     { field: "title", label: "章节名", value: z.string().trim().min(1, "章节名不能为空").max(40, "章节名最多 40 字"), optional: false },

@@ -186,6 +186,8 @@ const ASK_TOOL = "ask_user";
 /** 写类工具:进度那一行里算「改了几次」(起草、记备忘也算) */
 export const EDIT_TOOL_NAMES: readonly string[] = [
   "shot_edit",
+  "shots_set",
+  "voice_set",
   "codex_edit",
   "work_edit_meta",
   "text_replace",
@@ -454,6 +456,73 @@ export function groupSummary(items: AssistantChange[]): string {
   const shown = `${fields.slice(0, 2).join("、")}${fields.length > 2 ? " 等" : ""}`;
   return items.length > 1 ? `${shown} · ${items.length} 处` : shown;
 }
+
+/** 设置类的项(ADR-095):值都很短,卡片上写成一行「6 秒 → 5 秒」,不分「原」「改」两行 */
+const SETTING_FIELDS: ReadonlySet<string> = new Set(["时长", "镜位", "运镜", "过渡", "配乐", "配音音色", "旁白音色"]);
+
+/** 卡片上一组里的一行:普通的一项,或者合起来的几项设置(同一处改法一样的几拍) */
+export type ChangeLineView =
+  | { kind: "item"; key: string; item: AssistantChange }
+  | { kind: "setting"; key: string; label: string; before: string; after: string; voice: string | null; notes: string[] };
+
+/** 「第 1 拍」「第 2 拍」… → 「第 1–3、5 拍」 */
+function beatsText(numbers: number[]): string {
+  const sorted = [...new Set(numbers)].sort((a, b) => a - b);
+  const parts: string[] = [];
+  for (let i = 0; i < sorted.length; i++) {
+    const from = sorted[i]!;
+    while (sorted[i + 1] === sorted[i]! + 1) i++;
+    const to = sorted[i]!;
+    parts.push(from === to ? String(from) : to === from + 1 ? `${from}、${to}` : `${from}–${to}`);
+  }
+  return `第 ${parts.join("、")} 拍`;
+}
+
+/**
+ * 一组改动排成几行:设置类的项写成一行,同一镜里改法一样的几拍合成一行(「第 1–4 拍 · 时长 6 秒 → 5 秒」);
+ * 其余的项照旧。只是显示时合并,应用、冲突、撤销仍按一项一项算。
+ */
+export function changeLines(items: AssistantChange[]): ChangeLineView[] {
+  const out: ChangeLineView[] = [];
+  const merged = new Map<string, { line: Extract<ChangeLineView, { kind: "setting" }>; beats: number[] }>();
+  for (const item of items) {
+    if (item.kind !== "set" || !SETTING_FIELDS.has(item.field)) {
+      out.push({ kind: "item", key: item.id, item });
+      continue;
+    }
+    const beat = Number(/^第 (\d+) 拍$/.exec(item.where)?.[1] ?? 0);
+    const key = beat ? JSON.stringify([item.field, item.before, item.after]) : item.id;
+    const hit = merged.get(key);
+    if (hit) {
+      hit.beats.push(beat);
+      hit.line.label = `${beatsText(hit.beats)} · ${item.field}`;
+      hit.line.notes = [...new Set([...hit.line.notes, ...item.notes])];
+      continue;
+    }
+    // 只有「这一镜」「旁白」这类位置的,行首不重复写
+    const label = beat || item.field === "旁白音色" || item.where === "这一镜" ? (beat ? changeLabel(item) : item.field) : changeLabel(item);
+    const line: Extract<ChangeLineView, { kind: "setting" }> = {
+      kind: "setting", key: item.id, label, before: item.before ?? "未设置", after: item.after ?? "不设置", voice: item.voice ?? null, notes: item.notes,
+    };
+    merged.set(key, { line, beats: [beat] });
+    out.push(line);
+  }
+  return out;
+}
+
+/** 收起来的一大批改动,最上面一句话说清改了什么:「时长改成 7 秒（46 处）、过渡改成硬切（46 处）」 */
+export function batchSummary(items: AssistantChange[]): string {
+  const fields = new Map<string, AssistantChange[]>();
+  for (const i of items) fields.set(i.field, [...(fields.get(i.field) ?? []), i]);
+  const parts = [...fields].map(([field, list]) => {
+    const same = SETTING_FIELDS.has(field) && list.every((i) => i.kind === "set" && i.after === list[0]!.after);
+    return `${field}${same ? (list[0]!.after === null ? "清掉" : `改成${/^[\da-z]/i.test(list[0]!.after) ? " " : ""}${list[0]!.after}`) : ""}（${list.length} 处）`;
+  });
+  return `${parts.slice(0, 4).join("、")}${parts.length > 4 ? " 等" : ""}`;
+}
+
+/** 一批改动超过这么多项时,卡片上各组先收起来,只留每组一行的小结 */
+export const CARD_FOLD_OVER = 30;
 
 export type CardTone = "pending" | "applied" | "danger" | "muted";
 
