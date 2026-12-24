@@ -522,7 +522,7 @@ export function groupChanges(items: AssistantChange[]): ChangeGroupView[] {
   return groups;
 }
 
-export const GROUP_KIND: Record<AssistantChange["group"]["res"], string> = { shot: "分镜", codex: "设定", project: "作品", graph: "剧情图", route: "章节路线", l10n: "译文" };
+export const GROUP_KIND: Record<AssistantChange["group"]["res"], string> = { shot: "分镜", codex: "设定", project: "作品", graph: "剧情图", route: "剧情", l10n: "译文" };
 
 /** 已应用的一组收成一行:「台词、情节描述 · 3 处」 */
 export function groupSummary(items: AssistantChange[]): string {

@@ -31,7 +31,7 @@ import { chapterOrdinal } from "../graph/chapter-view";
 export const STOP_BOX = { w: 152, h: 128 };
 const GAP = { x: 236, y: 172 };
 
-type Pos = { x: number; y: number };
+export type Pos = { x: number; y: number };
 
 /** 分镜表里路线规则要的那一点内容 */
 export const routeShot = (s: ShotSummary): RouteShot & { id: string } => ({ id: s.id, ...(s.chapter ? { chapter: s.chapter } : {}), ...(s.cards ? { choices: s.cards } : {}) });

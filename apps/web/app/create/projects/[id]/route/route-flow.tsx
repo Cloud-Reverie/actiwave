@@ -4,9 +4,10 @@
  * 章节路线图 · React Flow 的节点与连线(ADR-097):一站一张卡,从右边的点拉到下一张卡就是「走完以后能去」。
  * 剧情里直接跳去别的章的,画成虚线,只看不改。
  */
-import { BaseEdge, EdgeLabelRenderer, Handle, Position, getBezierPath, type EdgeProps, type NodeProps } from "@xyflow/react";
+import { BaseEdge, EdgeLabelRenderer, Handle, Position, getBezierPath, useStore, type EdgeProps, type NodeProps } from "@xyflow/react";
 import { createContext, useContext } from "react";
 import { IslandIcon } from "@/components/icons";
+import { linkPath } from "./link-path";
 import { stopNote, type StopCard } from "./route-view";
 
 /** 走一遍时一站的样子:去过的带序号,别的带一个小标签 */
@@ -69,9 +70,12 @@ function StopNode({ id, selected }: NodeProps) {
   );
 }
 
-function LinkEdge({ source, target, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, selected, markerEnd, data }: EdgeProps) {
+function LinkEdge({ source, target, sourceX, sourceY, targetX, targetY, selected, markerEnd, data }: EdgeProps) {
   const { onUnlink, cards, preview, walk } = useContext(RouteFlowContext);
-  const [path, x, y] = getBezierPath({ sourceX, sourceY, targetX: targetX - 3, targetY, sourcePosition, targetPosition });
+  const { path, x, y } = useStore(
+    (s) => linkPath({ x: sourceX, y: sourceY }, { x: targetX - 3, y: targetY }, [...s.nodeLookup.values()].filter((n) => n.id !== source && n.id !== target).map((n) => n.internals.positionAbsolute)),
+    (a, b) => a.path === b.path,
+  );
   const near = Boolean((data as { near?: boolean } | undefined)?.near);
   const stage = !walk
     ? ""
