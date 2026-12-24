@@ -2,7 +2,7 @@ import type { PlayBeat, PlayBundle, PlayShot } from "@actiwave/runtime-core";
 import type { ThemeSpec } from "@actiwave/theme";
 
 /**
- * 试衣间的章节路线示例（ADR-095，?route=1）：登船 -（森林 - 沉船，采珠场，图书室）- 亚特兰蒂斯。
+ * 试衣间的章节路线示例（ADR-097，?route=1）：登船 -（森林 - 沉船，采珠场，图书室）- 亚特兰蒂斯。
  * 图书室要信任 ≥ 2：采珠场选「跳下去」、森林走完各加 1。亚特兰蒂斯接在沉船、采珠场、图书室后面，去了就错过没去的。
  * 画面是内联 SVG；pics 给一个目录时改用那里的 forest.jpg、wreck.jpg、pearl.jpg、study.jpg、atlantis.jpg、chamber.jpg（对设计稿时用，不进仓库）
  */

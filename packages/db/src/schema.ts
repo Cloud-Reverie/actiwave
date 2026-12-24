@@ -362,7 +362,7 @@ export const cStoryboardMaps = pgTable(
     layout: jsonb("layout"),
     /** 画卷背景(ADR-063 C9):回廊底层全景,外观,与 doc 分列;null=没有,回廊退回纹样包全景或封面虚化 */
     backdrop: jsonb("backdrop").$type<StorylineBackdropRef>(),
-    /** 章节路线(ADR-095,形状同 @actiwave/dsl ChapterRoute);null=从没打开过,一章接一章往下玩 */
+    /** 章节路线(ADR-097,形状同 @actiwave/dsl ChapterRoute);null=从没打开过,一章接一章往下玩 */
     route: jsonb("route"),
     /** 章节路线自己的乐观锁:每次保存 +1,与画布的 version 互不影响 */
     routeVersion: integer("route_version").notNull().default(0),
@@ -527,7 +527,7 @@ export interface PublicationSource {
   /** board:画布板已连线的部分(第 2 版起;引用的图在 assets/files 里,只供改编复制,不进发布包) */
   shots: Array<{ slug: string; title: string | null; doc: unknown; board: unknown; revision: number }>;
   /** backdrop:画卷背景(ADR-063 C9 起写入) */
-  storylines: Array<{ slug: string; title: string; doc: unknown; version: number; backdrop?: StorylineBackdropRef; /** 章节路线(ADR-095);从没打开过的线没有 */ route?: unknown }>;
+  storylines: Array<{ slug: string; title: string; doc: unknown; version: number; backdrop?: StorylineBackdropRef; /** 章节路线(ADR-097);从没打开过的线没有 */ route?: unknown }>;
   assets: Array<{ id: string; kind: 'image' | 'video' | 'audio' | 'other'; source: 'ai' | 'upload'; displayName: string | null; backend: string; provenance: unknown }>;
   files: Array<{ assetId: string; slot: string; blobId: string }>;
 }

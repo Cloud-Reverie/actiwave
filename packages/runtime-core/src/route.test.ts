@@ -81,7 +81,7 @@ const kinds = (steps: StepResult[]) =>
 const routeOf = (s: StepResult) => s.commands[0] as RouteCommand;
 const states = (s: StepResult) => Object.fromEntries(routeOf(s).stops.map((x) => [x.chapter, x.state]));
 
-describe("章节路线(ADR-095)", () => {
+describe("章节路线(ADR-097)", () => {
   it("一章走完:先出本章结算,再到选路页;没连到的不带章名,锁着的带提示,已说出会错过什么", () => {
     const b = bundle();
     const steps = play(b, [A, A, C]);
@@ -237,7 +237,7 @@ describe("章节路线(ADR-095)", () => {
   });
 });
 
-describe("地图式选路页(ADR-095)", () => {
+describe("地图式选路页(ADR-097)", () => {
   const spots: Record<string, { x: number; y: number }> = { a: { x: 0.7, y: 0.36 }, b: { x: 0.9, y: 0.33 }, c: { x: 0.8, y: 0.65 } };
   const mapped = (over: Partial<PlayRoute> = {}) => {
     const base = voyage({ map: { pictureUrl: "/m.webp", here: "鹦鹉螺号在这里" }, ...over });
@@ -262,7 +262,7 @@ describe("地图式选路页(ADR-095)", () => {
   });
 });
 
-describe("走过的路线(ADR-095)", () => {
+describe("走过的路线(ADR-097)", () => {
   /** 边玩边记进度,时间每步走一分钟 */
   function sail(b: PlayBundle, run: string, events: EngineEvent[], progress: PlayProgress = emptyProgress(), from: StepResult = newGame(b, run)) {
     let clock = Date.parse(progress.voyages?.[0]?.at ?? "2026-01-01T00:00:00.000Z");

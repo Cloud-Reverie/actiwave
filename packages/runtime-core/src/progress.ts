@@ -5,7 +5,7 @@
  * - 进度跨发布版本保留：键里只有分镜 id 与图节点 id，已删除的分镜在回廊里自然不显示。
  * - 回放点 = 进入某幕时的引擎状态（已应用该幕 effects，停在第 0 拍）；
  *   checkpointFor 校验分镜、剧情线、变量仍然有效，失效返回 null（回廊隐藏「从这里重玩」）。
- *   回放点带着当时去过、结算过哪些章（ADR-095）：从这一幕重来，选路页照当时的样子接着走。
+ *   回放点带着当时去过、结算过哪些章（ADR-097）：从这一幕重来，选路页照当时的样子接着走。
  * - 章节结算（ADR-064）：进入结算页时记下这一章挑中的评语，回廊章节列表回看。
  */
 import { cleanChapters, cleanInquiry, recapCommand, type EngineEvent, type EngineState, type PlayBundle, type PlayStoryline } from "./engine";
@@ -31,7 +31,7 @@ export interface PlayProgress {
   codexViewed?: string[];
   /** 每章最近一次结算挑中的评语（按章节 id，ADR-064 D7；回廊章节列表回看）；旧进度没有 = 没结算过 */
   recaps?: Record<string, RecapRecord>;
-  /** 有章节路线的剧情线走过的路线,一局一条,最近的在前(ADR-095);旧进度没有 */
+  /** 有章节路线的剧情线走过的路线,一局一条,最近的在前(ADR-097);旧进度没有 */
   voyages?: Voyage[];
 }
 
@@ -190,7 +190,7 @@ export function recordProgress(
   };
   // 跨章先出结算(ADR-064):走的是哪条连线在进结算页这一步才知道(选项还在),那时就记;
   // 确认后进下一章只记进镜,不再记连线(否则选项跳转会被记成一条并不存在的图边)。
-  // 从选路页进下一章(ADR-095)照记:从刚走完的那一幕到选中那一章的开头(与 routeHops 一致)
+  // 从选路页进下一章(ADR-097)照记:从刚走完的那一幕到选中那一章的开头(与 routeHops 一致)
   const nextAfterRecap = prev && after.phase === "recap" && before?.phase !== "recap" ? after.recap?.next : undefined;
   const recapLink = nextAfterRecap ? linkTo(nextAfterRecap) : undefined;
   if (recapLink && !progress.takenLinks.includes(recapLink)) edit().takenLinks = add(next.takenLinks, recapLink);
@@ -219,7 +219,7 @@ export function recordProgress(
     }
   }
 
-  // 走过的路线(ADR-095)
+  // 走过的路线(ADR-097)
   const voyages = recordVoyage(progress.voyages, before, after, bundle, now);
   if (voyages !== progress.voyages) edit().voyages = voyages;
   return next;

@@ -565,7 +565,7 @@ export const Storyline = z.object({
   id: EntityId,
   title: z.string().max(200).optional(),
   graph: Graph,
-  /** 章节路线(ADR-095):玩家走完一章自己挑下一章;没有这一项的线照原来一章接一章 */
+  /** 章节路线(ADR-097):玩家走完一章自己挑下一章;没有这一项的线照原来一章接一章 */
   route: z.lazy(() => ChapterRoute).optional(),
 });
 export type Storyline = z.infer<typeof Storyline>;
@@ -628,7 +628,7 @@ export const Chapter = z
 export type Chapter = z.infer<typeof Chapter>;
 export const MAX_CHAPTERS = 30;
 
-// ---------- 章节路线(ADR-095) ----------
+// ---------- 章节路线(ADR-097) ----------
 
 /** 地图上的一个位置:占底图宽、高的比例(左上角为 0,0) */
 export const MapSpot = z.object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1) }).strict();
@@ -689,7 +689,7 @@ export const RouteLook = z.enum(["cards", "map"]);
 export type RouteLook = z.infer<typeof RouteLook>;
 
 /**
- * 章节路线(ADR-095):每条剧情线可选一份,章与章之间怎么走由它决定(章内仍是分支图)。
+ * 章节路线(ADR-097):每条剧情线可选一份,章与章之间怎么走由它决定(章内仍是分支图)。
  * on=false 时关着,接好的线留着,玩起来与没有路线一样;title 是选路页的标题(缺省由播放器按界面语言给)。
  * look 是选路页的样子,换成卡片时 map 里配好的地图留着;warn=false 时去了会错过别处也不先提醒(缺省提醒)。
  */

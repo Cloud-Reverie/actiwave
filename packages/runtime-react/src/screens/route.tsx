@@ -13,7 +13,7 @@ import { PlayerPanel } from "./panel";
 import { ConfirmDialog } from "./settings";
 import { RoundSysButton, useRoundArt } from "./title";
 
-/** 选路页的数据（ADR-095）：走完一章，玩家挑下一章 */
+/** 选路页的数据（ADR-097）：走完一章，玩家挑下一章 */
 export interface RouteScreenProps {
   cmd: RouteCommand;
   onPick: (chapter: string) => void;
@@ -218,7 +218,7 @@ function usePreload(list: RouteScreenProps["preload"]) {
 const WALKED_SHOWN = 4;
 
 /**
- * 选路页（ADR-095，设计稿「选路页 · 卡片式」）：能去的在前，条件没到、作者愿意露面的锁着排在后面。
+ * 选路页（ADR-097，设计稿「选路页 · 卡片式」）：能去的在前，条件没到、作者愿意露面的锁着排在后面。
  * 去过的写在底部，错过的不再出现；还没连到的地方不提（卡片式不画问号）。
  */
 export function RouteScreen({ cmd, onPick, onGallery, onSettings, onMenu, preload, backdropUrl, suspended = false }: RouteScreenProps) {

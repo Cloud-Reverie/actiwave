@@ -9,10 +9,10 @@
  * ending 镜播完即 END。多线(ADR-028):开局选角 → 进线,playerCharacter 线内恒定。
  * 问询选项(ADR-063 C5):选了记进 asked,有 goto 时压一层返回点,跳去的那一镜播完回到同一张卡
  * (不走连线),问过的选项不再下发;离开这张卡清掉它的问询记录,带 goto 的普通选项是真正的分支,清空返回栈。
- * 章节结算(ADR-064 D7、D8,判定改按 ADR-095):进入本局没去过的章时,先停在 recap 阶段发 SHOW_RECAP
+ * 章节结算(ADR-064 D7、D8,判定改按 ADR-097):进入本局没去过的章时,先停在 recap 阶段发 SHOW_RECAP
  * (刚离开那一章,评语按当时的变量挑好;每章一局只结算一次),玩家 CONTINUE 后再往下走;走到结局后玩家 CONTINUE,
  * 本章写了结算且结局没关掉时同样出结算。本局去过哪些章、按什么先后,记在 visitedChapters。
- * 章节路线(ADR-095):打开了路线的线,一章走完(没有下一幕,或无条件地接到另一章开头)时由路线定下一章:
+ * 章节路线(ADR-097):打开了路线的线,一章走完(没有下一幕,或无条件地接到另一章开头)时由路线定下一章:
  * 只有一章可去且没有锁着给人看的,直接进;否则先出本章结算,再停在 route 阶段发 SHOW_ROUTE,玩家 SELECT_CHAPTER 选一章。
  * 开启条件每次到选路页重新求值;带守卫的连线与选项跳转去别的章,照旧按剧情直接走。
  * 没有章节、章节没写结算、没有路线的作品,行为与以前一致。
@@ -218,7 +218,7 @@ export interface PlayStoryline {
   layout?: PlayStorylineLayout;
   /** 画卷背景(ADR-063 C9):回廊底层全景地址,横版必有、竖版可选;优先于纹样包全景 */
   backdrop?: { landscape: string; portrait?: string };
-  /** 章节路线(ADR-095):组装时写入,只有打开了的才有;没有 = 照分支图一章接一章 */
+  /** 章节路线(ADR-097):组装时写入,只有打开了的才有;没有 = 照分支图一章接一章 */
   route?: PlayRoute;
 }
 
@@ -241,7 +241,7 @@ export interface PlayRouteMap extends Omit<RouteMap, "picture"> {
   pictureUrl?: string;
 }
 
-/** 章节路线的运行时视图(ADR-095);map 有 = 选路页画成地图,没有 = 卡片;warn=false 时去了会错过别处也不提醒 */
+/** 章节路线的运行时视图(ADR-097);map 有 = 选路页画成地图,没有 = 卡片;warn=false 时去了会错过别处也不提醒 */
 export interface PlayRoute {
   title?: string;
   map?: PlayRouteMap;
@@ -423,7 +423,7 @@ export interface RecapCommand {
 }
 
 /**
- * 选路页上一站的样子(ADR-095):open 现在能去;locked 前面的章走到了,条件没到或走得还不够(hint 作者写的提示,
+ * 选路页上一站的样子(ADR-097):open 现在能去;locked 前面的章走到了,条件没到或走得还不够(hint 作者写的提示,
  * short 还差几处);visited 去过;missed 错过了;ahead 还没连到这里,不带章名(播放器只画「?」)。
  * 条件没到、作者选了完全不显示的站不下发。
  */
@@ -442,7 +442,7 @@ export interface RouteStopView {
   spot?: MapSpot;
 }
 
-/** 选路页(ADR-095):玩家走完一章,挑下一章 */
+/** 选路页(ADR-097):玩家走完一章,挑下一章 */
 export interface RouteCommand {
   type: "SHOW_ROUTE";
   storylineId: string;
@@ -465,7 +465,7 @@ export type EngineEvent =
   | { type: "LOAD"; save: SaveData }
   /** 结算页点「下一章」「选下一章」,或结局页点「继续」(ADR-064) */
   | { type: "CONTINUE" }
-  /** 选路页上挑了一章(ADR-095) */
+  /** 选路页上挑了一章(ADR-097) */
   | { type: "SELECT_CHAPTER"; chapter: string };
 
 export type EnginePhase = "select_storyline" | "beat" | "choices" | "ended" | "recap" | "route";
@@ -489,7 +489,7 @@ export interface EngineState {
   asked?: Record<string, string[]>;
   /** 问询分支播完后要回到的选择卡(栈顶是最近一次);旧存档没有 */
   returns?: ReturnPoint[];
-  /** 本局去过的章,按先后(章节 id,ADR-095);没有章节的作品没有 */
+  /** 本局去过的章,按先后(章节 id,ADR-097);没有章节的作品没有 */
   visitedChapters?: string[];
   /** 本局已经结算过的章(每章一局只结算一次) */
   settledChapters?: string[];
@@ -733,7 +733,7 @@ function chapterIndexOf(bundle: PlayBundle, chapterId: string | undefined): numb
 }
 
 const PLAY_GRAPHS = new WeakMap<PlayStoryline, { shots: PlayBundle["shots"]; graph: PlayStoryline["graph"] }>();
-/** 一条线实际能怎么走的图(ADR-095):有路线时把选路页能去的下一章画成连线;没有路线时就是原图。回廊、探索度用它 */
+/** 一条线实际能怎么走的图(ADR-097):有路线时把选路页能去的下一章画成连线;没有路线时就是原图。回廊、探索度用它 */
 export function playGraph(bundle: PlayBundle, line: PlayStoryline): PlayStoryline["graph"] {
   if (!line.route) return line.graph;
   const known = PLAY_GRAPHS.get(line);
@@ -881,7 +881,7 @@ function continueFrom(state: EngineState, bundle: PlayBundle): StepResult {
   return { state: { ...state, phase: "recap", recap: { chapter: cmd.chapter } }, commands: [cmd] };
 }
 
-// ---------- 章节路线(ADR-095) ----------
+// ---------- 章节路线(ADR-097) ----------
 
 /** 选路页现在的样子:每一站能不能去、锁着给什么提示。开启条件按当时的变量求值 */
 export function routeView(state: Pick<EngineState, "vars" | "storylineId" | "visitedChapters" | "position" | "endingShot">, bundle: PlayBundle): RouteCommand | null {
@@ -1222,7 +1222,7 @@ export function peekNextBeat(
   return ahead.length === 1 ? ahead[0]! : null;
 }
 
-/** 预取选路页上能去的各章的第一拍(ADR-095):停在选路页时、本章最后一拍播放时用,选好就能接上 */
+/** 预取选路页上能去的各章的第一拍(ADR-097):停在选路页时、本章最后一拍播放时用,选好就能接上 */
 export function peekRoute(state: EngineState, bundle: PlayBundle): Array<{ shotId: string; beatIndex: number; videoUrl?: string; bgUrl?: string }> {
   const line = state.storylineId ? findStoryline(bundle, state.storylineId) : undefined;
   const view = line?.route ? routeView(state, bundle) : null;

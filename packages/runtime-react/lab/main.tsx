@@ -37,7 +37,7 @@ import { GraphicsSheet } from "./sheet";
  * - titleimg=<地址>：作品标题图（ADR-073），主菜单画图不写字
  * - keep=1：存档存进 sessionStorage，玩几拍后刷新，主菜单显示「继续」与「上次停在」
  * - progress=some：进度里预先走过 s1 并达成结局 endA（主菜单的探索度、结局菱形与计数有内容）
- * - route=1：换成章节路线的示例作品（ADR-095，fixture-route.ts）：走完一章选下一章；routetitle 换选路页标题，
+ * - route=1：换成章节路线的示例作品（ADR-097，fixture-route.ts）：走完一章选下一章；routetitle 换选路页标题，
  *   pics=<目录> 换成那个目录里的图片（对设计稿用）
  * 存档只放内存，每次打开都是全新开局。
  */

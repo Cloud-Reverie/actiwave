@@ -269,7 +269,7 @@ export class ProjectsController {
     return this.projects.saveLayout(user, id, storyline || "main", layout);
   }
 
-  /** 章节路线保存(ADR-095;自己的乐观锁,版本过期 409) */
+  /** 章节路线保存(ADR-097;自己的乐观锁,版本过期 409) */
   @Put(":id/graph/route")
   saveRoute(
     @CurrentUser() user: AuthUser,

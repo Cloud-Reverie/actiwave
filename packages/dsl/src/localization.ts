@@ -74,7 +74,7 @@ export const l10nKey = {
   storylineTitle: (id: string) => `storyline/${id}/title`,
   /** 同一对起止的第 n 条连线(从 1 数)带 #n */
   edgeLabel: (line: string, from: string, to: string, n: number) => `storyline/${line}/edge/${from}/${to}${n > 1 ? `#${n}` : ""}`,
-  /** 章节路线(ADR-095):选路页标题、地图上的两处标注;每一站的一句话与锁着时的提示 */
+  /** 章节路线(ADR-097):选路页标题、地图上的两处标注;每一站的一句话与锁着时的提示 */
   routeTitle: (line: string) => `storyline/${line}/route/title`,
   routeMap: (line: string, field: "here" | "aside") => `storyline/${line}/route-map/${field}`,
   routeStop: (line: string, chapter: string, field: "teaser" | "hint") => `storyline/${line}/route/${chapter}/${field}`,
@@ -286,7 +286,7 @@ export function localizationUnits(work: LocalizableWork, opts: UnitOptions = {})
     l.graph.edges.forEach((e, i) => {
       if (e.label && keys[i]) add({ key: keys[i]!, source: e.label, form: "label", max: 40, group: g, label: "连线标签" });
     });
-    // 选路页(ADR-095):路线关着时玩家看不到,不登记
+    // 选路页(ADR-097):路线关着时玩家看不到,不登记
     const route = activeRoute(l.route);
     if (route?.title) add({ key: l10nKey.routeTitle(l.id), source: route.title, form: "label", max: 40, group: g, label: "选路页标题" });
     if (route?.look === "map" && route.map?.here) add({ key: l10nKey.routeMap(l.id, "here"), source: route.map.here, form: "label", max: 20, group: g, label: "选路页 · 玩家所在处的标注" });

@@ -1,6 +1,6 @@
 "use client";
 
-/** 「看一个接好的例子」(ADR-095):先走哪一处由玩家定,有一处要靠前面的选择才打得开 */
+/** 「看一个接好的例子」(ADR-097):先走哪一处由玩家定,有一处要靠前面的选择才打得开 */
 import { IslandIcon } from "@/components/icons";
 import { Modal } from "@/components/modal";
 

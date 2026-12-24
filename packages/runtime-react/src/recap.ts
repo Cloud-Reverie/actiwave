@@ -62,7 +62,7 @@ export function chapterExploration(bundle: PlayBundle, progress: Pick<PlayProgre
 
 /**
  * 新收入图鉴：已收录（看过的拍里在场或被提到）的条目中，最早一次收录所在章就是这一章的；按设定集顺序。
- * 「最早」按章序；章节由玩家自己选先后的线（ADR-095）没有固定章序，byPlay 时按看到的先后（seenBeats 就是按先后记的）
+ * 「最早」按章序；章节由玩家自己选先后的线（ADR-097）没有固定章序，byPlay 时按看到的先后（seenBeats 就是按先后记的）
  */
 export function chapterNewCodex(bundle: PlayBundle, progress: Pick<PlayProgress, "seenBeats">, chapterIndex: number, byPlay = false): PlayEntity[] {
   if (chapterIndex < 0 || !codexEnabled(bundle)) return [];
@@ -98,7 +98,7 @@ export function chapterNo(t: PlayerStrings, index: number): string {
   return t.chapterNo.replace("{n}", t.lang === "zh" ? zhNumber(index + 1) : String(index + 1));
 }
 
-/** 这条线的章节编不编号：有章节路线时先后由玩家定，「第几章」对不上，只写章名（ADR-095） */
+/** 这条线的章节编不编号：有章节路线时先后由玩家定，「第几章」对不上，只写章名（ADR-097） */
 export const lineNumbered = (line: Pick<PlayStoryline, "route"> | undefined): boolean => !line?.route;
 
 /** 顶栏与结算页标题：「第一章　灯市」「Chapter 1 · Lantern Market」；不编号时只有章名 */

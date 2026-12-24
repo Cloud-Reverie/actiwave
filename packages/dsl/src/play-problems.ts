@@ -17,7 +17,7 @@ export type ProblemTarget =
   /** 作品设定:选角、变量 */
   | { kind: "structure" }
   | { kind: "chapters" }
-  /** 章节路线(ADR-095);chapter = 路线上的哪一章 */
+  /** 章节路线(ADR-097);chapter = 路线上的哪一章 */
   | { kind: "route"; storyline: string; chapter?: string };
 
 export interface PlayProblem {
@@ -151,7 +151,7 @@ export interface DeadEndInput {
 /**
  * 玩家从开头走得到、走完却没有下一镜的分镜(结局不算):
  * 没有选择、也没有连线的,是「后面断了」;有选择、但某个选项没写去哪一镜的,点名那个选项。
- * 打开了章节路线的线(ADR-095):走完没有下一镜就是本章结束,下一章去哪由路线定,不算断头(路线自己的问题见 routeProblems)。
+ * 打开了章节路线的线(ADR-097):走完没有下一镜就是本章结束,下一章去哪由路线定,不算断头(路线自己的问题见 routeProblems)。
  */
 export function deadEnds(input: DeadEndInput): PlayProblem[] {
   const shotOf = new Map(input.shots.map((s) => [s.id, s]));
@@ -208,7 +208,7 @@ export interface RouteInput {
 }
 
 /**
- * 章节路线走不通的地方(ADR-095),只看怎么接,不看条件:
+ * 章节路线走不通的地方(ADR-097),只看怎么接,不看条件:
  * 没有开头、没有下一章、绕成圈、谁也进不去。条件够不够得到、会不会一章都打不开,要把每条路上的选项都算过才知道,
  * 由 runtime-core 的 routePlayProblems 给。
  */

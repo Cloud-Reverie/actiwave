@@ -212,7 +212,7 @@ export function GalleryScreen(props: GalleryScreenProps) {
     const sub = chapterScroll(bundle, line, card.index, (i) => opened.has(i));
     const exits = new Map(
       sub.exits.map((x) => {
-        // 章节由玩家自己选先后的线（ADR-095）不写「第几章」：去过的写章名，没去过的只写未解锁
+        // 章节由玩家自己选先后的线（ADR-097）不写「第几章」：去过的写章名，没去过的只写未解锁
         if (!numbered) return [x.nodeId, { chapterId: x.chapterId, open: x.open, short: x.open ? t.nextChapter : t.unknownMark, label: x.open ? fill(t.toChapter, { n: bundle.chapters![x.index]!.title }) : t.locked }] as const;
         const no = chapterNo(t, x.index);
         return [x.nodeId, { chapterId: x.chapterId, open: x.open, short: no, label: fill(x.open ? t.toChapter : t.chapterLocked, { n: no }) }] as const;

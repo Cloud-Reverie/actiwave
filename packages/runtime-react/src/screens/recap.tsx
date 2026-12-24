@@ -25,7 +25,7 @@ export interface RecapScreenProps {
   newCodex: PlayEntity[];
   /** 结局之后的结算：本局的结局（标题上方的标签）；no 是结局序号，作品只有一个结局时缺省 */
   ending?: { title: string; no?: number };
-  /** 章名前写不写「第几章」：章节由玩家自己选先后的线不写（ADR-095） */
+  /** 章名前写不写「第几章」：章节由玩家自己选先后的线不写（ADR-097） */
   numbered?: boolean;
   /** 跨章：进下一章，或去选下一章 */
   onNext?: () => void;
@@ -138,7 +138,7 @@ function RecapActions({ props, s, shaped }: { props: RecapScreenProps; s: Styles
   return <div style={s.recapActions}>{items}</div>;
 }
 
-/** 走完这一章新开的去处（ADR-095）：选路页之前先提一句 */
+/** 走完这一章新开的去处（ADR-097）：选路页之前先提一句 */
 function OpenedNote({ cmd, s }: { cmd: RecapCommand; s: Styles }) {
   const t = useStrings();
   if (!cmd.opened?.length) return null;

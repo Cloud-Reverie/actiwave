@@ -523,7 +523,7 @@ function ProjectGraphEditor({
     const chapterOf = new Map(shots.map((s) => [s.id, s.chapter]));
     return nodeChapters(graph, (shotId) => chapterOf.get(shotId), chapters);
   }, [graph, shots, chapters]);
-  /** 打开了章节路线时:本章开头、本章结束、走完去哪(ADR-095) */
+  /** 打开了章节路线时:本章开头、本章结束、走完去哪(ADR-097) */
   const marks = useMemo(() => (graph ? routeMarks(graph, shots, data?.route) : null), [graph, shots, data?.route]);
   const marksRef = useRef(marks);
   useEffect(() => {
@@ -1007,7 +1007,7 @@ function ProjectGraphEditor({
     setDirty(true);
   }, []);
 
-  /** 让本章在这一幕结束(ADR-095) */
+  /** 让本章在这一幕结束(ADR-097) */
   const endHere = useCallback((nid: string) => {
     const g = graphRef.current;
     if (!g) return;
@@ -1466,7 +1466,7 @@ function ProjectGraphEditor({
     [graph, shots],
   );
 
-  // ---------- 图 / 列表(ADR-095);手机竖屏图只看不改,默认看列表(ADR-052,长按菜单在创作端壳层统一挂) ----------
+  // ---------- 图 / 列表(ADR-097);手机竖屏图只看不改,默认看列表(ADR-052,长按菜单在创作端壳层统一挂) ----------
   const [viewChoice, setViewChoice] = useState<"graph" | "list" | null>(initialView);
   const view = viewChoice ?? (formFactor === "phone" ? "list" : "graph");
   // 从列表切到图:打开时图藏着,默认视图没算上工具条的高度,第一次看到图时重算一次

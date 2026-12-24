@@ -1,5 +1,5 @@
 /**
- * 路径表的一行怎么写(ADR-095):先后顺序、里面的具体选法、按去没去过某章筛选。纯函数,页面与测试共用。
+ * 路径表的一行怎么写(ADR-097):先后顺序、里面的具体选法、按去没去过某章筛选。纯函数,页面与测试共用。
  */
 import type { PathReport, PathRow, PathSample } from "@actiwave/runtime-core";
 

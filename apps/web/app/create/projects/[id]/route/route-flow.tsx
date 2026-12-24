@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * 章节路线图 · React Flow 的节点与连线(ADR-095):一站一张卡,从右边的点拉到下一张卡就是「走完以后能去」。
+ * 章节路线图 · React Flow 的节点与连线(ADR-097):一站一张卡,从右边的点拉到下一张卡就是「走完以后能去」。
  * 剧情里直接跳去别的章的,画成虚线,只看不改。
  */
 import { BaseEdge, EdgeLabelRenderer, Handle, Position, getBezierPath, type EdgeProps, type NodeProps } from "@xyflow/react";

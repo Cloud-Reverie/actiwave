@@ -19,7 +19,7 @@ export function chapterOrdinal(n: number): string {
   return `第${tens === 1 ? "" : DIGITS[tens]}十${ones ? DIGITS[ones] : ""}章`;
 }
 export const chapterLabel = (index: number, title: string): string => `${chapterOrdinal(index + 1)} ${title}`;
-/** 打开了章节路线的线上章没有固定的先后,只写章名(ADR-095) */
+/** 打开了章节路线的线上章没有固定的先后,只写章名(ADR-097) */
 export const chapterTitleOnly = (_index: number, title: string): string => title;
 
 /** 节点所属章:章节存在时给序号;没分章、或指向已删的章 → null;开始节点不在表里 */

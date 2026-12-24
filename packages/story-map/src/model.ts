@@ -57,7 +57,7 @@ export interface ChoiceEdge {
 export interface ScrollModelInput<S> {
   graph: Graph;
   choices?: ChoiceEdge[];
-  /** 不画出来、但玩家会这么走的下一幕（章节路线带来的，ADR-095）：只算走得到和先后，按节点 id 给出 */
+  /** 不画出来、但玩家会这么走的下一幕（章节路线带来的，ADR-097）：只算走得到和先后，按节点 id 给出 */
   hops?: readonly ReachLink[];
   /** 编辑器 / 发布包里的已存坐标；缺的节点按 autoLayout 补（与编辑器同一套规则，选择线参与） */
   layout?: LayoutMap;

@@ -196,7 +196,7 @@ describe("章节结算判定(ADR-064 D7)", () => {
     expect(last(steps).state.phase).toBe("ended");
   });
 
-  it("先去后面的章、再回到前面没去过的章,一样结算;每章一局只结算一次(ADR-095)", () => {
+  it("先去后面的章、再回到前面没去过的章,一样结算;每章一局只结算一次(ADR-097)", () => {
     const b = bundle();
     // d 线先到 c3,再接回 c2 的 b1
     b.storylines[0]!.graph.edges = b.storylines[0]!.graph.edges.map((e) => (e.from === "nd1" ? { from: "nd1", to: "nb1" } : e));

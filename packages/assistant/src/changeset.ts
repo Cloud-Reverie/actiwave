@@ -43,6 +43,12 @@ import { applyGenOp, GenOp, invertGenOp, keepMineGen, type GenDefaults, type Gen
 
 // ---------- 工作副本 ----------
 
+/** 素材库里的一个音频文件 */
+export interface MusicFile {
+  id: string;
+  name: string;
+}
+
 export interface WorkCopy {
   project: Project;
   /** 各分镜的画布板(按分镜 id);删拍时要连带清掉画布板上它的连线和设置 */
@@ -53,6 +59,10 @@ export interface WorkCopy {
   genDefaults?: GenDefaults;
   /** 创作者能选的模型(第三期):读作品时一起带上的平台信息,不是作品内容,不进改动;工具认模型名、卡片写模型名用 */
   models?: GenModels;
+  /** 原文语言(ADR-095):按它给音色表;没有时按中文 */
+  sourceLang?: string;
+  /** 素材库里能当配乐的音频(ADR-095,上传的、已就绪):读作品时一起带上,不进改动;工具认文件名、卡片写文件名用 */
+  music?: readonly MusicFile[];
 }
 
 export function projectInfoOf(project: Project): ProjectInfoDoc {
@@ -61,17 +71,22 @@ export function projectInfoOf(project: Project): ProjectInfoDoc {
     ...(project.meta.synopsis !== undefined ? { synopsis: project.meta.synopsis } : {}),
     premise: project.premise,
     stylePrompt: project.style.prompt,
+    ...(project.meta.narratorVoice !== undefined ? { narratorVoice: project.meta.narratorVoice } : {}),
     ...(project.chapters ? { chapters: project.chapters } : {}),
     variables: project.variables,
   };
 }
 
 function withProjectInfo(project: Project, info: ProjectInfoDoc): Project {
-  const { synopsis: _drop, ...meta } = project.meta;
+  const { synopsis: _drop, narratorVoice: _voice, ...meta } = project.meta;
   const { chapters: _chapters, ...rest } = project;
   return {
     ...rest,
-    meta: { ...meta, title: info.title, ...(info.synopsis !== undefined ? { synopsis: info.synopsis } : {}) },
+    meta: {
+      ...meta, title: info.title,
+      ...(info.synopsis !== undefined ? { synopsis: info.synopsis } : {}),
+      ...(info.narratorVoice !== undefined ? { narratorVoice: info.narratorVoice } : {}),
+    },
     premise: info.premise,
     style: { ...project.style, prompt: info.stylePrompt },
     ...(info.chapters ? { chapters: info.chapters } : {}),

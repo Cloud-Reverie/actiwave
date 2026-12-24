@@ -252,7 +252,7 @@ export function validateProject(project: Project): ValidationIssue[] {
     }
   }
 
-  // ---------- 8. 章节路线(ADR-095):开启条件引用的变量(关着的路线不查;走不走得通见 routeProblems 与引擎的路线检查) ----------
+  // ---------- 8. 章节路线(ADR-097):开启条件引用的变量(关着的路线不查;走不走得通见 routeProblems 与引擎的路线检查) ----------
   for (const line of project.storylines) {
     const route = activeRoute(line.route);
     if (route) issues.push(...checkRouteConditions(route, vars, `storylines.${line.id}.route`));
