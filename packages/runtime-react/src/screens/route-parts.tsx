@@ -27,12 +27,15 @@ export interface RouteScreenProps {
   suspended?: boolean;
 }
 
-/** 坐船出海的纹样包：去下一处说「启航」，别的说「去这里」 */
+/** 坐船出海的纹样包：去下一处说「启航」、走过的叫「航线」，别的说「去这里」「路线」 */
 const SAILING = new Set(["nautilus", "voyage"]);
-export function useGoText(t: PlayerStrings): { go: string; anyway: string } {
+export function useSailing(): boolean {
   const { ornament } = useSkinInfo();
   // 发布包里是冻结键「id@版本」
-  return SAILING.has(ornament?.split("@")[0] ?? "") ? { go: t.routeSail, anyway: t.routeSailAnyway } : { go: t.routeGo, anyway: t.routeGoAnyway };
+  return SAILING.has(ornament?.split("@")[0] ?? "");
+}
+export function useGoText(t: PlayerStrings): { go: string; anyway: string } {
+  return useSailing() ? { go: t.routeSail, anyway: t.routeSailAnyway } : { go: t.routeGo, anyway: t.routeGoAnyway };
 }
 
 /** 走过的一处：纹样包有进度节点用位图，否则画一粒菱形 */

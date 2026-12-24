@@ -15,6 +15,7 @@ import { chapterPercent, chapterScroll, lineChaptered, lineChapters, lineSummary
 import { fill, useStrings, type PlayerStrings } from "./i18n";
 import { useLayout } from "./layout";
 import { chapterHeading, chapterNo, lineNumbered, recapQuoteViews } from "./recap";
+import { GalleryRoute, GalleryTabs } from "./screens/gallery-route";
 import { EchoPanel } from "./screens/echoes";
 import { PlayerPanel } from "./screens/panel";
 import { choiceEdgesOf, nodeOfShot } from "./story";
@@ -26,7 +27,7 @@ export interface GalleryScreenProps {
   progress: PlayProgress;
   styles: Styles;
   /** 游戏当前所在（打开回廊时标「你在这里」） */
-  current?: { storylineId?: string; shotId?: string };
+  current?: { storylineId?: string; shotId?: string; run?: string };
   /** 有可继续的进度（游戏中暂离、或有存档） */
   canContinue: boolean;
   portrait: boolean;
@@ -34,6 +35,9 @@ export interface GalleryScreenProps {
   onContinue: () => void;
   onRewatch: (shotId: string) => void;
   onReplay: (shotId: string) => void;
+  /** 路线图（ADR-097）：从某一局选去这一章的那次选路重来；接着玩停在半路的另一局 */
+  onPickAgain?: (run: string, chapter: string) => void;
+  onResumeRun?: (run: string) => void;
   /** 回看章节结算时的语音音量与静音（玩家偏好） */
   voiceVolume?: number;
   muted?: boolean;
@@ -188,8 +192,10 @@ function unionBox(boxes: { x: number; y: number; w: number; h: number }[]) {
 const GALLERY_READABLE = 1;
 const GALLERY_READABLE_COMPACT = 0.7;
 
+const noop = () => undefined;
+
 export function GalleryScreen(props: GalleryScreenProps) {
-  const { bundle, progress, styles: s, current, canContinue, portrait, onBack, onContinue, onRewatch, onReplay, voiceVolume, muted } = props;
+  const { bundle, progress, styles: s, current, canContinue, portrait, onBack, onContinue, onRewatch, onReplay, onPickAgain = noop, onResumeRun = noop, voiceVolume, muted } = props;
   const t = useStrings();
   const { compact } = useLayout();
   const scrollLabels = useMemo(() => ({ ending: t.scrollEnding, endingMissing: t.scrollEndingMissing, start: t.scrollStart }), [t]);
@@ -204,6 +210,10 @@ export function GalleryScreen(props: GalleryScreenProps) {
   const [chapterId, setChapterId] = useState<string | null>(() => cards.find((c) => c.here && c.open)?.id ?? null);
   const card = chapterId ? cards.find((c) => c.id === chapterId && c.open) : undefined;
   const listMode = chaptered && !card;
+  // 有章节路线的线（ADR-097）多一张路线图；走过一局以后回廊先开这一页
+  const voyages = useMemo(() => (chaptered && line.route ? (progress.voyages ?? []).filter((v) => v.line === line.id) : []), [chaptered, line, progress.voyages]);
+  const [tab, setTab] = useState<"list" | "route">(voyages.length ? "route" : "list");
+  const routeMode = listMode && !!line.route && tab === "route";
   const numbered = lineNumbered(line);
   const packExit = Boolean(getOrnament(theme.ornament)?.player?.scenery?.exit);
   const scope = useMemo<ChapterScope | undefined>(() => {
@@ -270,7 +280,9 @@ export function GalleryScreen(props: GalleryScreenProps) {
     <ScrollThemeScope theme={theme} style={s.galLayer}>
       <div role="region" aria-label={t.gallery} style={{ position: "absolute", inset: 0 }}>
       <ScrollBackdrop coverUrl={bundle.meta.coverUrl} panorama={panorama} stage="gallery" />
-      {listMode ? (
+      {routeMode ? (
+        <GalleryRoute key={line.id} bundle={bundle} line={line} cards={cards} voyages={voyages} run={current?.run} portrait={portrait} onOpen={openChapter} onRecap={setRecapOf} onPickAgain={onPickAgain} onResume={onResumeRun} />
+      ) : listMode ? (
         <ChapterList s={s} t={t} cards={cards} numbered={numbered} portrait={portrait} onOpen={openChapter} onRecap={setRecapOf} />
       ) : (
         <div style={{ ...s.galMap, ...mapInset }}>
@@ -306,6 +318,7 @@ export function GalleryScreen(props: GalleryScreenProps) {
         title={card ? chapterHeading(t, card.index, card.title, numbered) : bundle.meta.title}
         pills={listMode ? [] : [fill(t.seenScenes, { a: view.seenCount, b: view.sceneCount }), fill(t.endingsCount, { a: reachedHere, b: view.endings.length })]}
         chapter={card ? { onList: () => openChapter(null), onRecap: card.recap ? () => setRecapOf(card) : undefined, recapLater: !card.recap && card.hasRecap } : undefined}
+        tabs={listMode && line.route ? { value: tab, onChange: setTab } : undefined}
         canContinue={canContinue}
         portrait={portrait}
         onBack={card ? () => openChapter(null) : onBack}
@@ -317,7 +330,7 @@ export function GalleryScreen(props: GalleryScreenProps) {
           {detail}
         </PlayerPanel>
       ) : null}
-      {listMode ? (
+      {routeMode ? null : listMode ? (
         <ChapterListFooter s={s} t={t} bundle={bundle} line={line} lineName={lineName(line)} progress={progress} cards={cards} portrait={portrait} />
       ) : (
         <EndingStrip s={s} t={t} bundle={bundle} view={view} reached={reached} spoiler={spoiler} portrait={portrait} onPick={(id) => setSelected(id)} reachedHere={reachedHere} chapter={card} />
@@ -369,11 +382,13 @@ function recapEchoes(bundle: PlayBundle, card: ChapterCard) {
 }
 
 function TopBar({
-  s, t, bundle, lineId, onLine, title, pills, chapter, canContinue, portrait, onBack, onContinue,
+  s, t, bundle, lineId, onLine, title, pills, chapter, tabs, canContinue, portrait, onBack, onContinue,
 }: {
   s: Styles; t: PlayerStrings; bundle: PlayBundle; lineId: string; onLine: (id: string) => void; title: string; pills: string[];
   /** 分章画卷：回到章节列表、回看本章结算 */
   chapter?: { onList: () => void; onRecap?: () => void; recapLater: boolean };
+  /** 有章节路线的线：章节列表 / 路线图 */
+  tabs?: { value: "list" | "route"; onChange: (tab: "list" | "route") => void };
   canContinue: boolean; portrait: boolean; onBack: () => void; onContinue: () => void;
 }) {
   const lines = bundle.storylines;
@@ -416,6 +431,7 @@ function TopBar({
       </button>
     </>
   ) : null;
+  const tabBar = tabs ? <GalleryTabs value={tabs.value} onChange={tabs.onChange} /> : null;
   if (portrait) {
     return (
       <div style={{ ...s.galTop, flexDirection: "column", alignItems: "stretch", gap: 8 }}>
@@ -424,6 +440,7 @@ function TopBar({
           {heading}
           {primary}
         </div>
+        {tabBar}
         {shown.length || chapterTools ? (
           <div style={{ display: "flex", gap: 8, ...(chapterTools ? { flexWrap: "wrap" as const } : {}) }}>
             {shown.map((p) => (
@@ -439,6 +456,7 @@ function TopBar({
     <div style={s.galTop}>
       <button type="button" style={s.galBack} onClick={onBack} title={t.back} aria-label={t.back}>‹</button>
       {heading}
+      {tabBar}
       <div style={s.galSpacer} />
       {chapterTools}
       {shown.map((p) => (

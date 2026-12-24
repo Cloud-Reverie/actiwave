@@ -29,8 +29,8 @@ export interface ChartLine {
   from: MapSpot;
   to: MapSpot;
   via?: MapSpot[];
-  /** walked 走过的；open 现在能去的；faint 退到后面（指着别处时、别的去法） */
-  kind: "walked" | "open" | "faint";
+  /** walked 走过的；open 现在能去的；faint 指着别处时退到后面；other 别的几局走过的 */
+  kind: "walked" | "open" | "faint" | "other";
 }
 
 /** 没量到尺寸之前（服务端渲染、第一帧）按设计稿的画面算 */
@@ -52,7 +52,8 @@ export function useBox(ref: { current: HTMLElement | null }, initial: Size = DES
 }
 
 export interface RouteChartProps {
-  picture: string;
+  /** 底图；回廊里没有地图的路线图不给，透出回廊自己的背景 */
+  picture?: string;
   spots: readonly MapSpot[];
   margin: Margins;
   lines: readonly ChartLine[];
@@ -70,21 +71,21 @@ export function RouteChart({ picture, spots, margin, lines, sail, covered = 0, k
   const box = useRef<HTMLDivElement | null>(null);
   const stage = useBox(box);
   const plane = mapPlane(stage, spots, margin);
-  const bare = plane.left > 0.5 || plane.top > 0.5;
+  const bare = picture && (plane.left > 0.5 || plane.top > 0.5);
   const shift = covered && keep ? Math.max(0, onPlane(plane, keep).x + margin.right - (stage.width - covered)) : 0;
   const place: CSSProperties = { left: plane.left, top: plane.top, width: plane.width, height: plane.height };
   return (
-    <div ref={box} style={s.chart} onClick={onBlank}>
+    <div ref={box} style={{ ...s.chart, ...(picture ? null : s.chartClear) }} onClick={onBlank}>
       {bare ? <img src={picture} alt="" aria-hidden="true" draggable={false} style={s.chartFill} /> : null}
       <div style={{ ...s.chartMove, transform: shift ? `translateX(${-Math.round(shift)}px)` : undefined }}>
-        <img src={picture} alt="" aria-hidden="true" draggable={false} style={{ ...s.chartPicture, ...place }} data-route-chart="" onError={(e) => (e.currentTarget.style.visibility = "hidden")} />
+        {picture ? <img src={picture} alt="" aria-hidden="true" draggable={false} style={{ ...s.chartPicture, ...place }} data-route-chart="" onError={(e) => (e.currentTarget.style.visibility = "hidden")} /> : null}
         <svg aria-hidden="true" viewBox={`0 0 ${MAP_W} ${MAP_H}`} preserveAspectRatio="none" style={{ ...s.chartLines, ...place }}>
           {lines.map((l) => {
             const d = legPath(l.from, l.to, l.via);
             return (
               <g key={l.key} data-chart-line={l.kind}>
                 {l.kind === "walked" ? <path d={d} style={s.chartWalkedEdge} /> : null}
-                <path d={d} style={l.kind === "walked" ? s.chartWalked : { ...s.chartOpen, ...(l.kind === "faint" ? s.chartFaint : null) }} />
+                <path d={d} style={l.kind === "walked" ? s.chartWalked : { ...s.chartOpen, ...(l.kind === "faint" ? s.chartFaint : l.kind === "other" ? s.chartOther : null) }} />
               </g>
             );
           })}
@@ -152,15 +153,32 @@ function ShutIcon() {
   );
 }
 
+/** 地点离画面左右两边多远 */
+export interface Room {
+  left: number;
+  right: number;
+}
+
+/** 名字居中写在地点下面；地点靠边、名字又长时往里挪，不出画面 */
+function useNudge(room: Room | undefined, text: string) {
+  const el = useRef<HTMLSpanElement | null>(null);
+  const [half, setHalf] = useState(0);
+  useLayoutEffect(() => setHalf((el.current?.offsetWidth ?? 0) / 2), [text]);
+  const edge = 6;
+  const nudge = !room ? 0 : half + edge > room.right ? Math.max(room.right - half - edge, half + edge - room.left) : half + edge > room.left ? half + edge - room.left : 0;
+  return { ref: el, style: nudge ? { transform: `translateX(${Math.round(nudge)}px)` } : undefined };
+}
+
 /** 地点下面的名牌：纹样包有小铭牌用铭牌 */
-export function ChartTag({ top, on, children }: { top: number; on?: boolean; children: string }) {
+export function ChartTag({ top, on, small, room, children }: { top: number; on?: boolean; small?: boolean; room?: Room; children: string }) {
   const s = useS();
   const { compact } = useLayout();
   const chip = useChipArt();
-  const h = compact ? 30 : 36;
+  const { ref, style } = useNudge(room, children);
+  const h = compact ? (small ? 28 : 30) : small ? 32 : 36;
   return (
     <span style={{ ...s.chartTagLine, top }}>
-      <span style={{ ...s.chartTag, ...(chip ? s.chartTagArt : on ? s.chartTagOn : null), height: h }} lang={scriptLang(children)}>
+      <span ref={ref} style={{ ...s.chartTag, ...(small ? s.chartTagSmall : null), ...(chip ? s.chartTagArt : on ? s.chartTagOn : null), height: h, ...style }} lang={scriptLang(children)}>
         {chip ? <BitmapPlate geo={{ url: on ? chip[1].active : chip[1].normal, size: chip[0].size, slice: chip[0].slice }} h={h} locked={false} /> : null}
         <span style={{ position: "relative" }}>{children}</span>
       </span>
@@ -169,12 +187,15 @@ export function ChartTag({ top, on, children }: { top: number; on?: boolean; chi
 }
 
 /** 地点下面直接压在图上的字：名字一行、说明一行；走过的（past）写在一行里 */
-export function ChartCaption({ top, name, note, struck, past }: { top: number; name: string; note?: string; struck?: boolean; past?: boolean }) {
+export function ChartCaption({ top, name, note, struck, past, room }: { top: number; name: string; note?: string; struck?: boolean; past?: boolean; room?: Room }) {
   const s = useS();
+  const { ref, style } = useNudge(room, `${name}${note ?? ""}`);
   return (
     <span style={{ ...s.chartCaption, ...(past ? s.chartCaptionPast : null), top }} lang={scriptLang(name)}>
-      {struck ? <s>{name}</s> : name}
-      {note ? <span style={{ ...s.chartNote, ...(past ? null : { display: "block" }) }}>{past ? ` · ${note}` : note}</span> : null}
+      <span ref={ref} style={{ display: "inline-block", ...style }}>
+        {struck ? <s>{name}</s> : name}
+        {note ? <span style={{ ...s.chartNote, ...(past ? null : { display: "block" }) }}>{past ? ` · ${note}` : note}</span> : null}
+      </span>
     </span>
   );
 }

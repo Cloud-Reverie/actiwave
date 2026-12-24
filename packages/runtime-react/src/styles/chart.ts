@@ -10,6 +10,7 @@ export function chartStyles({ t, glass, hl, veil, overFootage }: StyleKit): Styl
   const warm = mix(t.hl, t.inkStrong, t.mode === "dark" ? 0.25 : 0);
   return {
     chart: { position: "absolute", inset: 0, overflow: "hidden", background: t.bg },
+    chartClear: { background: "none" },
     chartFill: { position: "absolute", inset: "-4%", width: "108%", height: "108%", objectFit: "cover", filter: "blur(22px) brightness(.72)", pointerEvents: "none" },
     chartMove: { position: "absolute", inset: 0, transition: "transform .3s ease" },
     chartPicture: { position: "absolute", objectFit: "cover", display: "block", pointerEvents: "none" },
@@ -18,6 +19,7 @@ export function chartStyles({ t, glass, hl, veil, overFootage }: StyleKit): Styl
     chartWalked: { ...line, stroke: mix(t.hl, t.captionInk, 0.2), strokeWidth: 2.8 },
     chartOpen: { ...line, stroke: bright, strokeWidth: 2.4, strokeDasharray: "2 7.5", opacity: 0.88, filter: `drop-shadow(0 0 1.5px ${t.captionEdge})` },
     chartFaint: { opacity: 0.28 },
+    chartOther: { strokeDasharray: "7 8", strokeWidth: 2, opacity: 0.62 },
     // pathLength = 1 时 non-scaling-stroke 会让虚线按屏幕长度算，画的过程就对不上了，所以这一条随图缩放
     chartSail: { ...line, vectorEffect: "none", stroke: mix(t.hl, t.captionInk, 0.7), strokeWidth: 3.6, strokeDasharray: "1 1", strokeDashoffset: 1 },
 
@@ -35,6 +37,7 @@ export function chartStyles({ t, glass, hl, veil, overFootage }: StyleKit): Styl
     chartTagLine: { position: "absolute", left: -140, width: 280, display: "flex", justifyContent: "center" },
     chartTag: { position: "relative", isolation: "isolate", boxSizing: "border-box", maxWidth: 280, padding: "0 16px", display: "inline-flex", alignItems: "center", fontSize: 15, letterSpacing: 1.5, whiteSpace: "nowrap", color: t.ink, background: veil(0.86), border: `1px solid ${hl(0.45)}`, borderRadius: 999 },
     chartTagOn: { borderColor: t.hl },
+    chartTagSmall: { fontSize: 13.5, letterSpacing: 0.5, padding: "0 13px" },
     chartTagArt: { background: "none", border: 0, borderRadius: 0, color: t.inkStrong },
     chartCaption: { position: "absolute", left: -120, width: 240, display: "block", textAlign: "center", fontSize: 14, letterSpacing: 1, lineHeight: 1.45, ...overFootage },
     chartCaptionPast: { color: bright },
@@ -69,12 +72,50 @@ export function chartStyles({ t, glass, hl, veil, overFootage }: StyleKit): Styl
     routeAsideName: { fontSize: 16.5, lineHeight: 1.35, fontWeight: 600, letterSpacing: 1.5, color: t.ink, ...clampLines(1) },
     routeAsideNote: { display: "flex", alignItems: "center", gap: 6, fontSize: 13.5, lineHeight: 1.45, color: t.inkSoft },
     routeAsideNoteOpen: { color: t.ink },
+
+    // ---------- 剧情回廊的路线图 ----------
+    galRoute: { position: "absolute", inset: 0, zIndex: 2 },
+    galRouteShade: { position: "absolute", left: 0, right: 0, top: 0, height: 150, pointerEvents: "none", background: `linear-gradient(180deg, ${alpha(t.bg, 0.86)}, ${alpha(t.bg, 0)})` },
+    galRouteLeft: { position: "absolute", left: safe.left("28px"), bottom: safe.bottom("24px"), zIndex: 6, width: 372, maxHeight: "calc(100% - 110px)", display: "flex", flexDirection: "column" },
+    galRouteCard: { boxSizing: "border-box", minHeight: 0, display: "flex", flexDirection: "column" },
+    galRouteCardBody: { padding: 12, display: "flex", flexDirection: "column", overflowY: "auto" },
+    galRoutePicture: { position: "relative", flex: "none", height: 112, overflow: "hidden", background: glass(0.08), display: "flex", alignItems: "center", justifyContent: "center" },
+    galRouteText: { display: "flex", flexDirection: "column", gap: 10, padding: "12px 10px 6px" },
+    galRouteHead: { display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 12 },
+    galRoutePct: { flex: "none", fontSize: 13.5, color: t.inkSoft },
+    galRouteBar: { height: 4, background: hl(0.25), overflow: "hidden" },
+    galRouteBarFill: { display: "block", height: 4, background: t.hl },
+    galRoutePair: { display: "flex", gap: 10 },
+    // 形状按钮须写明高度（P-104）
+    galRouteBtn: { flex: 1, height: 44, padding: "0 10px", fontSize: 14.5, letterSpacing: 1, whiteSpace: "nowrap" },
+    galRouteBtnRounded: { flex: 1, minWidth: 0, height: 44, padding: "0 10px", fontSize: 14.5, letterSpacing: 1, borderRadius: 999, whiteSpace: "nowrap" },
+    galRouteAgain: { flex: "none", width: "100%", height: 48, padding: "0 20px", fontSize: 16, letterSpacing: 2 },
+    galRouteAgainRounded: { width: "100%", minWidth: 0, height: 46, padding: "0 20px", fontSize: 15.5, letterSpacing: 2, borderRadius: 999 },
+    galRouteNote: { margin: 0, fontSize: 13, lineHeight: 1.6, color: t.inkSoft, textWrap: "pretty" },
+    galRuns: { position: "absolute", right: safe.right("28px"), bottom: safe.bottom("24px"), zIndex: 5, width: 340, maxHeight: "46%", display: "flex", flexDirection: "column" },
+    galRunList: { minHeight: 0, display: "flex", flexDirection: "column", gap: 8, overflowY: "auto" },
+    galRun: { position: "relative", isolation: "isolate", flex: "none", width: "100%", minHeight: 58, boxSizing: "border-box", padding: "8px 18px", display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "flex-start", gap: 2, textAlign: "left", fontFamily: t.font, color: t.ink, background: veil(0.86), border: `1px solid ${hl(0.4)}`, borderRadius: 6, cursor: "pointer" },
+    galRunOn: { borderColor: t.hl, boxShadow: `0 0 0 1px ${t.hl}` },
+    galRunArt: { background: "none", border: 0, borderRadius: 0, boxShadow: "none", height: 58 },
+    galRunWhen: { position: "relative", maxWidth: "100%", fontSize: 13, color: t.inkSoft, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" },
+    galRunWhenOn: { color: t.ink },
+    galRunPath: { position: "relative", maxWidth: "100%", fontSize: 13.5, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" },
+    galRunsPortrait: { position: "static", width: "auto", maxHeight: "none" },
+    galRoutePortrait: { display: "flex", flexDirection: "column", paddingTop: safe.top("124px"), boxSizing: "border-box" },
+    galRouteFrame: { position: "relative", flex: "none", height: "min(62vw, 42%)" },
+    galRouteBelow: { flex: "1 1 auto", minHeight: 0, overflowY: "auto", display: "flex", flexDirection: "column", gap: 14, padding: `16px ${safe.right("16px")} ${safe.bottom("20px")} ${safe.left("16px")}` },
+    galRouteDrawer: { position: "absolute", left: 0, right: 0, bottom: 0, zIndex: 5, maxHeight: "80%", display: "flex", flexDirection: "column" },
+    galResume: { flex: "none", marginTop: 8 },
+    galTabs: { pointerEvents: "auto", flex: "none", display: "flex", gap: 8, marginLeft: 8 },
+    galTabArt: { flex: "none", display: "inline-flex", alignItems: "center", justifyContent: "center", padding: "0 20px", border: 0, background: "none", color: t.inkSoft, fontFamily: "inherit", fontSize: 15, letterSpacing: 2, whiteSpace: "nowrap", cursor: "pointer" },
+    galTabArtOn: { color: t.inkStrong },
   };
 }
 
 /** 紧凑模式（手机横屏）：地点小一号，介绍卡占右边一栏 */
 export const chartCompact: Styles = {
   chartTag: { fontSize: 13.5, letterSpacing: 1, padding: "0 12px" },
+  chartTagSmall: { fontSize: 12.5, padding: "0 10px" },
   chartCaption: { fontSize: 13, letterSpacing: 0.5 },
   chartNote: { fontSize: 12 },
   chartGlass: { fontSize: 18 },
@@ -92,4 +133,18 @@ export const chartCompact: Styles = {
   routeAsidePicture: { width: 64, height: 44, fontSize: 18 },
   routeAsideName: { fontSize: 14.5, letterSpacing: 0.5 },
   routeAsideNote: { fontSize: 12.5 },
+  galRouteShade: { height: 90 },
+  galRouteLeft: { left: safe.left("16px"), bottom: safe.bottom("10px"), width: 300, maxHeight: "calc(100% - 84px)" },
+  galRouteCardBody: { padding: 8 },
+  galRoutePicture: { height: 48 },
+  galRouteText: { gap: 7, padding: "8px 8px 4px" },
+  galRouteAgain: { height: 44, fontSize: 15 },
+  galRouteAgainRounded: { height: 44, fontSize: 15 },
+  galRouteNote: { fontSize: 12.5, lineHeight: 1.5 },
+  galRuns: { right: safe.right("16px"), bottom: safe.bottom("10px"), width: 256, maxHeight: "44%" },
+  galRun: { minHeight: 48, padding: "5px 14px" },
+  galRunArt: { height: 50 },
+  galRunWhen: { fontSize: 12 },
+  galRunPath: { fontSize: 12.5 },
+  galTabArt: { fontSize: 13.5, letterSpacing: 1, padding: "0 14px" },
 };

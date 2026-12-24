@@ -142,6 +142,7 @@ export function RouteMapScreen({ cmd, chart, onPick, onGallery, onSettings, onMe
                   key={x.chapter}
                   stop={x}
                   at={onPlane(plane, x.spot)}
+                  width={stage.width}
                   here={x === here ? (map.here ?? t.youAreHere) : undefined}
                   sailing={sailing ? { left: sailing.spot.x < here!.spot.x } : undefined}
                   shipRef={ship}
@@ -169,9 +170,11 @@ export function RouteMapScreen({ cmd, chart, onPick, onGallery, onSettings, onMe
 }
 
 /** 图上的一处 */
-function MapStop({ stop, at, here, sailing, shipRef, hidden, picked, onPick }: {
+function MapStop({ stop, at, width, here, sailing, shipRef, hidden, picked, onPick }: {
   stop: Placed;
   at: { x: number; y: number };
+  /** 画面多宽：名字靠边时往里挪 */
+  width: number;
   /** 玩家在这里：船下面写的字 */
   here?: string;
   sailing?: { left: boolean };
@@ -188,13 +191,14 @@ function MapStop({ stop, at, here, sailing, shipRef, hidden, picked, onPick }: {
   const title = stop.title;
   const data = { "data-route-stop": stop.chapter, "data-route-state": stop.state };
   const size = compact ? 80 : 96;
+  const room = { left: at.x, right: width - at.x };
   if (here) {
     return (
       <>
         <ChartSpot at={at} z={4}>
           <span {...data} style={{ position: "absolute" }}>
             {sailing ? <ChartGem /> : null}
-            {title ? <ChartCaption top={compact ? 15 : 21} name={title} note={compact || sailing ? undefined : here} /> : null}
+            {title ? <ChartCaption room={room} top={compact ? 15 : 21} name={title} note={compact || sailing ? undefined : here} /> : null}
           </span>
         </ChartSpot>
         <ChartSpot at={at} z={5} spotRef={shipRef}>
@@ -208,7 +212,7 @@ function MapStop({ stop, at, here, sailing, shipRef, hidden, picked, onPick }: {
       <ChartSpot at={at} z={2}>
         <span {...data} style={{ position: "absolute" }}>
           <ChartGem />
-          {title ? <ChartCaption top={compact ? 12 : 17} name={title} note={t.routeBeen} past /> : null}
+          {title ? <ChartCaption room={room} top={compact ? 12 : 17} name={title} note={t.routeBeen} past /> : null}
         </span>
       </ChartSpot>
     );
@@ -227,7 +231,7 @@ function MapStop({ stop, at, here, sailing, shipRef, hidden, picked, onPick }: {
       <ChartSpot at={at} z={2}>
         <span {...data} style={{ position: "absolute" }}>
           <ChartSeal size={compact ? 40 : 48} mark="shut" />
-          <ChartCaption top={compact ? 21 : 26} name={title} note={t.routeShut} struck />
+          <ChartCaption room={room} top={compact ? 21 : 26} name={title} note={t.routeShut} struck />
         </span>
       </ChartSpot>
     );
@@ -249,7 +253,7 @@ function MapStop({ stop, at, here, sailing, shipRef, hidden, picked, onPick }: {
       >
         <span style={{ position: "absolute", left: size * 0.875, top: size * 0.6 }}>
           <ChartSeal size={size} lit={open} glow={open && !sailing} pictureUrl={stop.pictureUrl} letter={title.slice(0, 1)} mark={open ? undefined : "lock"} picked={picked} />
-          <ChartTag top={size / 2 - 3} on={open}>{title}</ChartTag>
+          <ChartTag top={size / 2 - 3} on={open} room={room}>{title}</ChartTag>
         </span>
       </button>
     </ChartSpot>

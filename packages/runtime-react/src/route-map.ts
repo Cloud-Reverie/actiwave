@@ -125,3 +125,32 @@ export function walkedLegs(chapters: readonly string[], spots: ReadonlyMap<strin
   const on = chapters.filter((c) => spots.has(c));
   return on.slice(1).map((to, i) => ({ from: on[i]!, to }));
 }
+
+/** 没有地图时的示意图：按连线一层一层从左到右排，同一层上下均匀分开；没连上的排在最后一层 */
+export function layeredSpots(chapters: readonly string[], links: ReadonlyArray<{ from: string; to: string }>): Map<string, MapSpot> {
+  const known = new Set(chapters);
+  const lines = links.filter((l) => known.has(l.from) && known.has(l.to) && l.from !== l.to);
+  const entered = new Set(lines.map((l) => l.to));
+  const depth = new Map(chapters.filter((c) => !entered.has(c) && lines.some((l) => l.from === c)).map((c) => [c, 0]));
+  // 最长路径定层；轮数封顶，连成圈也停得下来
+  for (let round = 0; round < chapters.length; round++) {
+    for (const l of lines) {
+      const from = depth.get(l.from);
+      if (from !== undefined && from + 1 > (depth.get(l.to) ?? -1) && from + 1 < chapters.length) depth.set(l.to, from + 1);
+    }
+  }
+  const deepest = Math.max(0, ...depth.values());
+  const loose = lines.length ? deepest + 1 : 0;
+  const layers = new Map<number, string[]>();
+  for (const c of chapters) {
+    const d = depth.get(c) ?? loose;
+    layers.set(d, [...(layers.get(d) ?? []), c]);
+  }
+  const columns = [...layers.keys()].sort((a, b) => a - b);
+  const out = new Map<string, MapSpot>();
+  columns.forEach((d, i) => {
+    const list = layers.get(d)!;
+    list.forEach((c, k) => out.set(c, { x: columns.length === 1 ? 0.5 : 0.1 + (0.8 * i) / (columns.length - 1), y: 0.2 + (0.6 * (k + 0.5)) / list.length }));
+  });
+  return out;
+}

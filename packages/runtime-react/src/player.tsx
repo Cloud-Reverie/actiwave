@@ -14,7 +14,11 @@ import {
   localizeBundle,
   offersDubbingChoice,
   mergeProgress,
+  choiceBefore,
+  forkVoyage,
   newGame,
+  parkVoyage,
+  resumeVoyage,
   peekRoute,
   normalizeCodexLabels,
   normalizeGallery,
@@ -31,6 +35,7 @@ import {
   type PlayBundle,
   type PlayEntity,
   type PlayProgress,
+  type StepResult,
 } from "@actiwave/runtime-core";
 import { galleryPanorama } from "@actiwave/theme";
 import { endingsOf, exploration, resumeOf } from "./exploration";
@@ -55,6 +60,9 @@ import { screenOfPhase, viewOf, type Screen, type View } from "./view";
 import { RecapScreen } from "./screens/recap";
 import { RouteScreen } from "./screens/route";
 import { chapterExploration, chapterNewCodex, lineNumbered, recapQuoteViews } from "./recap";
+
+/** 一局的编号（App 的自定义协议页不一定有 randomUUID） */
+const newRunId = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 
 /**
  * 凌波播放器(ADR-028):标题画面(封面+菜单)→ 开局选角(多线)→ AVG 游戏画面 → 结束画面;
@@ -149,7 +157,7 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
   const [view, setView] = useState<View | null>(null);
   const [hasSave, setHasSave] = useState(false);
   /** 存档停在哪（主菜单「上次停在」）：读到的存档或最近一次落盘的状态 */
-  const [savedAt, setSavedAt] = useState<{ storylineId?: string; position: { shot: string } | null } | null>(null);
+  const [savedAt, setSavedAt] = useState<EngineState | null>(null);
   const muted = prefs.muted;
   const [autoPlay, setAutoPlay] = useState(true);
   const [banner, setBanner] = useState<string | null>(null);
@@ -208,16 +216,18 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
     };
   }, [storage]);
 
-  const record = useCallback(
-    (before: EngineState | null, event: EngineEvent, after: EngineState) => {
-      const cur = progressRef.current;
-      const next = recordProgress(cur, before, event, after, bundle);
-      if (next === cur) return;
+  const commitProgress = useCallback(
+    (next: PlayProgress) => {
+      if (next === progressRef.current) return;
       progressRef.current = next;
       setProgress(next);
       void Promise.resolve(storage.saveProgress?.(next)).catch(() => undefined);
     },
-    [bundle, storage],
+    [storage],
+  );
+  const record = useCallback(
+    (before: EngineState | null, event: EngineEvent, after: EngineState) => commitProgress(recordProgress(progressRef.current, before, event, after, bundle)),
+    [bundle, commitProgress],
   );
 
   const apply = useCallback(
@@ -236,16 +246,29 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
     [storage],
   );
 
+  /** 玩着的一局（有章节路线的作品分局，ADR-097）：暂离在 state 里，回看时在回看之前的状态里，从主菜单进来时在存档里 */
+  const playing = (rewatch ? rewatch.paused.state : state) ?? savedAt;
+  const playingRef = useRef(playing);
+  playingRef.current = playing;
+  /** 换去另一局之前，先记下现在这一局停在哪 */
+  const park = useCallback(() => {
+    const cur = progressRef.current;
+    const voyages = parkVoyage(cur.voyages, playingRef.current);
+    if (voyages !== cur.voyages) commitProgress({ ...cur, voyages });
+  }, [commitProgress]);
+  const newRun = useCallback(() => (bundle.storylines.some((l) => l.route) ? newRunId() : undefined), [bundle]);
+
   const start = useCallback(() => {
     lastChoiceShot.current = null;
-    const next = newGame(bundle);
+    park();
+    const next = newGame(bundle, newRun());
     apply(next);
     record(null, { type: "START" }, next.state);
     emit([{ type: "start", key: "new" }]);
     track(null, next.commands);
     setRewatch(null);
     setScreen("game");
-  }, [apply, bundle, emit, record, track]);
+  }, [apply, bundle, emit, newRun, park, record, track]);
 
   const load = useCallback(async () => {
     const save = await Promise.resolve(storage.load());
@@ -327,13 +350,8 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
     setScreen("gallery");
     // 打开过回廊：之前达成的结局不再算「新内容」
     const cur = progressRef.current;
-    if (hasNewEndings(cur)) {
-      const next = { ...cur, galleryOpenedAt: new Date().toISOString() };
-      progressRef.current = next;
-      setProgress(next);
-      void Promise.resolve(storage.saveProgress?.(next)).catch(() => undefined);
-    }
-  }, [emit, screen, storage]);
+    if (hasNewEndings(cur)) commitProgress({ ...cur, galleryOpenedAt: new Date().toISOString() });
+  }, [commitProgress, emit, screen]);
 
   // 图鉴(ADR-063):收录由看过的拍推出;点开看过的条目记进进度,消「新内容」角标。
   // 正在播的这一拍也算看过(玩家正看着它):点开小卡再进图鉴时,这一拍提到的条目已收录
@@ -408,12 +426,9 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
     (id: string) => {
       const cur = progressRef.current;
       if (cur.codexViewed?.includes(id)) return;
-      const next = { ...cur, codexViewed: [...(cur.codexViewed ?? []), id] };
-      progressRef.current = next;
-      setProgress(next);
-      void Promise.resolve(storage.saveProgress?.(next)).catch(() => undefined);
+      commitProgress({ ...cur, codexViewed: [...(cur.codexViewed ?? []), id] });
     },
-    [storage],
+    [commitProgress],
   );
 
   /** 回廊「继续游戏」:游戏中暂离则回到游戏,否则读存档,没有存档就开始新游戏 */
@@ -433,17 +448,58 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
     [bundle, t],
   );
 
+  /** 从早先的一个状态接着玩：覆盖自动存档，已体验记录与结局保留在进度里；有章节路线的线另开一局，原来那一局留着 */
+  const replay = useCallback(
+    (step: StepResult) => {
+      park();
+      const run = newRun();
+      const cur = progressRef.current;
+      const { voyages, state: from } = run ? forkVoyage(cur.voyages, step.state, run, bundle) : { voyages: cur.voyages, state: step.state };
+      if (voyages !== cur.voyages) commitProgress({ ...cur, voyages });
+      setRewatch(null);
+      apply({ state: from, commands: step.commands });
+      emit([{ type: "start", key: "replay" }]);
+      track(null, step.commands, false);
+      setScreen(screenOfPhase(from.phase));
+    },
+    [apply, bundle, commitProgress, emit, newRun, park, track],
+  );
+
   const replayFrom = useCallback(
     (shotId: string) => {
       const restored = fromCheckpoint(shotId);
-      if (!restored) return;
-      setRewatch(null);
-      apply(restored); // 覆盖自动存档:从这一幕接着玩;已体验记录与结局保留在进度里
-      emit([{ type: "start", key: "replay" }]);
-      track(null, restored.commands, false);
-      setScreen("game");
+      if (restored) replay(restored);
     },
-    [apply, emit, fromCheckpoint, track],
+    [fromCheckpoint, replay],
+  );
+
+  /** 回廊「从这次选路重来」：回到那一局当时的选路页，另开一局 */
+  const pickAgain = useCallback(
+    (run: string, chapter: string) => {
+      const voyage = progressRef.current.voyages?.find((v) => v.run === run);
+      const step = voyage ? choiceBefore(voyage, chapter, bundle) : null;
+      if (!step) return setBanner(t.replayUnavailable);
+      lastChoiceShot.current = null;
+      replay(step);
+    },
+    [bundle, replay, t],
+  );
+
+  /** 回廊「接着玩这一局」：换回停在半路的另一局 */
+  const resumeRun = useCallback(
+    (run: string) => {
+      const voyage = progressRef.current.voyages?.find((v) => v.run === run);
+      const step = voyage ? resumeVoyage(voyage, bundle) : null;
+      if (!step) return setBanner(t.replayUnavailable);
+      lastChoiceShot.current = null;
+      park();
+      setRewatch(null);
+      apply(step);
+      emit([{ type: "start", key: "resume" }]);
+      track(null, step.commands, false);
+      setScreen(screenOfPhase(step.state.phase));
+    },
+    [apply, bundle, emit, park, t, track],
   );
 
   const rewatchShot = useCallback(
@@ -561,13 +617,16 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
       bundle={bundle}
       progress={progress}
       styles={s}
-      current={state ? { storylineId: state.storylineId, shotId: state.position?.shot ?? state.endingShot } : undefined}
+      // 停在选路页：上一章已经走完，不标「你在这里」，回廊开在路线图
+      current={state ? { storylineId: state.storylineId, shotId: state.phase === "route" ? undefined : (state.position?.shot ?? state.endingShot), run: state.run } : playing?.run ? { run: playing.run } : undefined}
       canContinue={Boolean((state && state.phase !== "ended" && state.phase !== "select_storyline") || hasSave)}
       portrait={portrait}
       onBack={() => setScreen(galleryFrom.current === "gallery" ? "title" : galleryFrom.current)}
       onContinue={continueFromGallery}
       onRewatch={rewatchShot}
       onReplay={replayFrom}
+      onPickAgain={pickAgain}
+      onResumeRun={resumeRun}
       voiceVolume={prefs.voiceVolume}
       muted={muted}
     />
@@ -579,10 +638,18 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
     if (galleryOn && screen === "gallery") {
       return (
         <LocaleContext.Provider value={t}>
+        <LayoutContext.Provider value={layout}>
+        <StylesContext.Provider value={s}>
+        <PlayerKitContext.Provider value={kit}>
+        <SkinContext.Provider value={skinInfo}>
           <div style={s.root} data-aw-root="" lang={t.lang}>
             <TrackingRules />
             {gallery(true)}
           </div>
+        </SkinContext.Provider>
+        </PlayerKitContext.Provider>
+        </StylesContext.Provider>
+        </LayoutContext.Provider>
         </LocaleContext.Provider>
       );
     }
