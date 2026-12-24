@@ -1,14 +1,12 @@
 "use client";
 /**
- * 路径表计算(整改计划 3.1):取草稿试玩数据,在 Web Worker 里跑 runtime-core 穷举。
- * 路径表页与剧情画布共用;试玩数据的查询键与试玩页一致,保存后失效这个键即重算。
+ * 路径表计算(整改计划 3.1;算法见 ADR-095):取草稿试玩数据,在 Web Worker 里跑 runtime-core 的 analyzePaths。
+ * 路径表页、章节路线、剧情画布、发布前检查共用;试玩数据的查询键与试玩页一致,保存后失效这个键即重算。
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import { api } from "@actiwave/api/client";
 import type { PathReport, PlayBundle } from "@actiwave/runtime-core";
-
-export const PATHS_MAX = 2000;
 
 export const playdataQueryKey = (projectId: string) => ["creator", "projects", projectId, "playdata"] as const;
 /** 草稿试玩数据的查询(键 + 取数);路径表页与侧栏预取共用 */
@@ -48,7 +46,7 @@ export function usePathReport(projectId: string, enabled = true) {
       w.terminate();
       worker.current = null;
     };
-    w.postMessage({ bundle, maxPaths: PATHS_MAX });
+    w.postMessage({ bundle });
   }, []);
 
   useEffect(() => {

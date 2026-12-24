@@ -9,7 +9,8 @@ import { useParams, useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { api, ApiError } from "@actiwave/api/client";
 import { useMarkProgress } from "@actiwave/api/react";
-import { deadEnds, type PlayProblem } from "@actiwave/dsl";
+import type { PlayProblem } from "@actiwave/dsl";
+import { bundleProblems } from "@actiwave/runtime-core";
 import {
   ActiwavePlayer,
   createLocalStorageSaveStorage,
@@ -41,7 +42,10 @@ export default function DraftPlayPage() {
     refetchOnWindowFocus: false,
   });
   const [partial, setPartial] = useState(false);
-  const loose = useMemo(() => (bundle ? deadEnds({ storylines: bundle.storylines, shots: Object.values(bundle.shots) }) : []), [bundle]);
+  const loose = useMemo(() => {
+    const found = bundle ? bundleProblems(bundle) : null;
+    return found ? [...found.loose, ...found.route] : [];
+  }, [bundle]);
 
   // 能从头玩到尾的草稿打开了一次:概览的「试玩」算做过(先玩写好的部分不算)
   const { mutate: mark } = useMarkProgress(id);

@@ -10,6 +10,7 @@ describe("试玩问题点过去的网址", () => {
     expect(problemHref("p1", { kind: "entity", entity: "hero", type: "character" })).toBe("/create/projects/p1/codex?type=character&entity=hero");
     expect(problemHref("p1", { kind: "structure" })).toBe("/create/projects/p1");
     expect(problemHref("p1", { kind: "chapters" })).toBe("/create/projects/p1/graph?panel=chapters");
+    expect(problemHref("p1", { kind: "route", storyline: "main", chapter: "pearl" })).toBe("/create/projects/p1/route?storyline=main&chapter=pearl");
   });
 
   it("十以内写汉字", () => {

@@ -1,27 +1,4 @@
 /* 路径表与试玩变量面板(整改计划 3.1) */
-.paths-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin: 16px 0 8px;
-}
-.paths-summary {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  font-size: 14px;
-  color: var(--ink-dim);
-}
-.paths-summary strong {
-  color: var(--ink);
-}
-.paths-actions {
-  display: flex;
-  gap: 8px;
-}
 .paths-chip {
   display: inline-block;
   padding: 1px 8px;
@@ -34,8 +11,7 @@
 .paths-chip.ending {
   color: var(--success);
 }
-.paths-chip.loop,
-.paths-chip.too_long {
+.paths-chip.loop {
   color: var(--warning);
 }
 .paths-chip.stuck,
@@ -104,12 +80,38 @@
   line-height: 1.8;
 }
 .paths-issues .dim,
-.paths-table .dim,
-.paths-summary .dim {
+.paths-table .dim {
   color: var(--ink-faint);
 }
 .paths-shot {
   color: var(--wave);
+}
+/* 章节路线走不通的地方:排在最前,一条一行,带去改的链接 */
+.paths-route-issues {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--ink-dim);
+}
+.paths-route-issues li {
+  display: flex;
+  gap: 9px;
+}
+.paths-route-issues svg {
+  flex: none;
+  margin-top: 3px;
+  color: var(--warning);
+}
+.paths-route-issues b {
+  color: var(--ink);
+}
+.paths-route-issues .paths-shot {
+  font-weight: 600;
+  white-space: nowrap;
 }
 .paths-table-wrap {
   margin-top: 20px;
@@ -118,14 +120,27 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 8px;
+  gap: 8px 14px;
+  margin-bottom: 10px;
+}
+.paths-table-head h2 {
+  margin: 0;
+}
+.paths-table-head p {
+  margin: 0 0 0 auto;
+  font-size: 13px;
+  color: var(--ink-dim);
+}
+.paths-more {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: var(--ink-dim);
 }
 .paths-table-scroll {
   overflow-x: auto;
   border: 1px solid var(--line);
   border-radius: var(--r-md);
+  background: var(--bg-island);
 }
 .paths-table {
   width: 100%;
@@ -153,12 +168,55 @@
 .paths-table tr:last-child td {
   border-bottom: 0;
 }
-/* 窄屏:「选法」给够宽度,整张表在框里横向滑动,不再挤成一字一行 */
+/* 窄屏:「先后顺序」给够宽度,整张表在框里横向滑动,不再挤成一字一行 */
 .paths-table td:nth-child(1) {
-  min-width: 240px;
+  min-width: 260px;
 }
-.paths-table td:nth-child(2) {
-  white-space: nowrap;
+.paths-table tr.open > td {
+  background: color-mix(in srgb, var(--wave) 6%, var(--bg-island));
+  font-weight: 600;
+}
+.paths-table tr.sample > td {
+  color: var(--ink-dim);
+}
+.paths-table tr.sample > td:first-child {
+  padding-left: 34px;
+}
+.paths-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.paths-row > svg {
+  flex: none;
+  margin-top: 3px;
+  color: var(--ink-dim);
+  transform: rotate(-90deg);
+  transition: transform 0.16s ease;
+}
+.paths-row[aria-expanded="true"] > svg {
+  transform: none;
+}
+.paths-steps {
+  line-height: 1.65;
+}
+.paths-steps > i {
+  margin: 0 5px;
+  color: var(--ink-faint);
+  font-style: normal;
+}
+@media (prefers-reduced-motion: reduce) {
+  .paths-row > svg {
+    transition: none;
+  }
 }
 
 /* 试玩变量面板:浮在播放器顶部正中,不随作品主题。
