@@ -836,19 +836,19 @@ async function phoneContext(
   return context;
 }
 
-test("small screens: graph outline, long-press menu and touch node bar", async ({
+test("small screens: story list, long-press menu and touch node bar", async ({
   browser,
   baseURL,
 }) => {
   const context = await phoneContext(browser, baseURL);
   const page = await context.newPage();
   await goto(page, `/create/projects/${project}/graph`);
-  await expect(page.locator(".graph-outline")).toBeVisible();
-  await expect(page.locator(".outline-node.ending")).toContainText("灯塔");
+  await expect(page.locator(".story-list")).toBeVisible();
+  await expect(page.locator(".story-row").filter({ hasText: "结局" })).toContainText("灯塔");
   await expect(page.locator(".project-tabbar")).toBeVisible();
   await expect(page.locator(".asset-dock")).toHaveCount(0);
 
-  await page.getByRole("radio", { name: "画布", exact: true }).click();
+  await page.getByRole("radio", { name: "图", exact: true }).click();
   const pane = page.locator(".react-flow__pane");
   const box = (await pane.boundingBox())!;
   const at = { clientX: box.x + 24, clientY: box.y + box.height - 140 };
