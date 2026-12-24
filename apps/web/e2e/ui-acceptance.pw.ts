@@ -720,6 +720,9 @@ test("all route families and viewport sizes keep the footer, content and cards i
     base + "/codex",
     base + "/frames",
     base + "/graph",
+    base + "/graph?view=list",
+    base + "/route",
+    base + "/paths",
     base + "/graph/shot/" + shot,
   ];
   const sizes = [
