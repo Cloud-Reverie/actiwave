@@ -137,6 +137,8 @@ export interface Gate {
   y: number;
   /** 守卫文字写在闸上方；与选项文字挤在同一段时改写到下方 */
   textSide: "above" | "below";
+  /** 守卫文字的中点；字多、放在闸正下方会压到起点那个节点底下时往段尾挪，缺省与闸对齐 */
+  textX?: number;
   text: string;
   guard: Condition;
   tier: Tier;
@@ -370,7 +372,15 @@ export function buildScrollModel<S = undefined>(input: ScrollModelInput<S>): Scr
           const limit = end - dir * (w / 2 + 4);
           track.label.x = dir > 0 ? Math.max(longest.mid.x, Math.min(want, limit)) : Math.min(longest.mid.x, Math.max(want, limit));
         }
-        gates.push({ edge: edge.key, edgeIndex: edge.edgeIndex, x: at.x, y: at.y, textSide, text: conditionText(edge.guard, input.chapterTitle), guard: edge.guard, tier });
+        const text = conditionText(edge.guard, input.chapterTitle);
+        let textX: number | undefined;
+        if (textSide === "below" && longest) {
+          const dir = Math.sign(longest.mid.x - at.x) || 1;
+          const start = longest.mid.x - (dir * longest.length) / 2;
+          const fit = start + dir * (labelWidth(text) / 2 + 4);
+          if ((fit - at.x) * dir > 0) textX = fit;
+        }
+        gates.push({ edge: edge.key, edgeIndex: edge.edgeIndex, x: at.x, y: at.y, textSide, ...(textX === undefined ? {} : { textX }), text, guard: edge.guard, tier });
       }
       if (tier === "idle" && !track.label && !edge.guard && longest && longest.length >= MEANDER_MIN) track.meander = longest.mid;
       tracks.push(track);

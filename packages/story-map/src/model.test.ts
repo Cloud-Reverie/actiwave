@@ -105,6 +105,35 @@ describe("buildScrollModel · 横向（编辑视图）", () => {
     }
   });
 
+  it("守卫的字多时往段尾挪，不压到起点那一幕底下；字少的差不多和闸对齐", () => {
+    const g: Graph = {
+      nodes: [
+        { id: "start", kind: "start" },
+        { id: "a", kind: "shot", shot: "a" },
+        { id: "b", kind: "shot", shot: "b" },
+        { id: "end", kind: "ending", shot: "end" },
+      ],
+      edges: [
+        { from: "start", to: "a" },
+        { from: "a", to: "b", guard: { visited: "ch_wreck", value: true } },
+        { from: "b", to: "end", guard: { var: "hp", op: "gte", value: 4 } },
+      ],
+    };
+    const m = buildScrollModel({
+      graph: g,
+      orientation: "lr",
+      chapterTitle: () => "瓦尼科罗沉船",
+      layout: { start: { x: 0, y: 0 }, a: { x: 300, y: 0 }, b: { x: 600, y: 0 }, end: { x: 900, y: 0 } },
+    });
+    const long = m.gates.find((x) => x.edge === "a->b")!;
+    const from = m.tracks.find((t) => t.id === long.edge)!.points[0]!;
+    expect(long).toMatchObject({ text: "去过「瓦尼科罗沉船」", textSide: "below" });
+    // 10 个字约 120 宽，左边从起点的右边缘开始
+    expect(long.textX! - 60).toBeGreaterThan(from.x);
+    const short = m.gates.find((x) => x.edge === "b->end")!;
+    expect(Math.abs((short.textX ?? short.x) - short.x)).toBeLessThan(8);
+  });
+
   it("焦点放大一档，状态注入节点", () => {
     const metro = model.nodes.find((n) => n.id === "metro")!;
     expect(metro.focus).toBe(true);

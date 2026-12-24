@@ -21,6 +21,8 @@ export function chapterOrdinal(n: number): string {
 export const chapterLabel = (index: number, title: string): string => `${chapterOrdinal(index + 1)} ${title}`;
 /** 打开了章节路线的线上章没有固定的先后,只写章名(ADR-097) */
 export const chapterTitleOnly = (_index: number, title: string): string => title;
+/** 轨道边上写不下长章名:超过 7 个字的留前 6 个 */
+export const clipTitle = (title: string): string => ([...title].length > 7 ? `${[...title].slice(0, 6).join("")}…` : title);
 
 /** 节点所属章:章节存在时给序号;没分章、或指向已删的章 → null;开始节点不在表里 */
 export type NodeChapter = { id: string; index: number } | null;

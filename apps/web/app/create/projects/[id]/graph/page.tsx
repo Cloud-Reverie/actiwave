@@ -72,6 +72,7 @@ import {
   chapterColor,
   chapterLabel,
   chapterTitleOnly,
+  clipTitle,
   conditionText,
   dimmedNodes,
   isBackward,
@@ -677,7 +678,8 @@ function ProjectGraphEditor({
       graph,
       choices: scrollChoices,
       hops: marks?.hops,
-      chapterTitle,
+      // 轨道边上地方小,章名长的截短;全名在点开连线后的面板里
+      chapterTitle: (c) => clipTitle(chapterTitle(c)),
       layout: Object.fromEntries(nodes.map((n) => [n.id, n.position])),
       edgePrefs,
       targetEdgePrefs,

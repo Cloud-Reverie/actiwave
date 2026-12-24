@@ -52,15 +52,17 @@ export const SCROLL_BOX = { w: 160, h: 100 };
 
 /**
  * 节点上方的「本章开头」「本章结束」(ADR-097)。看全部时上下两章挨得近,色带的章名就在这一行的左边,
- * 所以只写两个字、靠右放(样式在 .one-chapter 之外);只看一章时写全、居中
+ * 所以只写两个字、靠右放,章名长的只画图标(样式在 .one-chapter 之外);只看一章时写全、居中
  */
 function RouteMark({ id, x, y }: { id: string; x: number; y: number }) {
-  const { marks, endOf } = useScrollEditor();
+  const { marks, endOf, chapterOf } = useScrollEditor();
   const start = marks?.starts.has(id);
   const end = marks?.ends.has(id);
   if (!start && !end) return null;
+  // 章名长、或者两个标记挤在一幕上:只画图标
+  const short = (start && end) || (start && (chapterOf?.[id]?.label.length ?? 0) > 7);
   return (
-    <span className="scroll-node-route" style={{ left: x, top: y }}>
+    <span className={`scroll-node-route${short ? " short" : ""}`} style={{ left: x, top: y }}>
       {start && <Tag tone="start" icon="entry" text={<><u>本章</u>开头</>} />}
       {end && (endOf?.(id) ? <Tag tone="end" icon="flag" text={<><u>本章</u>结束</>} /> : <Tag tone="warn" icon="flag" text="没有地方可去" />)}
     </span>

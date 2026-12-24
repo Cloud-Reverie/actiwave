@@ -68,6 +68,11 @@
 .scroll-stage:not(.one-chapter) .scroll-node-route u {
   display: none;
 }
+.scroll-stage:not(.one-chapter) .scroll-node-route.short .story-tag:not(.warn) {
+  padding: 0 5px;
+  gap: 0;
+  font-size: 0;
+}
 .scroll-node-route .story-tag.start {
   border-color: color-mix(in srgb, var(--isl-on-ink) 40%, transparent);
 }
