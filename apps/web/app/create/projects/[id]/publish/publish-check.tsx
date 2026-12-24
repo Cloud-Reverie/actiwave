@@ -2,20 +2,23 @@
 
 /**
  * 发布前看一眼(ADR-094):故事走不走得通、画面和视频齐不齐、章节和语言,看完直接发布。
- * 只有走不通和章节没分好会拦;缺画面、缺视频只告诉玩家会看到什么。规则以服务端为准:发布被拦时照它给的地方列出来。
+ * 只有走不通、章节没分好、译文没译完会拦,拦着的时候发布按钮按不下去;缺画面、缺视频只告诉玩家会看到什么。
+ * 规则以服务端为准:发布被拦时照它给的地方列出来。
  */
-import { useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { api, ApiError, useCreatorFrameWall, useOfflineProject, usePublishProject } from "@actiwave/api/react";
 import type { ProjectDetail } from "@actiwave/api";
-import type { PlayProblem } from "@actiwave/dsl";
+import { activeRoute, routeHops, type PlayProblem } from "@actiwave/dsl";
 import { IconCheck, IconInfo, IconX } from "@/components/icons";
 import { EN, langName, publishedLanguages, useLocalization } from "@/lib/localization";
 import { mediaStage } from "@/lib/media-wall";
 import { usePathReport } from "@/lib/path-report";
 import { countOf, problemHref } from "@/lib/play-problems";
 import { unassignedReachable } from "../graph/chapter-view";
+import { shotLookup } from "../route/route-view";
+import { storyVerdict } from "./story-check";
 import type { ProjectPatch } from "./page";
 
 /** 现在谁能玩到 */
@@ -24,6 +27,12 @@ const WHO: Record<ProjectDetail["visibility"], string> = {
   unlisted: "拿到链接的人都能玩",
   public: "谁都能玩，作品广场里也看得到",
 };
+
+/** 一项检查:显示什么、有几处会拦住发布 */
+interface Check {
+  item: ReactNode;
+  blocking: number;
+}
 
 export function PublishCheck({
   id,
@@ -46,6 +55,22 @@ export function PublishCheck({
   const next = project.publishedVersion + 1;
   const busy = waiting || publish.isPending || offline.isPending;
   const blocked = publish.error instanceof ApiError ? publish.error.problems : [];
+  const story = useStoryCheck(id);
+  const chapters = useChapterCheck(id, project);
+  const language = useLanguageCheck(id, project, onSave);
+  const blocking = story.blocking + chapters.blocking + language.blocking;
+  // 在别的标签页里改好了,回到这里再查一遍,不然按钮一直按不下去
+  const { refresh: recheckStory } = story;
+  const { refresh: recheckLanguage } = language;
+  useEffect(() => {
+    if (blocking === 0) return;
+    const again = () => {
+      recheckStory();
+      recheckLanguage();
+    };
+    window.addEventListener("focus", again);
+    return () => window.removeEventListener("focus", again);
+  }, [blocking, recheckStory, recheckLanguage]);
 
   const go = async () => {
     setWaiting(true);
@@ -65,10 +90,10 @@ export function PublishCheck({
     <aside className="panel publish-check" aria-label="发布前看一眼">
       <h2>发布前看一眼</h2>
       <ul>
-        {blocked.length > 0 ? <ProblemItem id={id} problems={blocked} /> : <StoryItem id={id} />}
+        {blocked.length > 0 && blocking === 0 ? <ProblemItem id={id} problems={blocked} /> : story.item}
         <MediaItems id={id} />
-        <ChapterItem id={id} project={project} />
-        <LanguageItem id={id} project={project} onSave={onSave} />
+        {chapters.item}
+        {language.item}
       </ul>
 
       {publish.isSuccess && online ? (
@@ -114,11 +139,11 @@ export function PublishCheck({
               <input value={changelog} maxLength={2000} placeholder="比如：补完了第二条结局" onChange={(e) => setChangelog(e.target.value)} />
             </label>
           )}
-          <button type="button" className="btn btn-primary publish-go" disabled={busy} onClick={() => (project.visibility === "private" ? void go() : setAsking("publish"))}>
-            {busy ? "正在发布…" : `发布第 ${next} 版`}
+          <button type="button" className="btn btn-primary publish-go" disabled={busy || blocking > 0} onClick={() => (project.visibility === "private" ? void go() : setAsking("publish"))}>
+            {busy ? "正在发布…" : blocking > 0 ? `先改好上面 ${blocking} 处` : `发布第 ${next} 版`}
           </button>
           <small className="publish-foot">
-            发布后继续改草稿，玩家看到的还是这一版。
+            {blocking === 0 ? "发布后继续改草稿，玩家看到的还是这一版。" : online ? `玩家现在看到的还是第 ${project.publishedVersion} 版，不受影响。` : null}
             {online && (
               <button type="button" className="text-link" disabled={busy} onClick={() => setAsking("offline")}>
                 下线作品
@@ -163,43 +188,92 @@ function ProblemItem({ id, problems }: { id: string; problems: PlayProblem[] }) 
   );
 }
 
-/** 每一条路都走到结局才算走得通(和「路径表」同一份计算) */
-function StoryItem({ id }: { id: string }) {
-  const { playdata, run } = usePathReport(id);
-  if (playdata.error) {
-    const problems = playdata.error instanceof ApiError ? playdata.error.problems : [];
-    if (problems.length > 0) return <ProblemItem id={id} problems={problems} />;
-    return (
-      <Item tone="bad" title="故事还走不通">
-        <small>{(playdata.error as Error).message}</small>
-      </Item>
-    );
-  }
+/** 每一种选法都走到结局才算走得通(和「路径表」「章节路线」同一份计算) */
+function useStoryCheck(id: string): Check & { refresh: () => void } {
+  const { playdata, run, refresh: rerun } = usePathReport(id);
+  const refresh = useCallback(() => void rerun(), [rerun]);
+  const problems = playdata.error instanceof ApiError ? playdata.error.problems : [];
+  const verdict = playdata.data && (run.state === "done" || run.state === "failed") ? storyVerdict(playdata.data, run.state === "done" ? run.report : null) : null;
+  // 说不清原因的报错(比如网络断了)不拦,交给发布时服务端判断
+  const blocking = playdata.error ? problems.length : (verdict?.problems.length ?? 0);
+  if (playdata.error)
+    return {
+      blocking,
+      refresh,
+      item:
+        problems.length > 0 ? (
+          <ProblemItem id={id} problems={problems} />
+        ) : (
+          <Item tone="bad" title="故事还走不通">
+            <small>{(playdata.error as Error).message}</small>
+          </Item>
+        ),
+    };
+  if (!verdict) return { blocking, refresh, item: <Item tone="wait" title="正在检查故事走不走得通" /> };
+  if (verdict.problems.length > 0)
+    return {
+      blocking,
+      refresh,
+      item: (
+        <>
+          {verdict.problems.slice(0, 5).map((p) => (
+            <Item key={p.title} tone="bad" title={p.title}>
+              <small>
+                {p.detail}
+                <Link className="text-link" href={problemHref(id, p.target)}>
+                  {p.action}
+                </Link>
+              </small>
+            </Item>
+          ))}
+          {verdict.problems.length > 5 && <Item tone="bad" title={`章节路线上还有${countOf(verdict.problems.length - 5, "处")}，改完这些再看`} />}
+        </>
+      ),
+    };
   if (run.state === "failed")
-    return (
-      <Item tone="info" title="没算出故事走不走得通">
-        <small>发布前自己试玩一遍吧。</small>
-      </Item>
-    );
-  if (run.state !== "done") return <Item tone="wait" title="正在检查故事走不走得通" />;
-  const { paths, truncated } = run.report;
-  const lost = paths.filter((p) => p.outcome !== "ending").length;
+    return {
+      blocking,
+      refresh,
+      item: (
+        <Item tone="info" title="没算出故事走不走得通">
+          <small>发布前自己试玩一遍吧。</small>
+        </Item>
+      ),
+    };
+  const { lost, ways, truncated, routes, routed } = verdict;
   if (lost > 0)
-    return (
-      <Item tone="info" title={`有 ${lost} 条路走不到结局`}>
-        <small>
-          玩家走到那里会停住或绕圈，
-          <Link className="text-link" href={`/create/projects/${id}/paths`}>
-            去路径表看看
-          </Link>
-        </small>
-      </Item>
-    );
-  return (
-    <Item tone="ok" title="故事走得通">
-      <small>{truncated ? `选法太多，查过的 ${paths.length} 条路都能走到结局` : `${paths.length} 条路都能走到结局`}</small>
-    </Item>
-  );
+    return {
+      blocking,
+      refresh,
+      item: (
+        <Item tone="info" title={`有 ${lost.toLocaleString("en-US")} 种选法走不到结局`}>
+          <small>
+            玩家走到那里会停住或绕圈，
+            <Link className="text-link" href={`/create/projects/${id}/paths`}>
+              去路径表看看
+            </Link>
+          </small>
+        </Item>
+      ),
+    };
+  return {
+    blocking,
+    refresh,
+    item: (
+      <>
+        {!routed && (
+          <Item tone="ok" title="故事走得通">
+            <small>{truncated ? "选法太多，没有全部查完；查过的都能走到结局" : `${ways.toLocaleString("en-US")} 种选法都能走到结局`}</small>
+          </Item>
+        )}
+        {routes.map((r) => (
+          <Item key={r.title} tone="ok" title={routes.length > 1 || !routed ? `「${r.title}」的章节路线走得通` : "章节路线走得通"}>
+            <small>{r.orders}先后顺序，都能走到结局</small>
+          </Item>
+        ))}
+      </>
+    ),
+  };
 }
 
 function MediaItems({ id }: { id: string }) {
@@ -234,11 +308,13 @@ function MediaItems({ id }: { id: string }) {
 }
 
 /** 有章节时,走得到的分镜都要分好章(ADR-064 D6),否则服务端拦发布;规则和服务端 chapterCoverageIssues 一致 */
-function ChapterItem({ id, project }: { id: string; project: ProjectDetail }) {
+function useChapterCheck(id: string, project: ProjectDetail): Check {
   const chapters = project.chapters ?? [];
   const { data, isLoading } = useQuery({
     queryKey: ["creator", "projects", id, "chapter-check", project.revision],
     enabled: chapters.length > 0,
+    // 分章是在别的页、别的标签页里改的:回来就再查一遍
+    refetchOnWindowFocus: true,
     queryFn: async () => {
       const { storylines } = await api.creatorStorylines(id);
       const seen = new Set<string>();
@@ -246,7 +322,7 @@ function ChapterItem({ id, project }: { id: string; project: ProjectDetail }) {
       for (const l of storylines) {
         const g = await api.creatorProjectGraph(id, l.slug);
         if (!g.graph) continue;
-        for (const x of unassignedReachable(g.graph, g.shots, g.choiceLines, chapters)) {
+        for (const x of unassignedReachable(g.graph, g.shots, g.choiceLines, chapters, routeHops(g.graph, activeRoute(g.route), shotLookup(g.shots)))) {
           if (seen.has(x.shotId)) continue;
           seen.add(x.shotId);
           out.push({ slug: l.slug, line: l.title, nodeId: x.nodeId, title: x.title });
@@ -255,56 +331,68 @@ function ChapterItem({ id, project }: { id: string; project: ProjectDetail }) {
       return out;
     },
   });
-  if (chapters.length === 0) return null;
-  if (isLoading || !data) return isLoading ? <Item tone="wait" title="正在检查章节" /> : null;
-  if (data.length === 0) return <Item tone="ok" title={`${chapters.length} 章都分好了`} />;
-  return (
-    <Item tone="bad" title={`${data.length} 个分镜还没分章`}>
-      <ol>
-        {data.slice(0, 6).map((x) => (
-          <li key={`${x.slug}:${x.nodeId}`}>
-            「{x.title}」（{x.line}）{" "}
-            <Link className="text-link" href={`/create/projects/${id}/graph?storyline=${encodeURIComponent(x.slug)}&focus=${encodeURIComponent(x.nodeId)}`}>
-              去分章
-            </Link>
-          </li>
-        ))}
-      </ol>
-      {data.length > 6 && <small>还有 {data.length - 6} 个，分好以后才能发布。</small>}
-    </Item>
-  );
+  if (chapters.length === 0 || (!data && !isLoading)) return { item: null, blocking: 0 };
+  if (!data) return { item: <Item tone="wait" title="正在检查章节" />, blocking: 0 };
+  if (data.length === 0) return { item: <Item tone="ok" title={`${chapters.length} 章都分好了`} />, blocking: 0 };
+  return {
+    blocking: data.length,
+    item: (
+      <Item tone="bad" title={`${data.length} 个分镜还没分章`}>
+        <ol>
+          {data.slice(0, 6).map((x) => (
+            <li key={`${x.slug}:${x.nodeId}`}>
+              「{x.title}」（{x.line}）{" "}
+              <Link className="text-link" href={`/create/projects/${id}/graph?storyline=${encodeURIComponent(x.slug)}&focus=${encodeURIComponent(x.nodeId)}`}>
+                去分章
+              </Link>
+            </li>
+          ))}
+        </ol>
+        {data.length > 6 && <small>还有 {data.length - 6} 个，分好以后才能发布。</small>}
+      </Item>
+    ),
+  };
 }
 
 /** 这一版带哪些语言:加了却没开放的语言不进发布版本,网页、App 和导出的安装包里都没有;开放了的要译完才能发布 */
-function LanguageItem({ id, project, onSave }: { id: string; project: ProjectDetail; onSave: (patch: ProjectPatch) => Promise<boolean> }) {
+function useLanguageCheck(id: string, project: ProjectDetail, onSave: (patch: ProjectPatch) => Promise<boolean>): Check & { refresh: () => void } {
   const langs = project.languages;
   const live = Boolean(langs?.targets.some((t) => t.lang === EN && t.live));
-  const { data: en } = useLocalization(id, EN, live);
-  if (!langs || langs.targets.length === 0) return null;
+  const { data: en, refetch } = useLocalization(id, EN, live);
+  const refresh = useCallback(() => void (live && refetch()), [live, refetch]);
+  if (!langs || langs.targets.length === 0) return { item: null, blocking: 0, refresh };
   const { included, hidden } = publishedLanguages(langs);
   const names = (codes: string[]) => codes.map(langName).join("、");
   if (live && en && en.counts.missing > 0)
-    return (
-      <Item tone="bad" title={`${langName(EN)}还有 ${en.counts.missing} 条没译`}>
+    return {
+      blocking: 1,
+      refresh,
+      item: (
+        <Item tone="bad" title={`${langName(EN)}还有 ${en.counts.missing} 条没译`}>
+          <small>
+            译完才能发布，或者先不对玩家开放。
+            <Link className="text-link" href={`/create/projects/${id}/translate`}>
+              去翻译
+            </Link>
+          </small>
+        </Item>
+      ),
+    };
+  if (hidden.length === 0) return { item: <Item tone="ok" title={`这一版有${names(included)}`} />, blocking: 0, refresh };
+  return {
+    blocking: 0,
+    refresh,
+    item: (
+      <Item tone="info" title={`${names(hidden)}还没对玩家开放`}>
         <small>
-          译完才能发布，或者先不对玩家开放。
-          <Link className="text-link" href={`/create/projects/${id}/translate`}>
-            去翻译
-          </Link>
+          这一版只有{names(included)}。
+          <button type="button" className="text-link" onClick={() => void onSave({ languages: { ...langs, targets: langs.targets.map((t) => (hidden.includes(t.lang) ? { ...t, live: true } : t)) } })}>
+            对玩家开放
+          </button>
         </small>
       </Item>
-    );
-  if (hidden.length === 0) return <Item tone="ok" title={`这一版有${names(included)}`} />;
-  return (
-    <Item tone="info" title={`${names(hidden)}还没对玩家开放`}>
-      <small>
-        这一版只有{names(included)}。
-        <button type="button" className="text-link" onClick={() => void onSave({ languages: { ...langs, targets: langs.targets.map((t) => (hidden.includes(t.lang) ? { ...t, live: true } : t)) } })}>
-          对玩家开放
-        </button>
-      </small>
-    </Item>
-  );
+    ),
+  };
 }
 
 function PublishedNote({ id, project, version }: { id: string; project: ProjectDetail; version: number }) {
