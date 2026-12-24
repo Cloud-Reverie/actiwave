@@ -51,7 +51,7 @@ const useScrollEditor = () => useContext(ScrollEditorContext);
 export const SCROLL_BOX = { w: 160, h: 100 };
 
 /**
- * 节点上方的「本章开头」「本章结束」(ADR-095)。看全部时上下两章挨得近,色带的章名就在这一行的左边,
+ * 节点上方的「本章开头」「本章结束」(ADR-097)。看全部时上下两章挨得近,色带的章名就在这一行的左边,
  * 所以只写两个字、靠右放(样式在 .one-chapter 之外);只看一章时写全、居中
  */
 function RouteMark({ id, x, y }: { id: string; x: number; y: number }) {
@@ -274,7 +274,7 @@ function ScrollTrackEdge(props: EdgeProps) {
     backward?: boolean;
     /** 两端都在「只看本章」之外 */
     dimmed?: boolean;
-    /** 打开章节路线以后不走的老连线(ADR-095) */
+    /** 打开章节路线以后不走的老连线(ADR-097) */
     asleep?: boolean;
     /** 有一端整个收起来了 */
     hidden?: boolean;

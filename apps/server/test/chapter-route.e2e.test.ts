@@ -11,7 +11,7 @@ import { createTestApp } from "./app";
 import { freshEditRequest, truncateUsers, uniqueUsername } from "./helpers";
 
 /**
- * 章节路线(ADR-095):保存与乐观锁、随画布数据读出、试玩与发布包、发布检查、删章之后自己收拾、
+ * 章节路线(ADR-097):保存与乐观锁、随画布数据读出、试玩与发布包、发布检查、删章之后自己收拾、
  * 剧本往返、已发布版本导出、改编换 id、变量引用计数、选路页的图删不掉。不跑生成。
  */
 const db = createDb(process.env.DATABASE_URL!, 2);
@@ -113,7 +113,7 @@ afterAll(async () => {
   await db.$client.end();
 });
 
-describe("章节路线 e2e(ADR-095)", () => {
+describe("章节路线 e2e(ADR-097)", () => {
   it("随画布数据读出:路线、自己的版本号、选择卡骨架;试玩数据里定好每章从哪一幕开始", async () => {
     const g = await graphOf();
     expect(g.route).toEqual(routeOf());

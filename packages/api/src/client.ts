@@ -684,7 +684,7 @@ export const api = {
       `${fillPath(creatorProjectLayoutSaveEndpoint.path, { id })}${storyline ? `?storyline=${encodeURIComponent(storyline)}` : ""}`,
       layout,
     ),
-  /** 保存章节路线(ADR-095;baseVersion 不匹配服务端 409) */
+  /** 保存章节路线(ADR-097;baseVersion 不匹配服务端 409) */
   creatorSaveChapterRoute: (id: string, input: RouteSaveInput, storyline?: string): Promise<RouteSaved> =>
     request(
       "PUT",

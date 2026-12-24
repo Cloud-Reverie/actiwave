@@ -4,7 +4,7 @@
  * - 章节列表只列这条线上有幕的章，按章序。走过归它的任一幕的章、以及这条线开头的那一章能点开，其余「未解锁」。
  * - 分章画卷：本章、本线的子图重新排布。从别章（或开始点）进来的连线汇到一个开始点；
  *   连到别章的连线汇成卷尾出口，每个目标章一个，倒叙回前面的章也是出口。
- * - 有章节路线的线（ADR-095）按 playGraph 看：选路页能去的下一章也是连线，走得到的幕、卷尾出口都算上。
+ * - 有章节路线的线（ADR-097）按 playGraph 看：选路页能去的下一章也是连线，走得到的幕、卷尾出口都算上。
  * - 画卷背景（ADR-064 D9、E7）：分章画卷先用本章的那一套，本章没设再用本线的；横竖版取法同剧情线。
  */
 import { playGraph, shotChapterIndex, type PlayBundle, type PlayProgress, type PlayStoryline, type RecapRecord } from "@actiwave/runtime-core";

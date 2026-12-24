@@ -88,7 +88,7 @@ export interface ScriptStoryline {
   layout?: unknown;
   /** 画卷背景(ADR-063 C9,外观):资产不属于目标作品时去掉 */
   backdrop?: StorylineBackdrop;
-  /** 章节路线(ADR-095):开启条件里的实体写名称;选路页的图不属于目标作品时去掉 */
+  /** 章节路线(ADR-097):开启条件里的实体写名称;选路页的图不属于目标作品时去掉 */
   route?: ChapterRoute;
 }
 
@@ -524,7 +524,7 @@ export function importScript(raw: unknown, opts: ScriptImportOptions = {}): Scri
     const { portrait, ...rest } = parsed.data;
     return portrait && keep(portrait, `storylines[${i}].backdrop.portrait`) ? { ...rest, portrait } : rest;
   });
-  // 章节路线(ADR-095):选路页上的图
+  // 章节路线(ADR-097):选路页上的图
   for (const [i, l] of storylines.entries()) {
     const stops = (l as { route?: { stops?: unknown } }).route?.stops;
     if (!Array.isArray(stops)) continue;

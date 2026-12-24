@@ -80,7 +80,7 @@ const kinds = (steps: StepResult[]) =>
 const routeOf = (s: StepResult) => s.commands[0] as RouteCommand;
 const states = (s: StepResult) => Object.fromEntries(routeOf(s).stops.map((x) => [x.chapter, x.state]));
 
-describe("章节路线(ADR-095)", () => {
+describe("章节路线(ADR-097)", () => {
   it("一章走完:先出本章结算,再到选路页;没连到的不带章名,锁着的带提示,已说出会错过什么", () => {
     const b = bundle();
     const steps = play(b, [A, A, C]);

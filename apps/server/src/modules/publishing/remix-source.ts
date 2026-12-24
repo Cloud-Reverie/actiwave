@@ -17,7 +17,7 @@ export function remixIdentifiers(source: PublicationSource, assetIds: Map<string
   collect(source.project.chapters);
   // beat:待机片段引用的本幕拍(ADR-063 C8);chapter:分镜所属章节(ADR-064);
   // node、beatEnd、refsRemoved:画布板的连线来源、上一拍末帧、移除过的自动参考(第 2A 期;归属 owner 里是 beatId)
-  // entry:章节路线上本章从哪一幕开始(ADR-095;连线的 from、to 是章节)
+  // entry:章节路线上本章从哪一幕开始(ADR-097;连线的 from、to 是章节)
   const keys = new Set(['entry','id','shot','from','to','goto','anchorBeat','character','storyline','entity','shotId','beatId','speaker','hintShot','related','beat','chapter','node','beatEnd','refsRemoved']);
   const rewrite = (value: unknown, field = ''): any => {
     if (typeof value === 'string') {

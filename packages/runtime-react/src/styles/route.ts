@@ -1,4 +1,4 @@
-/** 选路页（ADR-095，设计稿「选路页 · 卡片式」） */
+/** 选路页（ADR-097，设计稿「选路页 · 卡片式」） */
 import { alpha } from "@actiwave/theme";
 import { clampLines, safe } from "../layout";
 import type { Styles, StyleKit } from "./kit";

@@ -288,7 +288,7 @@ export class ProjectsRepository {
     return row;
   }
 
-  /** 章节路线保存(ADR-095):自己的乐观锁 route_version,不动画布的 version;版本对不上或线不存在返回 undefined */
+  /** 章节路线保存(ADR-097):自己的乐观锁 route_version,不动画布的 version;版本对不上或线不存在返回 undefined */
   async saveRoute(projectId: string, storylineSlug: string, route: unknown, baseVersion: number): Promise<{ routeVersion: number } | undefined> {
     const [row] = await this.conn
       .update(cStoryboardMaps)

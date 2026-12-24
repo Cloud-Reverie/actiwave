@@ -1,5 +1,5 @@
 /**
- * 路径表算完之后才知道的问题(ADR-095):章节路线上永远打不开的章、走完一章却哪儿都去不了。
+ * 路径表算完之后才知道的问题(ADR-097):章节路线上永远打不开的章、走完一章却哪儿都去不了。
  * 只看怎么接的问题(没有开头、绕成圈)不用算路径,在 dsl 的 routeProblems。
  */
 import { deadEnds, routeNeighbors, routeProblems, varKeyOf, type Condition, type PlayProblem, type VarValue } from "@actiwave/dsl";

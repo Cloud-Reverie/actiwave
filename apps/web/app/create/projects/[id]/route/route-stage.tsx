@@ -1,6 +1,6 @@
 "use client";
 
-/** 章节路线的画布(ADR-095):拖卡片、从圆点拉线、点一章看设置。怎么接合不合规矩由页面判断,这里只管画和手势 */
+/** 章节路线的画布(ADR-097):拖卡片、从圆点拉线、点一章看设置。怎么接合不合规矩由页面判断,这里只管画和手势 */
 import { ReactFlow, applyNodeChanges, useNodesInitialized, useReactFlow, useStore, type Edge, type Node, type NodeChange } from "@xyflow/react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { ChapterRoute } from "@actiwave/dsl";

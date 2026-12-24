@@ -2,7 +2,7 @@ import { ChapterRoute, activeRoute, cleanRoute, routeEntries, type Chapter, type
 import type { PlayRoute } from "@actiwave/runtime-core";
 
 /**
- * 章节路线(ADR-095)在服务端的读取:c_storyboard_maps.route 只经保存接口校验后写入。
+ * 章节路线(ADR-097)在服务端的读取:c_storyboard_maps.route 只经保存接口校验后写入。
  * 读出时按 schema 解析,再去掉已经不成立的部分(删掉的章、断头的连线、不归这一章的开头),
  * 所以删章删幕时不用逐处去改路线。解析不过当作没有。
  */

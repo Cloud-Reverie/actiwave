@@ -343,7 +343,7 @@ export function beatStats(beats: readonly string[] | undefined): { total: number
   };
 }
 
-/** 检查器里的「本章在这里结束」(ADR-095) */
+/** 检查器里的「本章在这里结束」(ADR-097) */
 export interface InspectorChapterEnd {
   on: boolean;
   /** 播完会往下走;每个选项都跳走的当不了本章结束 */

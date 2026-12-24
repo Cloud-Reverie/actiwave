@@ -1,5 +1,5 @@
 /**
- * 章节路线的规则(ADR-095):开放、错过、本章从哪一幕开始、哪些幕是本章结束。
+ * 章节路线的规则(ADR-097):开放、错过、本章从哪一幕开始、哪些幕是本章结束。
  * 纯函数,引擎、校验、创作端、回廊共用同一套;入参只要最少的形状,作品草稿与发布包都能直接传。
  *
  * - 开放:走完一章(离开它),路线上接在后面的章就开;前面有几章的,缺省走完任意一章即可(RouteStop.open)。
@@ -267,7 +267,7 @@ export function routeHops(graph: Graph, route: RouteShape | undefined, shotOf: R
 }
 
 /**
- * 把路线画进分支图(ADR-095):本章结束那条接到下一章的连线,换成通往后面各站开头的连线,带上那一站的开启条件。
+ * 把路线画进分支图(ADR-097):本章结束那条接到下一章的连线,换成通往后面各站开头的连线,带上那一站的开启条件。
  * 玩家的回廊、探索度按它遍历和排布;没有路线时就是原图
  */
 export function routeGraph(graph: Graph, route: RouteShape | undefined, shotOf: RouteShotOf): Graph {

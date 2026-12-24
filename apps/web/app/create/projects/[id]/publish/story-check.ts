@@ -1,5 +1,5 @@
 /**
- * 发布前检查的故事部分(ADR-094、ADR-095):哪几处会拦住发布、每一种选法走不走得到结局、章节路线有几种先后。
+ * 发布前检查的故事部分(ADR-094、ADR-097):哪几处会拦住发布、每一种选法走不走得到结局、章节路线有几种先后。
  * 拦不拦的规则和服务端发布时同一套(dsl 的 routeProblems、runtime-core 的 routePlayProblems)。纯函数,页面与测试共用。
  */
 import type { PlayProblem } from "@actiwave/dsl";

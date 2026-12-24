@@ -565,7 +565,7 @@ export const Storyline = z.object({
   id: EntityId,
   title: z.string().max(200).optional(),
   graph: Graph,
-  /** 章节路线(ADR-095):玩家走完一章自己挑下一章;没有这一项的线照原来一章接一章 */
+  /** 章节路线(ADR-097):玩家走完一章自己挑下一章;没有这一项的线照原来一章接一章 */
   route: z.lazy(() => ChapterRoute).optional(),
 });
 export type Storyline = z.infer<typeof Storyline>;
@@ -628,7 +628,7 @@ export const Chapter = z
 export type Chapter = z.infer<typeof Chapter>;
 export const MAX_CHAPTERS = 30;
 
-// ---------- 章节路线(ADR-095) ----------
+// ---------- 章节路线(ADR-097) ----------
 
 /**
  * 路线上的一站:一章 + 玩家怎么进得来、在选路页看到什么。
@@ -658,7 +658,7 @@ export type RouteLink = z.infer<typeof RouteLink>;
 export const MAX_ROUTE_LINKS = 200;
 
 /**
- * 章节路线(ADR-095):每条剧情线可选一份,章与章之间怎么走由它决定(章内仍是分支图)。
+ * 章节路线(ADR-097):每条剧情线可选一份,章与章之间怎么走由它决定(章内仍是分支图)。
  * on=false 时关着,接好的线留着,玩起来与没有路线一样;title 是选路页的标题(缺省由播放器按界面语言给)。
  */
 export const ChapterRoute = z

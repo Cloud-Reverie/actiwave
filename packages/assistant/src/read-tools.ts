@@ -185,7 +185,7 @@ function transitions(project: Project, { graph, route }: Storyline, names: Names
       }
     }
   }
-  // 章节路线(ADR-095):本章结束的幕之后,玩家自己挑下一章
+  // 章节路线(ADR-097):本章结束的幕之后,玩家自己挑下一章
   for (const [from, to] of routeHops(graph, activeRoute(route), (id) => shotById.get(id))) {
     for (const shot of to) {
       const id = nodeOfShot.get(shot);

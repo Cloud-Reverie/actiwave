@@ -64,7 +64,7 @@ function story(): PlayBundle {
 /** 每种选法一行:选了什么、去向、停在哪 */
 const flat = (r: PathReport) => r.rows.flatMap((row) => row.samples.map((x) => [x.choices.map((c) => c.label).join(" → "), x.outcome, x.shot]));
 
-describe("路径表 analyzePaths(整改计划 3.1;ADR-095 换算法)", () => {
+describe("路径表 analyzePaths(整改计划 3.1;ADR-097 换算法)", () => {
   it("每种选法都走到:带选法、变量终值与去向;绕圈的停在绕回处", () => {
     const r = analyzePaths(story());
     expect(r.truncated).toBe(false);

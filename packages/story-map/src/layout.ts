@@ -32,7 +32,7 @@ export interface LayoutChoice {
 
 export interface LayoutOptions {
   choices?: readonly LayoutChoice[];
-  /** 不画出来、但玩家会这么走的下一幕（章节路线带来的，ADR-095） */
+  /** 不画出来、但玩家会这么走的下一幕（章节路线带来的，ADR-097） */
   hops?: ReadonlyArray<{ from: string; to: string }>;
   /** 源端出发方位偏好（ADR-023），以稳定边 key 或选择线 id 为索引：上出 → 上一行，下出 → 下一行，左右 → 同一行 */
   prefs?: Readonly<Record<string, Side>>;

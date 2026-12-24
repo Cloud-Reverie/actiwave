@@ -343,7 +343,7 @@ export class AssetsService implements OnModuleInit {
     const lines = (await db.select({ doc: cStoryboardMaps.doc, route: cStoryboardMaps.route }).from(cStoryboardMaps).where(eq(cStoryboardMaps.projectId, projectId)).orderBy(...storylineOrder))
       .flatMap((r) => { const g = Graph.safeParse(r.doc); return g.success ? [{ graph: g.data, route: activeRoute(readRoute(r.route, { chapters: readChapters(work?.chapters) })) }] : []; });
     const graphs = lines.map((l) => l.graph);
-    // 章节路线(ADR-095):本章结束的幕接着后面各章的开头,墙上的先后照这个排
+    // 章节路线(ADR-097):本章结束的幕接着后面各章的开头,墙上的先后照这个排
     const hops = lines.map((l) => routeHops(l.graph, l.route, (id) => wallOf.get(id)?.doc));
     const optionsOf = (id: string) => (wallOf.get(id)?.doc.choices ?? []).flatMap((c) => c.options);
     const gotosOf = (id: string) => [...optionsOf(id).flatMap((o) => (o.goto ? [o.goto] : [])), ...hops.flatMap((h) => h.get(id) ?? [])];
@@ -1600,7 +1600,7 @@ export class AssetsService implements OnModuleInit {
     // 画卷背景(ADR-063 C9)
     for (const line of await tx.select({ title: cStoryboardMaps.title, backdrop: cStoryboardMaps.backdrop, route: cStoryboardMaps.route }).from(cStoryboardMaps).where(eq(cStoryboardMaps.projectId, projectId))) {
       if (line.backdrop?.landscape.assetId === assetId || line.backdrop?.portrait?.assetId === assetId) refs.push(`剧情线「${line.title}」的画卷背景`);
-      // 章节路线上各站自己挑的图(ADR-095)
+      // 章节路线上各站自己挑的图(ADR-097)
       if (routePictureIds(readRoute(line.route, { chapters: readChapters(proj?.chapters) })).includes(assetId)) refs.push(`剧情线「${line.title}」的选路页`);
     }
     // 画布板(第 2A 期):图片节点、视频节点上的素材,接没接线都算

@@ -252,7 +252,7 @@ export const ShotSummarySchema = z.object({
   beats: z.array(z.enum(BEAT_MEDIA_VALUES)).optional(),
   /** 选择卡张数(结局信息的关键选择分镜下拉,ADR-063)。分支图接口给,其他接口可缺省 */
   choices: z.number().int().nonnegative().optional(),
-  /** 选择卡的骨架(只有跳去哪一镜、是不是问询):章节路线用它判断哪一幕是本章结束(ADR-095)。分支图接口给,没有选择卡时缺省 */
+  /** 选择卡的骨架(只有跳去哪一镜、是不是问询):章节路线用它判断哪一幕是本章结束(ADR-097)。分支图接口给,没有选择卡时缺省 */
   cards: z.array(z.object({ options: z.array(z.object({ goto: z.string().optional(), revisit: z.boolean().optional() })) })).optional(),
   /** 所属章节(ADR-064);未分章时缺省 */
   chapter: z.string().optional(),
@@ -297,7 +297,7 @@ export type ProjectGraph = {
   layout: GraphLayout | null;
   version: number;
   choiceLines: ChoiceLine[];
-  /** 章节路线(ADR-095);null = 从没打开过 */
+  /** 章节路线(ADR-097);null = 从没打开过 */
   route: ChapterRouteT | null;
   /** 章节路线的乐观锁,与 version 各管各的 */
   routeVersion: number;
@@ -314,7 +314,7 @@ export const GraphSaveSchema = z.object({
 });
 export type GraphSaveInput = z.infer<typeof GraphSaveSchema>;
 
-/** 章节路线保存(ADR-095):baseVersion = 读到的 routeVersion;route 为 null 时整份删掉 */
+/** 章节路线保存(ADR-097):baseVersion = 读到的 routeVersion;route 为 null 时整份删掉 */
 export const RouteSaveSchema = z.object({
   route: ChapterRoute.nullable(),
   baseVersion: z.number().int().min(0),
@@ -456,7 +456,7 @@ export const creatorProjectLayoutSaveEndpoint = defineEndpoint({
 export const creatorProjectRouteSaveEndpoint = defineEndpoint({
   method: "PUT",
   path: "/api/creator/projects/{id}/graph/route",
-  summary: "保存章节路线(ADR-095;一条剧情线一份,乐观锁用 routeVersion;query.storyline 缺省 main)",
+  summary: "保存章节路线(ADR-097;一条剧情线一份,乐观锁用 routeVersion;query.storyline 缺省 main)",
   tag: "创作端",
   auth: true,
   params: { id: z.uuid() },

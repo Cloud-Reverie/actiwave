@@ -47,7 +47,7 @@ function render(props: Partial<RouteScreenProps> & { cmd: RouteCommand }, over: 
 }
 const cards = (html: string) => [...html.matchAll(/data-route-stop="(\w+)" data-route-state="(\w+)"/g)].map((m) => `${m[1]}:${m[2]}`);
 
-describe("选路页（ADR-095）", () => {
+describe("选路页（ADR-097）", () => {
   it("能去的在前、锁着的在后；没露面的不画；锁着的写作者的提示，没有按钮", () => {
     const html = render({ cmd: routeAt([A, C]) });
     expect(cards(html)).toEqual(["b:open", "d:open", "lib:locked"]);
@@ -96,7 +96,7 @@ describe("选路页（ADR-095）", () => {
   });
 });
 
-describe("回廊与探索度算上选路页能去的章（ADR-095）", () => {
+describe("回廊与探索度算上选路页能去的章（ADR-097）", () => {
   const line = bundle.storylines[0]!;
   it("每一章都走得到，按章分卷；卷尾出口是接下来能去的各章", () => {
     expect(lineChaptered(bundle, line)).toBe(true);

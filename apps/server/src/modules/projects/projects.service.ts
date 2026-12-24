@@ -818,7 +818,7 @@ export class ProjectsService {
   }
 
   /**
-   * 章节路线保存(ADR-095):没接完的也存得进去(绕圈、没有下一章由发布检查提醒),只拦存进去就会坏的:
+   * 章节路线保存(ADR-097):没接完的也存得进去(绕圈、没有下一章由发布检查提醒),只拦存进去就会坏的:
    * 条件用到没有的变量、选路页的图不可用。版本过期 409。
    */
   async saveRoute(user: AuthUser, id: string, storyline: string, input: RouteSaveInput): Promise<RouteSaved> {
@@ -1456,7 +1456,7 @@ export class ProjectsService {
       // 章节(ADR-064):没有章节的作品不写,发布包与之前一致
       ...(playChapters ? { chapters: playChapters } : {}),
     };
-    // 开启条件够不够得到、会不会一章都打不开(ADR-095):把每种走法都算过才知道
+    // 开启条件够不够得到、会不会一章都打不开(ADR-097):把每种走法都算过才知道
     if (opts.publish && bundle.storylines.some((l) => l.route)) {
       const problems = routePlayProblems(bundle, analyzePaths(bundle, { maxRows: 0 }));
       if (problems.length > 0) this.refuse(problems);
@@ -1711,7 +1711,7 @@ export class ProjectsService {
       }
     };
     const chapters = readChapters(owned.chapters);
-    // 章节路线(ADR-095):关着的也进源快照(改编、导出时接好的线还在),删掉的章和幕先去掉
+    // 章节路线(ADR-097):关着的也进源快照(改编、导出时接好的线还在),删掉的章和幕先去掉
     const shotById = new Map(shotRows.map(s => [s.id, this.readShot(s.id, s.doc)]));
     const routes = new Map(lines.map(l => {
       const g = Graph.safeParse(l.doc);

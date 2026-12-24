@@ -329,7 +329,7 @@ export class ScriptService {
   }
 }
 
-/** 章节路线(ADR-095):从没打开过的不写 */
+/** 章节路线(ADR-097):从没打开过的不写 */
 function routeOf(raw: unknown, chapters: Chapter[] | null, graph?: Graph, shotOf?: RouteShotOf): Pick<ScriptStoryline, "route"> {
   const route = readRoute(raw, { chapters, graph, shotOf });
   return route ? { route } : {};

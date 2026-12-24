@@ -62,7 +62,7 @@ export function shotStages(bundle: PlayBundle): Map<string, ShotStage> {
   };
   for (const line of bundle.storylines) {
     const { nodes } = line.graph;
-    // 有章节路线的线(ADR-095):本章结束的幕接到后面各章的开头
+    // 有章节路线的线(ADR-097):本章结束的幕接到后面各章的开头
     const nodeOf = new Map(nodes.flatMap((n) => (n.kind === "start" ? [] : [[n.shot, n.id] as const])));
     const hops = [...routeHops(line.graph, line.route, (id) => bundle.shots[id])];
     const edges = [
