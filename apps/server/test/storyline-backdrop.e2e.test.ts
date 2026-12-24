@@ -148,4 +148,26 @@ describe("剧情线画卷背景 e2e(ADR-063 C9)", () => {
     expect(row).toMatchObject({ kind: "image", status: "pending", provenance: { skill: "storyline.backdrop", width: 2048, height: 576, chapter: "ch_gate", chapterTitle: "宫门", orientation: "landscape" } });
     expect((await app.inject({ method: "POST", url: api("/chapters/ch_nope/backdrop"), headers: creator, payload: { orientation: "portrait" } })).statusCode).toBe(404);
   });
+
+  it("选路页的地图(ADR-097):按画风与路线上各章的地点拼提示词,建一张 16:9 图片任务", async () => {
+    const save = await app.inject({ method: "PUT", url: api("/graph/route"), headers: creator, payload: { route: { on: true, look: "map", stops: [{ chapter: "ch_gate" }], links: [] }, baseVersion: 0 } });
+    expect(save.statusCode, save.body).toBe(200);
+    const res = await app.inject({ method: "POST", url: api("/storylines/main/route-map"), headers: creator, payload: { note: "北边是山" } });
+    expect(res.statusCode, res.body).toBe(201);
+    const { assetId, prompt } = res.json();
+    expect(prompt).toContain("16:9 横幅(1536×864)");
+    expect(prompt).toContain("画风:唐代青绿山水,夜色");
+    expect(prompt).toContain("宫门");
+    expect(prompt).toContain("作者补充:北边是山");
+    const [row] = await db.select().from(cAssets).where(eq(cAssets.id, assetId));
+    expect(row).toMatchObject({ kind: "image", status: "pending", provenance: { skill: "storyline.backdrop", width: 1536, height: 864, storyline: "main", purpose: "route-map" } });
+    expect((await app.inject({ method: "POST", url: api("/storylines/nope/route-map"), headers: creator, payload: {} })).statusCode).toBe(404);
+  });
+
+  it("主题自带的位图地址:没接完的故事也能取;没选主题时为空,不是自己的作品取不到", async () => {
+    const art = () => app.inject({ method: "GET", url: api("/theme-art"), headers: creator });
+    const none = await art();
+    expect([none.statusCode, none.body]).toEqual([200, "null"]);
+    expect((await app.inject({ method: "GET", url: api("/theme-art"), headers: admin })).statusCode).toBe(404);
+  });
 });

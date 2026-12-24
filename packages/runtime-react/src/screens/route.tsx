@@ -93,7 +93,7 @@ const WALKED_SHOWN = 4;
  * 卡片式（设计稿「选路页 · 卡片式」）：能去的在前，条件没到、作者愿意露面的锁着排在后面。
  * 去过的写在底部，错过的不再出现；还没连到的地方不提（卡片式不画问号）。
  */
-function RouteCards({ cmd, onPick, onGallery, onSettings, onMenu, backdropUrl, suspended = false }: RouteScreenProps) {
+export function RouteCards({ cmd, onPick, onGallery, onSettings, onMenu, backdropUrl, suspended = false }: RouteScreenProps) {
   const s = useS();
   const t = useStrings();
   const { compact } = useLayout();

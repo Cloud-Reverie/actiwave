@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { arcVia, cardBox, legPath, legVia, mapPlane, MAP_H, MAP_W, onPlane, walkedLegs } from "./route-map";
+import { arcVia, cardBox, legMiddles, legPath, legVia, mapPlane, MAP_H, MAP_W, onPlane, walkedLegs } from "./route-map";
 
 const margin = { top: 110, right: 90, bottom: 90, left: 90 };
 const voyage = [{ x: 0.7, y: 0.36 }, { x: 0.91, y: 0.33 }, { x: 0.81, y: 0.65 }, { x: 0.48, y: 0.52 }, { x: 0.11, y: 0.33 }];
@@ -61,6 +61,19 @@ describe("地图式选路页的几何（ADR-097）", () => {
     const pearl = { x: 612, y: 372 };
     expect(cardBox(stage, pearl, card, 70, m).left).toBe(682);
     expect(cardBox(stage, pearl, card, 70, m, [{ x: 896, y: 258 }]).left).toBe(210);
+  });
+
+  it("两个弯折点之间加点的位置正好在画出来的线上", () => {
+    const [a, b, c] = [{ x: 0.1, y: 0.2 }, { x: 0.4, y: 0.6 }, { x: 0.8, y: 0.3 }];
+    // 从画好的贝塞尔线上取每一段的正中
+    const nums = [...legPath(a, c, [b]).matchAll(/-?[\d.]+/g)].map(Number);
+    const half = (i: number, k: number) => (nums[i + k]! + 3 * nums[i + 2 + k]! + 3 * nums[i + 4 + k]! + nums[i + 6 + k]!) / 8;
+    const middles = legMiddles([a, b, c]);
+    expect(middles).toHaveLength(2);
+    middles.forEach((m, seg) => {
+      expect(m.x * MAP_W).toBeCloseTo(half(seg * 6, 0), 0);
+      expect(m.y * MAP_H).toBeCloseTo(half(seg * 6, 1), 0);
+    });
   });
 
   it("走过的一局：没放上图的那一章跳过去接着连", () => {

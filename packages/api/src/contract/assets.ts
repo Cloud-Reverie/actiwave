@@ -647,6 +647,23 @@ export const chapterBackdropGenerateEndpoint = defineEndpoint({
   extraErrors: { 403: "预算不足", 404: "作品或章节不存在(章节须先保存)" },
 });
 
+/** 选路页地图(ADR-097):16:9 底图,note 是作者补充 */
+export const RouteMapGenerateSchema = BackdropGenerateSchema.pick({ note: true });
+export type RouteMapGenerateInput = z.infer<typeof RouteMapGenerateSchema>;
+
+export const routeMapGenerateEndpoint = defineEndpoint({
+  method: "POST",
+  path: "/api/creator/projects/{id}/storylines/{slug}/route-map",
+  summary: "生成选路页的地图(ADR-097):按作品画风、故事与路线上各章的地点拼提示词,建图片任务(完成后由创作端采纳并设为底图)",
+  tag: "创作端",
+  auth: true,
+  params: { id: z.uuid(), slug: z.string() },
+  body: RouteMapGenerateSchema,
+  response: BackdropGenerateResultSchema,
+  successStatus: 201,
+  extraErrors: { 403: "预算不足", 404: "作品或剧情流不存在(或不属于你)" },
+});
+
 export const VoicePreviewSchema = z.object({ voice: z.string().regex(/^minimax:[\w ()\-.]{1,80}$/) });
 
 export const voicePreviewEndpoint = defineEndpoint({
@@ -863,6 +880,7 @@ export const assetEndpoints = [
   recapVoiceBatchEndpoint,
   storylineBackdropGenerateEndpoint,
   chapterBackdropGenerateEndpoint,
+  routeMapGenerateEndpoint,
   voicePreviewEndpoint,
   assetImagesetEndpoint,
   assetTaskListEndpoint,

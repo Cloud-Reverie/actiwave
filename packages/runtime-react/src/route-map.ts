@@ -1,6 +1,6 @@
 /**
  * 地图式选路页的几何（ADR-097）：底图怎么摆、两处之间的线怎么弯、介绍卡放哪边。
- * 纯函数，选路页、回廊的路线图和创作端拖地点用同一套，三处画出来一致。
+ * 纯函数，选路页、回廊的路线图和创作端拖地点用同一套，三处画出来一致（创作端从 `@actiwave/runtime-react/route-map` 引）。
  * 位置都是占底图宽高的比例（0–1）；线画在 1280 × 720 的坐标里，随底图缩放。
  */
 import type { MapSpot, RouteLeg } from "@actiwave/runtime-core";
@@ -26,6 +26,10 @@ export interface Margins {
   bottom: number;
   left: number;
 }
+
+/** 地图式选路页的留边：标题、按钮、圆章和名牌占的地方 */
+export const MAP_MARGIN: Margins = { top: 120, right: 100, bottom: 100, left: 100 };
+export const MAP_MARGIN_COMPACT: Margins = { top: 96, right: 84, bottom: 74, left: 84 };
 
 /** 一个方向上：底图多长、从哪开始。放得下时铺满并尽量不挪，放不下时缩到放得下 */
 function axis(view: number, full: number, from: number, to: number, before: number, after: number): number {
@@ -99,6 +103,17 @@ export function legPath(a: MapSpot, b: MapSpot, via: readonly MapSpot[] = []): s
     d += `C${n(p1.x + (p2.x - p0.x) / 6)},${n(p1.y + (p2.y - p0.y) / 6)} ${n(p2.x - (p3.x - p1.x) / 6)},${n(p2.y - (p3.y - p1.y) / 6)} ${n(p2.x)},${n(p2.y)}`;
   }
   return d;
+}
+
+/** legPath 画的线上，每两个点之间正中的位置（创作端在这里加弯折点） */
+export function legMiddles(points: readonly MapSpot[]): MapSpot[] {
+  return points.slice(1).map((p2, i) => {
+    const p1 = points[i]!;
+    const p0 = points[i - 1] ?? p1;
+    const p3 = points[i + 2] ?? p2;
+    const at = (k: "x" | "y") => (9 * (p1[k] + p2[k]) - p0[k] - p3[k]) / 16;
+    return { x: at("x"), y: at("y") };
+  });
 }
 
 /**

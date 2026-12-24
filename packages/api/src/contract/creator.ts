@@ -1177,6 +1177,27 @@ export const creatorPlaydataEndpoint = defineEndpoint({
   },
 });
 
+/** 作品主题自带的位图地址(ADR-072):创作端按玩家看到的样子画预览时用,与试玩数据 skin 里的那份相同;主题没有位图时为 null */
+export const ThemeArtSchema = z.object({
+  assets: z.object({
+    backdrop: z.object({ landscape: z.string(), portrait: z.string() }).optional(),
+    files: z.record(z.string(), z.string()).optional(),
+  }),
+});
+export type ThemeArt = z.infer<typeof ThemeArtSchema>;
+
+export const creatorThemeArtEndpoint = defineEndpoint({
+  method: "GET",
+  path: "/api/creator/projects/{id}/theme-art",
+  summary: "作品主题自带的位图地址(预览用;故事没接完也能取)",
+  tag: "创作端",
+  auth: true,
+  params: { id: z.uuid() },
+  response: ThemeArtSchema.nullable(),
+  successStatus: 200,
+  extraErrors: { 404: "作品不存在(或不属于你)" },
+});
+
 export const creatorPublishEndpoint = defineEndpoint({
   method: "POST",
   path: "/api/creator/projects/{id}/publish",
@@ -1249,6 +1270,7 @@ export const creatorEndpoints: EndpointDef[] = [
   creatorStorylineDeleteEndpoint,
   creatorSelectionSaveEndpoint,
   creatorPlaydataEndpoint,
+  creatorThemeArtEndpoint,
   creatorScriptExportEndpoint,
   creatorScriptImportEndpoint,
   creatorScriptOverwriteEndpoint,

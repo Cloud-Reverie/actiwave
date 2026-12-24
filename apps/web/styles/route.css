@@ -802,3 +802,345 @@ button.route-verdict {
   max-width: 100%;
   margin-top: 12px;
 }
+
+/* ---------- 选路页样式 ---------- */
+
+/* 调样式时路线图留着不拆,只是看不见、点不到 */
+.route-stage.styling > .react-flow,
+.route-stage.styling > .react-flow * {
+  visibility: hidden !important; /* 卡片自己写了行内的 visible */
+}
+.route-look-view {
+  position: absolute;
+  z-index: 5;
+  inset: var(--isl-edge) 374px var(--isl-edge) var(--isl-edge);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 16px;
+}
+.route-look-bar {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+}
+.route-look-view > .route-look-bar {
+  padding: 5px 8px 5px 14px;
+}
+.route-look-label {
+  font-size: 14px;
+  font-weight: 700;
+}
+/* 预览按能放下的最大一块摆,不用滚动 */
+.route-look-room {
+  flex: 1 1 0;
+  min-height: 0;
+  width: 100%;
+  container-type: size;
+}
+.route-look-fit {
+  position: relative;
+  overflow: hidden;
+  border-radius: 12px;
+  box-shadow: var(--isl-shadow-pop);
+}
+.route-look-room > .desktop {
+  width: min(100cqw, 100cqh * 1280 / 720);
+}
+.route-look-room > .phone {
+  width: min(100cqw, 844px, 100cqh * 844 / 390);
+}
+.route-look-end {
+  position: absolute;
+  z-index: 3;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: calc(100% - 24px);
+  box-sizing: border-box;
+  padding: 8px 10px 8px 16px;
+  border-radius: 12px;
+  background: var(--isl-solid);
+  color: var(--isl-ink);
+  box-shadow: var(--isl-shadow-pop);
+  font-size: 14px;
+}
+.route-look-end p {
+  margin: 0;
+}
+.route-look-end .graph-btn {
+  flex: none;
+}
+.route-look-foot {
+  flex: none;
+  max-width: 100%;
+  padding: 4px 16px 4px 14px;
+}
+.route-look-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 6px 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--isl-ink-muted);
+}
+.route-look-note svg {
+  flex: none;
+  margin-top: 2px;
+}
+.route-look-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* 图上的把手 */
+.route-map-over {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  overflow: hidden;
+}
+.route-map-over > svg {
+  position: absolute;
+  overflow: visible;
+  pointer-events: none;
+}
+.route-map-over > svg path {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 18px;
+  pointer-events: stroke;
+  cursor: pointer;
+}
+.route-map-over > svg path.on {
+  stroke: color-mix(in srgb, var(--wave-glint) 45%, transparent);
+  stroke-width: 10px;
+}
+.route-map-place,
+.route-map-bend {
+  position: absolute;
+  z-index: 2;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  transform: translate(-50%, -50%);
+  cursor: grab;
+  touch-action: none;
+}
+.route-map-place:active,
+.route-map-bend:active {
+  cursor: grabbing;
+}
+.route-map-place:hover {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--wave-glint) 70%, transparent);
+}
+.route-map-place.on {
+  z-index: 3;
+  box-shadow: 0 0 0 3px var(--wave-glint);
+}
+.route-map-place:focus-visible,
+.route-map-bend:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 3px;
+}
+.route-map-bend {
+  z-index: 1;
+  width: 32px;
+  height: 32px;
+}
+.route-map-bend::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  box-sizing: border-box;
+  transform: translate(-50%, -50%);
+  border: 2px solid var(--wave);
+  border-radius: 50%;
+  background: var(--bg-island);
+  box-shadow: 0 1px 4px color-mix(in srgb, var(--scrim) 40%, transparent);
+}
+.route-map-bend:hover::after,
+.route-map-bend.on::after {
+  width: 16px;
+  height: 16px;
+}
+.route-map-bend.on::after {
+  background: var(--wave-glint);
+}
+.route-map-bend.new::after {
+  opacity: 0.6;
+  border-style: dashed;
+}
+.route-map-tip {
+  position: absolute;
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--scrim) 88%, transparent);
+  color: var(--on-media);
+  font-size: 13px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.route-map-tip button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+/* 右边的设置 */
+.route-panel > footer {
+  flex: none;
+  display: flex;
+  justify-content: flex-end;
+  padding: 12px 18px;
+  border-top: 1px solid var(--isl-sep);
+}
+.route-panel > footer .graph-btn {
+  padding: 8px 16px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.route-look-kinds {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.route-look-kinds button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 48px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--bg-island);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.route-look-kinds button[aria-pressed="true"] {
+  border-color: var(--wave);
+  box-shadow: inset 0 0 0 1px var(--wave);
+  background: var(--wave-tint);
+  color: var(--wave-ink);
+}
+.route-map-art {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 9px;
+}
+.route-map-art > span {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 84px;
+  height: 48px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--bg-deep);
+  color: var(--ink-faint);
+}
+.route-map-art img,
+.route-aside-row img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.route-map-art .graph-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.route-map-maker {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--bg-deep);
+}
+.route-map-maker > img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: 8px;
+}
+.route-chip.pick {
+  background: var(--bg-deep);
+  color: var(--ink-dim);
+}
+.route-chip.pick:hover,
+.route-chip.pick.on {
+  background: var(--wave-tint);
+  color: var(--wave-ink);
+}
+.route-aside-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+}
+.route-aside-row > span {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 54px;
+  height: 36px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--bg-deep);
+  color: var(--ink-faint);
+}
+.route-aside-row strong {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.route-aside-row .graph-btn {
+  flex: none;
+}
+.route-switches {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.route-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.route-field .route-hint {
+  font-weight: 400;
+}

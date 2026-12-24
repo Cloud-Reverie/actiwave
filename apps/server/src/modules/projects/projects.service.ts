@@ -26,7 +26,7 @@ import type {
   StorylineUpdateInput,
 } from "@actiwave/api";
 import { GraphLayoutSchema } from "@actiwave/api";
-import type { CodexAppearances, VariableUsage, VariableUsageByLine } from "@actiwave/api";
+import type { CodexAppearances, ThemeArt, VariableUsage, VariableUsageByLine } from "@actiwave/api";
 import {
   EntityCard, Graph, Project as ProjectT, Shot, withContentIds,
   cleanEntityPlayer, cleanEntityText, entityFactsLine, collectConditionVars, displayVar, extractMentions,
@@ -1643,6 +1643,14 @@ export class ProjectsService {
     const row = await this.repo.findOwned(id, user.id);
     if (!row) throw new NotFoundException("作品不存在(或不属于你)");
     return this.assemblePlayBundle(id);
+  }
+
+  /** 作品主题自带的位图地址;主题没有位图、或素材还没同步好时为 null */
+  async themeArt(user: Pick<AuthUser, "id">, id: string): Promise<ThemeArt | null> {
+    const row = await this.repo.findOwned(id, user.id);
+    if (!row) throw new NotFoundException("作品不存在(或不属于你)");
+    const assets = row.theme ? packAssetUrls(normalizeTheme(row.theme).ornament) : undefined;
+    return assets ? { assets } : null;
   }
 
   /** 发布(ADR-028):归属 → 组装校验(不过 400)→ 不可达线阻断 → 版本快照(append-only)→ status=published。 */

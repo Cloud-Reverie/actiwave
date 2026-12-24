@@ -73,6 +73,7 @@ const shotOpsBody = z.object({ batchId: z.uuid(), ops: z.array(ShotOp).min(1).ma
 const restoreSchema = z.object({ baseVersion: z.number().int().min(0) });
 import { CurrentUser, type AuthUser } from "../../common/decorators/current-user.decorator";
 import { ZodValidationPipe } from "../../common/pipes/zod-validation.pipe";
+import type { ThemeArt } from "@actiwave/api";
 import type { PlayBundle } from "@actiwave/runtime-core";
 import { ProjectsService } from "./projects.service";
 import { ProgressService } from "./progress.service";
@@ -440,6 +441,15 @@ export class ProjectsController {
     @Param("id", new ZodValidationPipe(z.uuid())) id: string,
   ): Promise<PlayBundle> {
     return this.projects.playdata(user, id);
+  }
+
+  /** 作品主题自带的位图地址(创作端预览用) */
+  @Get(":id/theme-art")
+  themeArt(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+  ): Promise<ThemeArt | null> {
+    return this.projects.themeArt(user, id);
   }
 
   /** 发布(校验→版本快照→status=published) */

@@ -883,28 +883,32 @@ function continueFrom(state: EngineState, bundle: PlayBundle): StepResult {
 
 // ---------- 章节路线(ADR-097) ----------
 
-/** 选路页现在的样子:每一站能不能去、锁着给什么提示。开启条件按当时的变量求值 */
-export function routeView(state: Pick<EngineState, "vars" | "storylineId" | "visitedChapters" | "position" | "endingShot">, bundle: PlayBundle): RouteCommand | null {
-  const line = state.storylineId ? findStoryline(bundle, state.storylineId) : undefined;
-  const route = line?.route;
-  if (!line || !route) return null;
-  const walked = visitedChapters(state, bundle);
-  const visited = new Set(walked);
+/** 选路页上怎么介绍一站:没有这一章了为 undefined;ready = 定好了从哪一幕开始,met = 开启条件满足了 */
+export interface RouteStopAbout {
+  title: string;
+  pictureUrl?: string;
+  ready: boolean;
+  met: boolean;
+}
+
+/** 去过这几章以后,路线上每一站能不能去、锁着给什么提示。游戏里与创作端的预览同一套 */
+export function routeStopViews(
+  route: { map?: unknown; warn?: boolean; stops: ReadonlyArray<Pick<PlayRouteStop, "chapter" | "open" | "teaser" | "lockedDisplay" | "lockedHint" | "spot">>; links: PlayRoute["links"] },
+  visited: ReadonlySet<string>,
+  about: (chapter: string) => RouteStopAbout | undefined,
+): RouteStopView[] {
   const progress = stopProgress(route, visited);
-  const titleOf = (id: string) => bundle.chapters?.[chapterIndexOf(bundle, id)]?.title;
   const stops = route.stops.flatMap((s): RouteStopView[] => {
-    const title = titleOf(s.chapter);
+    const look = about(s.chapter);
     const at = progress.get(s.chapter);
-    if (title === undefined || !at) return [];
+    if (!look || !at) return [];
     const spot = route.map && s.spot ? { spot: s.spot } : {};
     if (at.stage === "ahead") return [{ chapter: s.chapter, state: "ahead", ...spot }];
-    const coverUrl = bundle.chapters?.[chapterIndexOf(bundle, s.chapter)]?.coverUrl;
-    const pictureUrl = s.pictureUrl ?? coverUrl ?? (s.entry ? bundle.shots[s.entry]?.thumbUrl : undefined);
-    const base = { chapter: s.chapter, title, ...(s.teaser ? { teaser: s.teaser } : {}), ...(pictureUrl ? { pictureUrl } : {}), ...spot };
+    const base = { chapter: s.chapter, title: look.title, ...(s.teaser ? { teaser: s.teaser } : {}), ...(look.pictureUrl ? { pictureUrl: look.pictureUrl } : {}), ...spot };
     if (at.stage === "visited" || at.stage === "missed") return [{ ...base, state: at.stage }];
     // 没定下从哪一幕开始的章去不了(草稿;发布时拦下)
-    if (at.stage === "ready" && s.entry && bundle.shots[s.entry] && (!s.condition || evalCondition(s.condition, state.vars))) return [{ ...base, state: "open" }];
-    if (s.lockedDisplay === "hide" || (at.stage === "ready" && !s.entry)) return [];
+    if (at.stage === "ready" && look.ready && look.met) return [{ ...base, state: "open" }];
+    if (s.lockedDisplay === "hide" || (at.stage === "ready" && !look.ready)) return [];
     const hint = s.lockedHint?.trim();
     return [{ ...base, state: "locked", ...(hint ? { hint } : {}), ...(at.stage === "partial" ? { short: at.short } : {}) }];
   });
@@ -912,11 +916,30 @@ export function routeView(state: Pick<EngineState, "vars" | "storylineId" | "vis
   const known = new Set(stops.filter((s) => s.state !== "ahead").map((s) => s.chapter));
   for (const s of stops) {
     if (s.state !== "open" || route.warn === false) continue;
-    const closing = closedByGoing(route, visited, s.chapter).filter((c) => titleOf(c) !== undefined);
+    const closing = closedByGoing(route, visited, s.chapter).filter((c) => about(c) !== undefined);
     if (closing.length === 0) continue;
     const named = closing.filter((c) => known.has(c));
     s.closes = { chapters: named, hidden: closing.length - named.length };
   }
+  return stops;
+}
+
+/** 选路页现在的样子。开启条件按当时的变量求值 */
+export function routeView(state: Pick<EngineState, "vars" | "storylineId" | "visitedChapters" | "position" | "endingShot">, bundle: PlayBundle): RouteCommand | null {
+  const line = state.storylineId ? findStoryline(bundle, state.storylineId) : undefined;
+  const route = line?.route;
+  if (!line || !route) return null;
+  const walked = visitedChapters(state, bundle);
+  const titleOf = (id: string) => bundle.chapters?.[chapterIndexOf(bundle, id)]?.title;
+  const stopOf = new Map(route.stops.map((s) => [s.chapter, s]));
+  const stops = routeStopViews(route, new Set(walked), (id) => {
+    const title = titleOf(id);
+    if (title === undefined) return undefined;
+    const s = stopOf.get(id);
+    const entry = s?.entry ? bundle.shots[s.entry] : undefined;
+    const pictureUrl = s?.pictureUrl ?? bundle.chapters?.[chapterIndexOf(bundle, id)]?.coverUrl ?? entry?.thumbUrl;
+    return { title, ...(pictureUrl ? { pictureUrl } : {}), ready: entry !== undefined, met: !s?.condition || evalCondition(s.condition, state.vars) };
+  });
   const from = state.position ? bundle.shots[state.position.shot]?.chapter : undefined;
   return {
     type: "SHOW_ROUTE",

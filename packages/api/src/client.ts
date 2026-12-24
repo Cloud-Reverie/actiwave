@@ -163,6 +163,9 @@ import {
   creatorSelectionSaveEndpoint,
   castSaveEndpoint, type CastSaveInput,
   creatorPlaydataEndpoint,
+  creatorThemeArtEndpoint,
+  ThemeArtSchema,
+  type ThemeArt,
   creatorScriptExportEndpoint,
   creatorScriptImportEndpoint,
   creatorScriptOverwriteEndpoint,
@@ -351,6 +354,8 @@ import {
   type RecapVoiceBatchResult,
   storylineBackdropGenerateEndpoint,
   chapterBackdropGenerateEndpoint,
+  routeMapGenerateEndpoint,
+  type RouteMapGenerateInput,
   BackdropGenerateResultSchema,
   type BackdropGenerateInput,
   type BackdropGenerateResult,
@@ -890,6 +895,9 @@ export const api = {
   /** 草稿试玩数据(实时读库组装;校验不过 400 带 issues) */
   creatorPlaydata: (id: string): Promise<PlayBundle> =>
     request("GET", fillPath(creatorPlaydataEndpoint.path, { id })).then((d) => d as PlayBundle),
+  /** 作品主题自带的位图地址(预览用) */
+  creatorThemeArt: (id: string): Promise<ThemeArt | null> =>
+    request("GET", fillPath(creatorThemeArtEndpoint.path, { id })).then((d) => ThemeArtSchema.nullable().parse(d)),
   /** 导出剧本(ADR-059);version 缺省为草稿 */
   creatorExportScript: (id: string, version?: number): Promise<Record<string, unknown>> =>
     request("GET", `${fillPath(creatorScriptExportEndpoint.path, { id })}${version ? `?version=${version}` : ""}`),
@@ -1165,6 +1173,9 @@ export const api = {
   /** 章节画卷背景生成(ADR-064 E7):同剧情线,提示词按本章各幕拼;章节须已保存 */
   creatorGenerateChapterBackdrop: (id: string, chapterId: string, input: BackdropGenerateInput): Promise<BackdropGenerateResult> =>
     request("POST", fillPath(chapterBackdropGenerateEndpoint.path, { id, chapterId }), input).then((d) => BackdropGenerateResultSchema.parse(d)),
+  /** 选路页地图生成(ADR-097):建图片任务,返回资产 id 与拼好的提示词 */
+  creatorGenerateRouteMap: (id: string, slug: string, input: RouteMapGenerateInput): Promise<BackdropGenerateResult> =>
+    request("POST", fillPath(routeMapGenerateEndpoint.path, { id, slug }), input).then((d) => BackdropGenerateResultSchema.parse(d)),
   /** 音色试听(ADR-058) */
   creatorPreviewVoice: (id: string, voice: string): Promise<{ id: string }> =>
     request("POST", fillPath(voicePreviewEndpoint.path, { id }), { voice }).then((d) => z.object({ id: z.string().uuid() }).parse(d)),

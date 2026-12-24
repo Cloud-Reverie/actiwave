@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { MapSpot, RouteStopView } from "@actiwave/runtime-core";
 import { fill, useStrings } from "../i18n";
 import { useIsPreview, useLayout } from "../layout";
-import { cardBox, legVia, onPlane, walkedLegs, type Margins, type Size } from "../route-map";
+import { cardBox, legVia, MAP_MARGIN, MAP_MARGIN_COMPACT, onPlane, walkedLegs, type Size } from "../route-map";
 import { useS } from "../styles-context";
 import { scriptLang } from "../styles/tracking";
 import { PlayerButton } from "./button";
@@ -14,15 +14,18 @@ import { ChartCaption, ChartGem, ChartSeal, ChartSpot, ChartTag, ChartVessel, Ro
 import { LockIcon, OneWayDialog, RouteNav, useGoText, type RouteScreenProps } from "./route-parts";
 import { useRoundArt } from "./title";
 
-/** 标题、按钮、圆章和名牌占的地方 */
-const MARGIN: Margins = { top: 120, right: 100, bottom: 100, left: 100 };
-const MARGIN_COMPACT: Margins = { top: 96, right: 84, bottom: 74, left: 84 };
 /** 手机上介绍卡占右边多宽 */
 const SHEET = 330;
 /** 船走过去的时间 */
 const SAIL_MS = 1500;
 /** 角落里最多连走过的、去不了的一起列几处；再多就只列还能去的和锁着的 */
 const ASIDE_ALL = 2;
+
+export interface RouteLinkSample {
+  from: string;
+  to: string;
+  walked?: boolean;
+}
 
 type Placed = RouteStopView & { spot: MapSpot };
 const placed = (s: RouteStopView): s is Placed => !!s.spot;
@@ -38,7 +41,11 @@ const useWhy = () => {
  * 走过的路画成实线，从现在的位置到能去的地方是虚线；没放上图的收在左下角。
  * 还没连到的地方只画「?」，这一局去不了的划掉。
  */
-export function RouteMapScreen({ cmd, chart, onPick, onGallery, onSettings, onMenu, suspended = false }: RouteScreenProps & { chart: string }) {
+export function RouteMapScreen({ cmd, chart, links, onPick, onGallery, onSettings, onMenu, suspended = false }: RouteScreenProps & {
+  chart: string;
+  /** 创作端摆地点时：每一条线都画出来，walked 的画成走过的样子 */
+  links?: RouteLinkSample[];
+}) {
   const s = useS();
   const t = useStrings();
   const { compact } = useLayout();
@@ -60,6 +67,7 @@ export function RouteMapScreen({ cmd, chart, onPick, onGallery, onSettings, onMe
   const stop = cmd.stops.find((x) => x.chapter === picked);
   const lineTo = (x: Placed, kind: ChartLine["kind"]): ChartLine => ({ key: `to:${x.chapter}`, from: here!.spot, to: x.spot, via: legVia(map.legs, here!.chapter, x.chapter), kind });
   const lines: ChartLine[] = [
+    ...(links ?? []).flatMap(({ from, to, walked }): ChartLine[] => (spots.has(from) && spots.has(to) ? [{ key: `link:${from}>${to}`, from: spots.get(from)!, to: spots.get(to)!, via: legVia(map.legs, from, to), kind: walked ? "walked" : "open" }] : [])),
     ...(here && !sailing ? stops.filter((x) => x.state === "open").map((x) => lineTo(x, picked && spots.has(picked) && picked !== x.chapter ? "faint" : "open")) : []),
     ...(map.trail === false ? [] : walkedLegs(cmd.walked.map((w) => w.chapter), spots).map(({ from, to }, i): ChartLine => ({ key: `walked:${i}`, from: spots.get(from)!, to: spots.get(to)!, via: legVia(map.legs, from, to), kind: "walked" }))),
   ];
@@ -128,7 +136,7 @@ export function RouteMapScreen({ cmd, chart, onPick, onGallery, onSettings, onMe
         <RouteChart
           picture={chart}
           spots={stops.map((x) => x.spot)}
-          margin={compact ? MARGIN_COMPACT : MARGIN}
+          margin={compact ? MAP_MARGIN_COMPACT : MAP_MARGIN}
           lines={lines}
           sail={sailing && here ? { line: lineTo(sailing, "open"), path } : undefined}
           covered={sheet ? SHEET : 0}

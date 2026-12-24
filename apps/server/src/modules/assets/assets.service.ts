@@ -32,7 +32,7 @@ import { z } from "zod";
 import { eq, and, desc, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { cAssetFolders, cAssets, cCodexEntities, cExportJobs, cProjects, cGenerationExecutions, cShots, cStoryboardMaps } from "@actiwave/db";
-import { BackdropGenerateSchema, type BackdropGenerateInput, type BackdropGenerateResult, EchoVoiceBatchSchema, RecapVoiceBatchSchema, VoiceBatchSchema, VoicePreviewSchema, type EchoVoiceBatchInput, type RecapVoiceBatchInput, type VoiceBatchInput, type AssetTask, type FrameWall, type FrameWallAsset, type FrameWallFirst, type FrameWallItem, type TaskQueueItem } from "@actiwave/api";
+import { BackdropGenerateSchema, type BackdropGenerateInput, type BackdropGenerateResult, RouteMapGenerateSchema, type RouteMapGenerateInput, EchoVoiceBatchSchema, RecapVoiceBatchSchema, VoiceBatchSchema, VoicePreviewSchema, type EchoVoiceBatchInput, type RecapVoiceBatchInput, type VoiceBatchInput, type AssetTask, type FrameWall, type FrameWallAsset, type FrameWallFirst, type FrameWallItem, type TaskQueueItem } from "@actiwave/api";
 import { BACKDROP_SIZE, EntityCard, Graph, VISUAL_SLOT_TEMPLATES, activeRoute, entityFactsLine, lineShotOrder, routeHops, routePictures, shotLeads, storyShotOrder, voicePreviewText, type AssetRef, type Shot } from "@actiwave/dsl";
 import { beatCharacters, firstImageOf, firstPortOf, type FirstPort, type ShotDoc } from "@actiwave/canvas-model";
 import { assetGenerateJob, assetVideoJob, type JobSpec } from "@actiwave/queue";
@@ -66,6 +66,7 @@ function refersToAsset(value: unknown, assetId: string): boolean {
 }
 import { storylineOrder } from "../projects/projects.repository";
 import { backdropPrompt, chapterContext, lineContext, type BackdropPromptInput } from "./backdrop-prompt";
+import { ROUTE_MAP_SIZE, routeMapPrompt } from "./route-map-prompt";
 
 /** 画卷背景的生成技能(路由启动时从首帧 shot.beat.frame 复制) */
 export const BACKDROP_SKILL = "storyline.backdrop";
@@ -730,6 +731,37 @@ export class AssetsService implements OnModuleInit {
     });
   }
 
+  /**
+   * 选路页的地图(ADR-097):按作品画风、故事与路线上各章的主要地点拼提示词,建一张 16:9 的图片任务。
+   * 与画卷背景同一个生成技能;生成完成后由创作端采纳并设为底图。
+   */
+  async generateRouteMap(user: AuthUser, projectId: string, slug: string, input: RouteMapGenerateInput): Promise<BackdropGenerateResult> {
+    await this.assertOwnedProject(user, projectId);
+    const [project] = await db.select({ title: cProjects.title, synopsis: cProjects.synopsis, stylePrompt: cProjects.stylePrompt, chapters: cProjects.chapters }).from(cProjects).where(eq(cProjects.id, projectId));
+    const [line] = await db.select({ title: cStoryboardMaps.title, doc: cStoryboardMaps.doc, route: cStoryboardMaps.route }).from(cStoryboardMaps)
+      .where(and(eq(cStoryboardMaps.projectId, projectId), eq(cStoryboardMaps.storylineSlug, slug)));
+    if (!project || !line) throw new NotFoundException("剧情流不存在(或不属于你)");
+    const chapters = readChapters(project.chapters);
+    const graph = Graph.safeParse(line.doc);
+    const route = readRoute(line.route, { chapters });
+    const stops = (route?.stops ?? []).map((s) => s.chapter);
+    const shots = stops.length ? await this.backdropShots(and(eq(cShots.projectId, projectId), inArray(sql`${cShots.doc}->>'chapter'`, stops))!) : [];
+    const codex = await this.backdropCodex(projectId);
+    const places = stops.map((id) => ({
+      title: chapters?.find((c) => c.id === id)?.title ?? "",
+      look: chapterContext(graph.success ? [graph.data] : [], shots, codex, id).scenes[0]?.visual,
+    }));
+    const prompt = routeMapPrompt({ ...project, places, note: input.note });
+    const row = await this.acceptAsset({
+      projectId,
+      kind: "image",
+      status: "pending",
+      createdBy: user.id,
+      provenance: { prompt, skill: BACKDROP_SKILL, ...ROUTE_MAP_SIZE, storyline: slug, storylineTitle: line.title, purpose: "route-map" },
+    }, assetGenerateJob);
+    return { assetId: row.id, prompt };
+  }
+
   private async backdropShots(where: SQL) {
     return (await db.select({ slug: cShots.slug, title: cShots.title, doc: cShots.doc }).from(cShots).where(where))
       .map((r) => parseWallShot(r).shot);
@@ -1141,9 +1173,9 @@ export class AssetsService implements OnModuleInit {
     if (anchorTarget && !items.some((i) => i.slot === anchorVariant && i.ext)) throw new BadRequestException("候选中没有这一张");
     const video = (row.provenance ?? {}) as { shotId?: string; beatId?: string };
     const videoName = video.beatId ? `视频·${video.shotId ?? '?'} 拍${video.beatId.replace(/^beat[-_]?/i, '')}` : '视频';
-    // 画卷背景(ADR-063 C9、ADR-064 E7):素材库里按线名或章名与横竖版命名
-    const backdrop = (row.provenance ?? {}) as { storylineTitle?: string; chapterTitle?: string; orientation?: string };
-    const backdropName = backdrop.orientation ? `画卷背景·${backdrop.chapterTitle ?? backdrop.storylineTitle ?? ''}·${backdrop.orientation === 'portrait' ? '竖版' : '横版'}` : null;
+    // 画卷背景(ADR-063 C9、ADR-064 E7)按线名或章名与横竖版命名;选路页地图(ADR-097)按线名
+    const backdrop = (row.provenance ?? {}) as { storylineTitle?: string; chapterTitle?: string; orientation?: string; purpose?: string };
+    const backdropName = backdrop.purpose === "route-map" ? `选路页地图·${backdrop.storylineTitle ?? ''}` : backdrop.orientation ? `画卷背景·${backdrop.chapterTitle ?? backdrop.storylineTitle ?? ''}·${backdrop.orientation === 'portrait' ? '竖版' : '横版'}` : null;
     const adopted = await db.transaction(async tx => {
       await tx.select({ id: cProjects.id }).from(cProjects).where(eq(cProjects.id, projectId)).for('update');
       const [current] = await tx.select().from(cAssets).where(eq(cAssets.id, assetId)).for('update');
@@ -1716,6 +1748,17 @@ export class AssetsController {
     @Body(new ZodValidationPipe(BackdropGenerateSchema)) input: BackdropGenerateInput,
   ) {
     return this.assets.generateBackdrop(user, id, slug, input);
+  }
+
+  /** 选路页的地图(ADR-097) */
+  @Post(":id/storylines/:slug/route-map")
+  generateRouteMap(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+    @Param("slug") slug: string,
+    @Body(new ZodValidationPipe(RouteMapGenerateSchema)) input: RouteMapGenerateInput,
+  ) {
+    return this.assets.generateRouteMap(user, id, slug, input);
   }
 
   /** 音色试听(ADR-058) */

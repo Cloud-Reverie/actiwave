@@ -33,6 +33,8 @@ import { islandFrameProps } from "@/lib/island-theme";
 import { usePathReport } from "@/lib/path-report";
 import { countOf } from "@/lib/play-problems";
 import { RouteExample } from "./route-example";
+import { patchMap } from "./route-look";
+import { RouteLookEditor } from "./route-look-editor";
 import { PANEL_ROOM, RouteStage, linkId, type Picked } from "./route-stage";
 import type { RouteFlowContextValue } from "./route-flow";
 import { StopPanel, stopSubtitle, type StopPanelProps } from "./stop-panel";
@@ -100,6 +102,7 @@ function RouteLoader() {
       projectId={id}
       line={line}
       lineTitle={lines.data?.storylines.find((l) => l.slug === line)?.title ?? line}
+      backdropUrl={lines.data?.storylines.find((l) => l.slug === line)?.backdrop?.landscape.url ?? undefined}
       project={project.data}
       data={graph.data}
       initialStop={search.get("chapter")}
@@ -109,7 +112,7 @@ function RouteLoader() {
 
 const EMPTY_GRAPH: Graph = { nodes: [], edges: [] };
 
-function RouteEditor({ projectId, line, lineTitle, project, data, initialStop }: { projectId: string; line: string; lineTitle: string; project: ProjectDetail; data: ProjectGraph; initialStop: string | null }) {
+function RouteEditor({ projectId, line, lineTitle, backdropUrl, project, data, initialStop }: { projectId: string; line: string; lineTitle: string; backdropUrl?: string; project: ProjectDetail; data: ProjectGraph; initialStop: string | null }) {
   const router = useRouter();
   const phone = useFormFactor() === "phone";
   const theme = project.theme ?? DEFAULT_THEME;
@@ -123,7 +126,7 @@ function RouteEditor({ projectId, line, lineTitle, project, data, initialStop }:
   const [width, setWidth] = useState(0);
   const [fitKey, setFitKey] = useState(0);
   const [note, setNote] = useState<string | null>(null);
-  const [titleOpen, setTitleOpen] = useState(false);
+  const [lookOpen, setLookOpen] = useState(false);
   const [exampleOpen, setExampleOpen] = useState(false);
   /** 刚从资产库挑的图,接口还没给地址 */
   const [fresh, setFresh] = useState<Record<string, string>>({});
@@ -258,6 +261,7 @@ function RouteEditor({ projectId, line, lineTitle, project, data, initialStop }:
       : null;
   const docked = !phone && width >= DOCK_MIN;
   // 面板停靠着时,两个浮岛只剩左边那一段可排
+  const styling = on && lookOpen;
   const narrow = width > 0 && width - (panel && docked ? PANEL_ROOM : 0) < NARROW_STAGE;
 
   // ---------- 岛 ----------
@@ -298,6 +302,36 @@ function RouteEditor({ projectId, line, lineTitle, project, data, initialStop }:
             ),
           }
         : {})}
+    />
+  );
+  const tools = (
+    <>
+      <IslandButton icon="undo" aria-label="撤销上一步" title="撤销上一步（Ctrl/⌘ Z）" disabled={!undo} onClick={() => undo?.()} />
+      <SaveState state={draft.state} />
+    </>
+  );
+  const openLook = () => {
+    setPicked(null);
+    setLookOpen(true);
+  };
+  const closeLook = useCallback(() => setLookOpen(false), []);
+  const look = styling && (
+    <RouteLookEditor
+      projectId={projectId}
+      storyline={line}
+      route={shown}
+      cards={cards}
+      pictures={ctx.pictures}
+      theme={project.theme ?? null}
+      backdropUrl={backdropUrl}
+      docked={docked}
+      tools={tools}
+      onChange={change}
+      onPicture={(assetId, url) => {
+        if (url) setFresh((f) => ({ ...f, [assetId]: url }));
+        change(patchMap(shown, { picture: { assetId } }));
+      }}
+      onClose={closeLook}
     />
   );
   const flow = useMemo<RouteFlowContextValue>(() => ({ cards, badges: on ? badges : new Map(), bad, preview: !on, onUnlink: unlink }), [cards, badges, bad, on, unlink]);
@@ -375,15 +409,17 @@ function RouteEditor({ projectId, line, lineTitle, project, data, initialStop }:
         <StoryTabs projectId={projectId} value="route" storyline={line} />
       </div>
       <div className="canvas-frame" {...islandFrameProps(theme)}>
-        {!phone && stackNav}
-        <ScrollThemeScope theme={theme} className={`graph-canvas scroll-stage route-stage${narrow ? " stage-narrow" : ""}${panel && docked ? " with-panel" : ""}`}>
+        {!phone && !(styling && docked) && stackNav}
+        <ScrollThemeScope theme={theme} className={`graph-canvas scroll-stage route-stage${narrow ? " stage-narrow" : ""}${panel && docked ? " with-panel" : ""}${styling && docked ? " styling" : ""}`}>
           <ScrollBackdrop coverUrl={project.coverUrl} />
+          {docked && look}
           {!draft.ready ? null : phone ? (
             <div className="route-list-page">
               {on ? (
                 <>
                   <Island className="route-phone-bar" role="toolbar" aria-label="章节路线">
                     {addMenu}
+                    <IslandButton icon="image" label="选路页" aria-label="选路页样式" onClick={openLook} />
                     <IslandButton icon="undo" aria-label="撤销上一步" disabled={!undo} onClick={() => undo?.()} />
                     <IslandSep />
                     <SaveState state={draft.state} />
@@ -418,10 +454,9 @@ function RouteEditor({ projectId, line, lineTitle, project, data, initialStop }:
                   <>
                     <Panel position="top-right">
                       <Island className="isl-edit" role="toolbar" aria-label="编辑">
-                        <IslandButton icon="rename" label="选路页标题" collapsible aria-label="选路页标题" title="玩家挑下一章时，页面最上面那句话" onClick={() => setTitleOpen(true)} />
-                        <IslandButton icon="undo" aria-label="撤销上一步" title="撤销上一步（Ctrl/⌘ Z）" disabled={!undo} onClick={() => undo?.()} />
+                        <IslandButton icon="image" label="选路页样式" collapsible aria-label="选路页样式" title="玩家挑下一章时看到的页面：卡片还是地图、标题、背景图" onClick={openLook} />
                         <IslandSep />
-                        <SaveState state={draft.state} />
+                        {tools}
                       </Island>
                     </Panel>
                     <Panel position="bottom-left">{verdict}</Panel>
@@ -477,22 +512,7 @@ function RouteEditor({ projectId, line, lineTitle, project, data, initialStop }:
       <SideSheet open={Boolean(panel) && !docked} title={card ? `${card.title} · ${stopSubtitle(stop!, card)}` : ""} guardChanges={false} onClose={() => setPicked(null)}>
         {panel && <StopPanel key={stop!.chapter} {...panel} />}
       </SideSheet>
-      <SideSheet open={titleOpen} title="选路页标题" guardChanges={false} onClose={() => setTitleOpen(false)}>
-        <label className="route-field">
-          玩家挑下一章时，页面最上面那句话
-          <input
-            autoFocus
-            maxLength={40}
-            value={shown.title ?? ""}
-            placeholder="接下来去哪"
-            onChange={(e) => {
-              const { title: _old, ...rest } = shown;
-              change(e.target.value ? { ...rest, title: e.target.value } : rest, "title");
-            }}
-          />
-        </label>
-        <p className="route-hint">不写就显示「接下来去哪」，别的语言用对应的说法。</p>
-      </SideSheet>
+      {!docked && look}
       {exampleOpen && <RouteExample onClose={() => setExampleOpen(false)} />}
     </div>
   );
@@ -503,9 +523,9 @@ const roundPoint = (p: { x: number; y: number }) => ({ x: Math.round(p.x), y: Ma
 function SaveState({ state }: { state: RouteSaveState }) {
   const ok = state === "saved";
   return (
-    <span className={`isl-status ${ok ? "ok" : "warn"} route-save`} role="status">
+    <span className={`isl-status ${ok ? "ok" : "warn"} route-save`} role="status" title={ok ? "已保存" : undefined}>
       {ok ? <IslandIcon name="check" size={16} /> : <i className="isl-dot" aria-hidden />}
-      {ok ? "已保存" : state === "saving" ? "保存中…" : "没存上"}
+      {ok ? <span className="collapsible-label">已保存</span> : state === "saving" ? "保存中…" : "没存上"}
     </span>
   );
 }
