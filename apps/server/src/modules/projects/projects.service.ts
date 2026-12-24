@@ -866,15 +866,18 @@ export class ProjectsService {
     if (!row) throw new NotFoundException("作品不存在(或不属于你)");
     const slug = `shot_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
     const intent = input.intent ?? "";
+    // 这一章可能刚被删掉:照样建,只是不归章
+    const chapter = readChapters(row.chapters)?.find((c) => c.id === input.chapter)?.id;
     const shotDoc = Shot.parse(withContentIds({
       id: slug,
       title: input.title,
       intent,
+      ...(chapter ? { chapter } : {}),
       beats: [{ durationMs: 2000, description: input.title }],
       effects: [],
     }));
     await this.repo.createShot(id, { slug, title: input.title, doc: shotDoc });
-    return { id: slug, revision: 1, title: input.title, intent };
+    return { id: slug, revision: 1, title: input.title, intent, ...(chapter ? { chapter } : {}) };
   }
 
   // ---------- 剧情流与选角卡(ADR-028) ----------

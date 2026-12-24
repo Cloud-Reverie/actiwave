@@ -643,23 +643,6 @@
   text-decoration: underline;
   cursor: pointer;
 }
-.outline-chapter {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  margin-top: 2px;
-  font-size: 11px;
-  color: var(--ink-dim);
-}
-.outline-chapter i {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-}
-.outline-chapter.loose {
-  color: color-mix(in srgb, var(--chapter-loose) 70%, var(--ink));
-  font-weight: 600;
-}
 /* 章节卷首图与画卷背景（ADR-064 E7） */
 .chapter-art-cover {
   display: block;

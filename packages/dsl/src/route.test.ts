@@ -95,6 +95,23 @@ describe("章节路线与分支图的接口", () => {
     expect(routeEntries(graph, { ...voyage, stops: [{ chapter: "b", entry: "c1" }] }, shotOf).get("b")).toBe("b1");
   });
 
+  it("像开头的不止一幕:先看别的章原来接到哪一幕,再放下孤零零的;还分不出就不猜", () => {
+    const add = (nodes: string[], edges: Array<[string, string]>): Graph => ({
+      nodes: [...graph.nodes, ...nodes.map((s) => ({ id: `n_${s}`, kind: "shot" as const, shot: s }))],
+      edges: [...graph.edges, ...edges.map(([from, to]) => ({ from: `n_${from}`, to: `n_${to}` }))],
+    });
+    const of = (id: string) => (id.startsWith("b") ? { chapter: "b" } : shotOf(id));
+    const entry = (g: Graph, look = of) => routeEntries(g, voyage, look).get("b");
+    // b1→b2,再加一幕还没接的 b3;b1→b2 改用选项跳也一样
+    expect(entry(add(["b2", "b3"], [["b1", "b2"]]))).toBe("b1");
+    expect(entry(add(["b2", "b3"], []), (id) => (id === "b2" ? { chapter: "b", choices: [{ options: [{ goto: "b1" }] }] } : of(id)))).toBe("b2");
+    // 上一章原来接着谁就是谁:第一幕改成本章结束、后面几幕断开了也不变
+    expect(entry(add(["b2", "b3"], [["a2", "b1"], ["b2", "b3"]]))).toBe("b1");
+    // 两串都接得好好的
+    expect(entry(add(["b2", "b3", "b4"], [["b1", "b2"], ["b3", "b4"]]))).toBeUndefined();
+    expect(entry(add(["b2", "b3", "b4"], [["b1", "b2"], ["b3", "b4"], ["a2", "b3"]]))).toBe("b3");
+  });
+
   it("本章结束:走完没有下一幕的,和无条件接到另一章开头的;带守卫的、选项跳走的照旧按剧情走", () => {
     const entries = routeEntries(graph, voyage, shotOf);
     expect(chapterExits(graph, entries, shotOf).map((x) => x.shot)).toEqual(["a2", "b1", "c1", "d1"]);

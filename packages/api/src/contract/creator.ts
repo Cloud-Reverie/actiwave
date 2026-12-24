@@ -327,6 +327,8 @@ export type RouteSaved = z.infer<typeof RouteSavedSchema>;
 export const ShotCreateSchema = z.object({
   title: z.string().trim().min(1, "标题不能为空").max(100),
   intent: z.string().trim().max(2000).optional(),
+  /** 直接归进这一章(画布列表「在这一章加一幕」) */
+  chapter: EntityId.optional(),
 });
 export type ShotCreateInput = z.infer<typeof ShotCreateSchema>;
 

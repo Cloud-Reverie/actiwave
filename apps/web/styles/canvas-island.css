@@ -189,6 +189,9 @@
 .isl-menu [role="menuitem"].current {
   color: var(--isl-on-ink);
 }
+.isl-menu [role="menuitem"].danger {
+  color: var(--danger);
+}
 .isl-menu [role="menuitem"]:disabled {
   cursor: default;
   opacity: 0.55;
@@ -574,20 +577,6 @@ button.isl-pill:hover {
   background: var(--isl-solid);
   color: var(--isl-ink);
   font: inherit;
-}
-
-/* 大纲视图底部保存条里的「添加」 */
-.isl-outline-add .isl-btn {
-  border: 1px solid var(--isl-border);
-  background: var(--isl-solid);
-  color: var(--isl-ink);
-}
-
-/* 大纲视图：列表让出左上的航标岛（手机上航标岛收起，不用让） */
-@media (min-width: 761px) {
-  .canvas-frame > .isl-nav ~ .graph-canvas .outline-view {
-    padding-top: calc(2 * var(--isl-edge) + var(--isl-ctl) + 2 * var(--isl-pad) + 2px);
-  }
 }
 
 /* 舞台按自身宽度收起进度岛的细节，免得压住两侧的岛（按画布宽度，不按视口，ADR-065） */

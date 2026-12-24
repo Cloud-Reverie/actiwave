@@ -556,163 +556,12 @@
   }
 }
 
-/* ======================= 剧情:大纲视图与画布触控(阶段 3) ======================= */
+/* ======================= 剧情:画布触控(阶段 3) ======================= */
 .graph-canvas {
   position: relative;
 }
 .canvas-view-switch {
   flex: none;
-}
-.graph-outline {
-  position: absolute;
-  inset: 0;
-  z-index: 6;
-  display: flex;
-  flex-direction: column;
-  background: var(--bg-abyss);
-}
-.outline-view {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 16px var(--page-x) 24px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  max-width: 760px;
-  width: 100%;
-  margin: 0 auto;
-}
-.outline-start {
-  margin: 0;
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  font-size: 13px;
-  color: var(--ink-dim);
-}
-.outline-start > span[aria-hidden] {
-  color: var(--wave);
-}
-.outline-node {
-  background: var(--bg-island);
-  border: 1px solid var(--line);
-  border-radius: 14px;
-}
-.outline-node.ending {
-  border-color: color-mix(in srgb, var(--moon) 45%, var(--line));
-}
-.outline-node > header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 8px 10px 14px;
-}
-.outline-index {
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--wave-bright);
-}
-.outline-title {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-}
-.outline-title strong {
-  font-size: 15px;
-  color: var(--ink);
-}
-.outline-node.ending .outline-title strong {
-  color: var(--moon);
-}
-.outline-title small {
-  font-size: 12px;
-  color: var(--ink-faint);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.outline-more {
-  min-width: 40px;
-}
-.outline-menu {
-  display: flex;
-  gap: 8px;
-  padding: 0 14px 10px;
-}
-.outline-edges {
-  list-style: none;
-  margin: 0;
-  padding: 6px 14px 10px 34px;
-  border-top: 1px solid var(--line);
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-/* 只管去向行本身;「添加去向」里的下拉与取消按钮有自己的样式,不能被铺满、去边框 */
-.outline-edges > li > button {
-  min-height: 40px;
-  width: 100%;
-  border: 0;
-  background: transparent;
-  padding: 0;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  text-align: left;
-  color: var(--ink);
-  font-size: 14px;
-  cursor: pointer;
-}
-.outline-edge-label {
-  color: var(--ink-dim);
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.outline-edge-target {
-  flex: none;
-  padding: 3px 8px;
-  border-radius: 6px;
-  background: var(--bg-island-2);
-}
-.outline-edges .outline-add-edge,
-.outline-start .outline-add-edge {
-  color: var(--wave-bright);
-  width: auto;
-}
-.outline-add {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-}
-.outline-add .select-field {
-  flex: 1;
-  min-width: 0;
-}
-.outline-group {
-  margin: 8px 0 0;
-  font-size: 12px;
-  letter-spacing: 0.12em;
-  color: var(--ink-faint);
-}
-.outline-savebar {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px var(--page-x) calc(8px + env(safe-area-inset-bottom));
-  border-top: 1px solid var(--line);
-  background: var(--bg-deep);
-  font-size: 13px;
-  color: var(--ink-dim);
-}
-.outline-savebar > span {
-  flex: 1;
 }
 .touch-node-bar {
   position: absolute;
@@ -795,11 +644,16 @@
   }
 }
 @media (max-width: 760px), (min-width: 761px) and (max-width: 1023px) and (max-height: 600px) {
-  /* 大纲视图底部有保存条,资产入口再往上让 */
+  /* 列表底部有「加一幕」和保存条,资产入口再往上让 */
   /* 选择器要和上面「让到标签栏上方」那条一样具体,否则被它盖掉、压在保存条上 */
-  .site-frame:has(.outline-savebar) ~ .asset-dock-host .asset-dock-tab,
-  body:has(.outline-savebar) .asset-dock-tab {
-    bottom: calc(140px + env(safe-area-inset-bottom));
+  .site-frame:has(.story-fab) ~ .asset-dock-host .asset-dock-tab,
+  body:has(.story-fab) .asset-dock-tab {
+    bottom: calc(146px + env(safe-area-inset-bottom));
+  }
+  /* 有没保存的改动时「加一幕」让到保存条上方,资产入口跟着上去 */
+  .site-frame:has(.story-savebar) ~ .asset-dock-host .asset-dock-tab,
+  body:has(.story-savebar) .asset-dock-tab {
+    bottom: calc(198px + env(safe-area-inset-bottom));
   }
 }
 /* 页内的模块标签行与侧栏「当前作品」重复:侧栏在场时收起。

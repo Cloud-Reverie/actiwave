@@ -15,6 +15,7 @@ import {
   quoteVoiceStatus,
   speakersWithoutFallback,
   isBackward,
+  listSections,
   looseNodes,
   moveItem,
   newChapterId,
@@ -64,6 +65,16 @@ describe("章节视图（ADR-064 E2）", () => {
     ]);
     const none = nodeChapters(graph, () => "ch_a", chapters);
     expect(chapterChips(chapters, none).map((c) => c.id)).toEqual(["all", "ch_a", "ch_b"]);
+  });
+
+  it("列表分节：按章排，走不到的排在本章最后；空的章只在单独看它时出现", () => {
+    const node = (id: string) => graph.nodes.find((n) => n.id === id) as never;
+    const order = { reached: [node("n4"), node("n3")], loose: [node("n2")] };
+    const rows = (filter: string, list = chapters) => listSections(order, list, assign, filter, (_i, t) => t).map((s) => [s.title, s.rows.map((n) => n.id).join(" ")]);
+    expect(rows("all")).toEqual([["胡商宅", "n4 n2"], ["未分章", "n3"]]);
+    expect(rows("ch_a")).toEqual([["灯市", ""]]);
+    expect(rows("all", [])).toEqual([["全部分镜", "n4 n3 n2"]]);
+    expect([...listSections(order, chapters, assign, "all")[0]!.loose]).toEqual(["n2"]);
   });
 
   it("章节色带：本章节点外接框加留白，按章序；本线没有节点的章不画", () => {
@@ -140,6 +151,7 @@ describe("章节视图（ADR-064 E2）", () => {
     const shots = [{ id: "s1", title: "开场", chapter: "ch_a" }, { id: "sx", title: "追人" }, { id: "sl", title: "孤岛" }, { id: "s4", title: "灯散", chapter: "ch_gone" }];
     expect(unassignedReachable(g, shots, [], chapters)).toEqual([{ nodeId: "n4", shotId: "s4", title: "灯散" }]);
     expect(unassignedReachable(g, shots, [{ fromShot: "s1", toShot: "sx" }], chapters).map((x) => x.title)).toEqual(["追人", "灯散"]);
+    expect(unassignedReachable(g, shots, [], chapters, new Map([["s1", ["sx"]]])).map((x) => x.title)).toEqual(["追人", "灯散"]);
     expect(unassignedReachable(g, shots, [], [])).toEqual([]);
   });
 

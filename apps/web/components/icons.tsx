@@ -373,6 +373,7 @@ const ISLAND_PATHS = {
   warning: <path d="M10 3.5L2.5 16.5h15zM10 8.5v3.5M10 14.3v.1" />,
   // 手机版分镜(方案第 6 期)用到的
   next: <path d="M8 4l6 6-6 6" />,
+  arrow: <path d="M4 10h11M11 6l4 4-4 4" />,
   up: <path d="M4 12l6-6 6 6" />,
   down: <path d="M4 8l6 6 6-6" />,
   more: <path d="M4.5 10h.01M10 10h.01M15.5 10h.01" strokeWidth={2.4} />,

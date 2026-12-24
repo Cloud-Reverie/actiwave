@@ -158,7 +158,8 @@ export function entryCandidates(graph: Graph, chapter: string, shotOf: RouteShot
 
 /**
  * 本章从哪一幕开始:作者选的那一幕还在这条线上、还归这一章就用它;故事开头所在的章从「开始」接的那一幕进;
- * 没选时,像开头的幕只有一个就是它。定不下来(没有幕,或者有好几个像开头的)为 undefined
+ * 没选时,像开头的幕只有一个就是它;有好几个时先看别的章原来无条件接到哪一个,再放下孤零零的
+ * (刚加进来、刚断开的幕,后面没接着本章的幕)。定不下来(没有幕,或者还是有好几个)为 undefined
  */
 export function routeEntry(graph: Graph, stop: { chapter: string; entry?: string }, shotOf: RouteShotOf): string | undefined {
   if (startChapter(graph, shotOf) === stop.chapter) {
@@ -169,7 +170,16 @@ export function routeEntry(graph: Graph, stop: { chapter: string; entry?: string
   const inside = chapterShots(graph, stop.chapter, shotOf);
   if (stop.entry && inside.includes(stop.entry)) return stop.entry;
   const heads = entryCandidates(graph, stop.chapter, shotOf);
-  return heads.length === 1 ? heads[0] : undefined;
+  if (heads.length <= 1) return heads[0];
+  const own = new Set(inside);
+  const shotOfNode = new Map(shotNodes(graph).map((n) => [n.id, n.shot]));
+  const edges = graph.edges.map((e) => ({ from: shotOfNode.get(e.from), to: shotOfNode.get(e.to), guard: e.guard }));
+  const handed = heads.filter((h) => edges.some((e) => e.to === h && !e.guard && e.from !== undefined && !own.has(e.from)));
+  if (handed.length === 1) return handed[0];
+  const leading = heads.filter(
+    (h) => edges.some((e) => e.from === h && e.to !== h && own.has(e.to!)) || (shotOf(h)?.choices ?? []).some((c) => c.options.some((o) => o.goto && o.goto !== h && own.has(o.goto))),
+  );
+  return leading.length === 1 ? leading[0] : undefined;
 }
 
 /** 各站的开头(定不下来的不在表里) */

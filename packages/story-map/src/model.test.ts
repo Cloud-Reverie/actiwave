@@ -179,6 +179,21 @@ describe("性能", () => {
   });
 });
 
+describe("不画出来的下一幕（章节路线）", () => {
+  const graph: Graph = {
+    nodes: [{ id: "start", kind: "start" }, { id: "a", kind: "shot", shot: "a" }, { id: "b", kind: "shot", shot: "b" }, { id: "c", kind: "ending", shot: "c" }],
+    edges: [{ from: "start", to: "a" }, { from: "b", to: "c" }],
+  };
+  it("没有连线也算走得到，不多画轨道，前面的连线照样点亮", () => {
+    expect(buildScrollModel({ graph, orientation: "lr" }).orphans).toEqual(["b", "c"]);
+    const model = buildScrollModel({ graph, orientation: "lr", focus: "c", hops: [{ from: "a", to: "b" }, { from: "a", to: "gone" }] });
+    expect(model.orphans).toEqual([]);
+    expect(model.route).toEqual(["start", "a", "b", "c"]);
+    expect(model.tracks.filter((t) => t.kind === "guard").map((t) => t.tier)).toEqual(["route", "route"]);
+    expect(model.nodes.map((n) => n.rect.x)).toEqual([...model.nodes.map((n) => n.rect.x)].sort((x, y) => x - y));
+  });
+});
+
 describe("选择线（选择卡选项）", () => {
   const g: Graph = {
     nodes: [

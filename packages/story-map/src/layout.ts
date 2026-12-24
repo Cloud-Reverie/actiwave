@@ -32,6 +32,8 @@ export interface LayoutChoice {
 
 export interface LayoutOptions {
   choices?: readonly LayoutChoice[];
+  /** 不画出来、但玩家会这么走的下一幕（章节路线带来的，ADR-095） */
+  hops?: ReadonlyArray<{ from: string; to: string }>;
   /** 源端出发方位偏好（ADR-023），以稳定边 key 或选择线 id 为索引：上出 → 上一行，下出 → 下一行，左右 → 同一行 */
   prefs?: Readonly<Record<string, Side>>;
   /** 给定列位（「只整理上下」：保留用户手调的 x，只重排 y）；缺省按深度分列 */
@@ -58,7 +60,7 @@ interface Link {
 }
 
 /** 选择线在前（与检查器「出口与选项」同序），判定线在后；端点不在图里的、自环的忽略 */
-function linksOf(graph: Graph, choices: readonly LayoutChoice[]): Link[] {
+function linksOf(graph: Graph, choices: readonly LayoutChoice[], hops: ReadonlyArray<{ from: string; to: string }> = []): Link[] {
   const ids = new Set(graph.nodes.map((n) => n.id));
   const keys = stableEdgeKeys(graph.edges);
   const out: Link[] = [];
@@ -68,6 +70,7 @@ function linksOf(graph: Graph, choices: readonly LayoutChoice[]): Link[] {
   graph.edges.forEach((e, i) => {
     if (ids.has(e.from) && ids.has(e.to) && e.from !== e.to) out.push({ key: keys[i]!, from: e.from, to: e.to, plain: !e.label && !e.guard, revisit: false });
   });
+  for (const h of hops) if (ids.has(h.from) && ids.has(h.to) && h.from !== h.to) out.push({ key: `hop:${h.from}>${h.to}`, from: h.from, to: h.to, plain: true, revisit: false });
   return out;
 }
 
@@ -202,7 +205,7 @@ function medianRow(rows: number[]): number {
  * - 走不到的节点同样排成一片，整片放在主图下方。
  */
 export function layoutStory(graph: Graph, options: LayoutOptions = {}): StoryLayout {
-  const links = linksOf(graph, options.choices ?? []);
+  const links = linksOf(graph, options.choices ?? [], options.hops);
   const { kept, order, orphans } = forwardLinks(graph, links);
   const { depth, reach } = longestPath(graph, kept);
   const tail =new Set((options.tail ?? []).filter((id) => depth.has(id) && !orphans.has(id)));
