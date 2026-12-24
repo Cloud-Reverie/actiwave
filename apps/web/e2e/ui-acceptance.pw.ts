@@ -693,39 +693,9 @@ test("playback persists independent draft/version saves and explains an incompat
   ).toBeVisible();
 });
 
-test("all route families and viewport sizes keep the footer, content and cards inside the screen", async ({
-  page,
-}) => {
-  test.setTimeout(600_000);
-  const errors: string[] = [];
-  page.on("pageerror", (e) => errors.push(e.message));
-  const base = `/create/projects/${project}`;
-  const paths = [
-    "/",
-    "/login",
-    "/register",
-    "/creator/" + owner,
-    "/account",
-    "/wiki",
-    "/wiki/first-work",
-    "/create/new",
-    "/create/projects",
-    "/create/assets",
-    "/create/tasks",
-    "/create/quota",
-    "/create/own-models",
-    base,
-    base + "/overview",
-    base + "/publish",
-    base + "/codex",
-    base + "/frames",
-    base + "/graph",
-    base + "/graph?view=list",
-    base + "/route",
-    base + "/paths",
-    base + "/graph/shot/" + shot,
-  ];
-  const sizes = [
+/** 每一页在每种屏幕上:页脚、正文和卡片都不出画面。页面多,按屏幕分成两条跑,各自不超时 */
+const LAYOUT_SIZES = {
+  "common sizes": [
     [320, 780],
     [390, 844],
     [768, 1024],
@@ -737,6 +707,8 @@ test("all route families and viewport sizes keep the footer, content and cards i
     [3840, 2160],
     [5120, 2880],
     [844, 390],
+  ],
+  "small-screen tiers": [
     // 小屏分档(ADR-052):手机竖屏 / 折叠竖握 / 手机横屏 / 折叠屏横屏 / 平板
     [375, 812],
     [430, 932],
@@ -746,63 +718,97 @@ test("all route families and viewport sizes keep the footer, content and cards i
     [841, 701],
     [880, 720],
     [1024, 768],
-  ];
-  const tierOf = (w: number, h: number) =>
-    w <= 760 ? "phone" : w <= 1023 && h <= 600 ? "phone-l" : w <= 1199 && h > 600 ? "fold" : "desktop";
-  for (const [width, height] of sizes) {
-    await page.setViewportSize({ width: width!, height: height! });
-    for (const path of paths) {
-      console.log(`layout ${width}×${height} ${path}`);
-      await goto(page, path);
-      // 页脚:桌面全站显示;非桌面档创作端不显示,手机横屏全站不显示(ADR-052);手机上的 Wiki 不显示(ADR-094)
-      const tier = tierOf(width!, height!);
-      const footerHidden =
-        tier === "phone-l" ||
-        (tier !== "desktop" && path.startsWith("/create")) ||
-        (tier === "phone" && path.startsWith("/wiki"));
-      if (footerHidden) {
-        await expect(page.locator(".site-footer"), `${path} @ ${width}: footer hidden`).toBeHidden();
-      } else {
-        const footer = await page.locator(".site-footer").boundingBox();
+  ],
+};
+for (const [group, sizes] of Object.entries(LAYOUT_SIZES))
+  test(`all route families keep the footer, content and cards inside the screen: ${group}`, async ({
+    page,
+  }) => {
+    test.setTimeout(600_000);
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    const base = `/create/projects/${project}`;
+    const paths = [
+      "/",
+      "/login",
+      "/register",
+      "/creator/" + owner,
+      "/account",
+      "/wiki",
+      "/wiki/first-work",
+      "/create/new",
+      "/create/projects",
+      "/create/assets",
+      "/create/tasks",
+      "/create/quota",
+      "/create/own-models",
+      base,
+      base + "/overview",
+      base + "/publish",
+      base + "/codex",
+      base + "/frames",
+      base + "/graph",
+      base + "/graph?view=list",
+      base + "/route",
+      base + "/paths",
+      base + "/graph/shot/" + shot,
+    ];
+    const tierOf = (w: number, h: number) =>
+      w <= 760 ? "phone" : w <= 1023 && h <= 600 ? "phone-l" : w <= 1199 && h > 600 ? "fold" : "desktop";
+    for (const [width, height] of sizes) {
+      await page.setViewportSize({ width: width!, height: height! });
+      for (const path of paths) {
+        console.log(`layout ${width}×${height} ${path}`);
+        await goto(page, path);
+        // 页脚:桌面全站显示;非桌面档创作端不显示,手机横屏全站不显示(ADR-052);手机上的 Wiki 不显示(ADR-094)
+        const tier = tierOf(width!, height!);
+        const footerHidden =
+          tier === "phone-l" ||
+          (tier !== "desktop" && path.startsWith("/create")) ||
+          (tier === "phone" && path.startsWith("/wiki"));
+        if (footerHidden) {
+          await expect(page.locator(".site-footer"), `${path} @ ${width}: footer hidden`).toBeHidden();
+        } else {
+          const footer = await page.locator(".site-footer").boundingBox();
+          expect(
+            footer!.y + footer!.height,
+            `${path} @ ${width}: footer`,
+          ).toBeCloseTo(height!, 0);
+        }
+        // 抽屉档位不常驻侧栏
+        if (tier === "phone" || tier === "phone-l")
+          await expect(page.locator(".admin-sidebar").first()).toBeHidden();
         expect(
-          footer!.y + footer!.height,
-          `${path} @ ${width}: footer`,
-        ).toBeCloseTo(height!, 0);
-      }
-      // 抽屉档位不常驻侧栏
-      if (tier === "phone" || tier === "phone-l")
-        await expect(page.locator(".admin-sidebar").first()).toBeHidden();
-      expect(
-        await page.evaluate(() => document.body.scrollWidth),
-        `${path} @ ${width}: document overflow`,
-      ).toBeLessThanOrEqual(width! + 1);
-      const layout = (await page.locator(".admin-main").count())
-        ? await page.locator(".admin-main").boundingBox()
-        : null;
-      if (layout) {
-        expect(layout.x + layout.width).toBeLessThanOrEqual(width! + 1);
-      }
-      const card = page.locator(".content-card").first();
-      if (await card.count()) {
-        const box = await card.boundingBox();
-        expect(
-          box!.x + box!.width,
-          `${path} @ ${width}: card overflow`,
+          await page.evaluate(() => document.body.scrollWidth),
+          `${path} @ ${width}: document overflow`,
         ).toBeLessThanOrEqual(width! + 1);
-        expect(box!.width / box!.height).toBeCloseTo(0.8, 2);
+        const layout = (await page.locator(".admin-main").count())
+          ? await page.locator(".admin-main").boundingBox()
+          : null;
+        if (layout) {
+          expect(layout.x + layout.width).toBeLessThanOrEqual(width! + 1);
+        }
+        const card = page.locator(".content-card").first();
+        if (await card.count()) {
+          const box = await card.boundingBox();
+          expect(
+            box!.x + box!.width,
+            `${path} @ ${width}: card overflow`,
+          ).toBeLessThanOrEqual(width! + 1);
+          expect(box!.width / box!.height).toBeCloseTo(0.8, 2);
+        }
+        const body = page
+          .locator(".list-scroll,.shc-page,.entity-workspace")
+          .first();
+        if (await body.count())
+          expect(
+            (await body.boundingBox())!.height,
+            `${path} @ ${width}: reachable content`,
+          ).toBeGreaterThan(70);
       }
-      const body = page
-        .locator(".list-scroll,.shc-page,.entity-workspace")
-        .first();
-      if (await body.count())
-        expect(
-          (await body.boundingBox())!.height,
-          `${path} @ ${width}: reachable content`,
-        ).toBeGreaterThan(70);
     }
-  }
-  expect(errors).toEqual([]);
-});
+    expect(errors).toEqual([]);
+  });
 
 // ---------- 小屏适配(ADR-052):用触屏手机上下文验收 ----------
 /**
