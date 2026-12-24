@@ -565,6 +565,8 @@ export const Storyline = z.object({
   id: EntityId,
   title: z.string().max(200).optional(),
   graph: Graph,
+  /** 章节路线(ADR-095):玩家走完一章自己挑下一章;没有这一项的线照原来一章接一章 */
+  route: z.lazy(() => ChapterRoute).optional(),
 });
 export type Storyline = z.infer<typeof Storyline>;
 
@@ -625,6 +627,49 @@ export const Chapter = z
   .strict();
 export type Chapter = z.infer<typeof Chapter>;
 export const MAX_CHAPTERS = 30;
+
+// ---------- 章节路线(ADR-095) ----------
+
+/**
+ * 路线上的一站:一章 + 玩家怎么进得来、在选路页看到什么。
+ * entry 本章从哪一幕开始(缺省时由 routeEntry 推断;故事开头所在的章永远从「开始」接的那一幕进);
+ * open 前面的章走完几处才开(缺省 = 任意一处;all = 全部);condition 开启条件(结构同选项出现条件,每次到选路页重新求值),
+ * 没到时按 lockedDisplay 锁着显示(缺省)或完全不显示,锁着时显示 lockedHint;
+ * teaser 与 picture 是选路页上的一句话和图(图缺省取卷首图、本章开头那一幕的首帧);at 是创作端路线图上的位置。
+ */
+export const RouteStop = z
+  .object({
+    chapter: EntityId,
+    entry: EntityId.optional(),
+    open: z.union([z.literal("all"), z.number().int().min(2).max(MAX_CHAPTERS)]).optional(),
+    condition: Condition.optional(),
+    lockedDisplay: z.enum(["disable", "hide"]).optional(),
+    lockedHint: z.string().max(60).optional(),
+    teaser: z.string().max(60).optional(),
+    picture: AssetRef.optional(),
+    at: z.object({ x: z.number(), y: z.number() }).strict().optional(),
+  })
+  .strict();
+export type RouteStop = z.infer<typeof RouteStop>;
+
+/** 走完 from 以后可以去 to(章节 id) */
+export const RouteLink = z.object({ from: EntityId, to: EntityId }).strict();
+export type RouteLink = z.infer<typeof RouteLink>;
+export const MAX_ROUTE_LINKS = 200;
+
+/**
+ * 章节路线(ADR-095):每条剧情线可选一份,章与章之间怎么走由它决定(章内仍是分支图)。
+ * on=false 时关着,接好的线留着,玩起来与没有路线一样;title 是选路页的标题(缺省由播放器按界面语言给)。
+ */
+export const ChapterRoute = z
+  .object({
+    on: z.boolean(),
+    title: z.string().max(40).optional(),
+    stops: z.array(RouteStop).max(MAX_CHAPTERS),
+    links: z.array(RouteLink).max(MAX_ROUTE_LINKS),
+  })
+  .strict();
+export type ChapterRoute = z.infer<typeof ChapterRoute>;
 
 /** 选角卡候选行:人物实体(立绘取 visual 槽位)+ 简介(缺省用实体卡 profile)+ 绑定的剧情流 */
 export const SelectionCandidate = z.object({

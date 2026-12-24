@@ -38,6 +38,7 @@ import type { AuthUser } from "../../common/decorators/current-user.decorator";
 import { log } from "../../common/log";
 import { db } from "../../infra/db/client";
 import { readChapters } from "../projects/chapters";
+import { readRoute } from "../projects/chapter-route";
 import { ProjectsRepository } from "../projects/projects.repository";
 import { assistantL10nRows, ProjectsService } from "../projects/projects.service";
 import { applyShotOps, readShotDoc } from "../projects/shot-ops";
@@ -161,11 +162,14 @@ async function loadLive(repo: ProjectsRepository, projectId: string, changes: re
     shotRevisions.set(r.id, raw.revision);
   }
   const storylineVersions = new Map<string, number>();
+  const chapters = readChapters(row.chapters);
+  const shotById = new Map(shots.map((s) => [s.id, s]));
   const storylines = (await repo.listStorylineRows(projectId)).flatMap((l) => {
     const graph = Graph.safeParse(l.doc);
     if (!graph.success) return []; // 旧格式的线:改它的项报「目标不在了」
     storylineVersions.set(l.storylineSlug, l.version);
-    return [{ id: l.storylineSlug, title: l.title, graph: graph.data }];
+    const route = readRoute(l.route, { chapters, graph: graph.data, shotOf: (id) => shotById.get(id) });
+    return [{ id: l.storylineSlug, title: l.title, graph: graph.data, ...(route ? { route } : {}) }];
   });
   // 改译文的项:带上语言设置和译文(只按条目名找译文,不需要知道哪些拍放视频)
   const l10n = changes.some((c) => c.res === "l10n") ? await assistantL10nRows(repo, projectId, row) : undefined;

@@ -1,0 +1,101 @@
+/**
+ * 路径表算完之后才知道的问题(ADR-095):章节路线上永远打不开的章、走完一章却哪儿都去不了。
+ * 只看怎么接的问题(没有开头、绕成圈)不用算路径,在 dsl 的 routeProblems。
+ */
+import { routeNeighbors, varKeyOf, type Condition, type PlayProblem, type VarValue } from "@actiwave/dsl";
+import type { PlayBundle, PlayStoryline } from "./engine";
+import type { PathReport, VarSpan } from "./paths";
+
+const quote = (s: string) => `「${s}」`;
+
+/** 变量给创作者看的名字:说明的短形式(去掉括号里的补充);没写说明或写得太长时用变量名(实体变量带上名字) */
+export function variableTitle(v: { entity?: string; key: string; description?: string }, entityName: (id: string) => string | undefined): string {
+  const short = v.description?.replace(/[(（][^)）]*[)）]/g, "").trim();
+  if (short && short.length <= 12) return short;
+  return v.entity ? `${entityName(v.entity) ?? v.entity}.${v.key}` : v.key;
+}
+
+/** 一个变量的取值范围:「0」「0 到 3」「是」 */
+export function spanText(span: VarSpan | undefined): string {
+  const one = (v: VarValue) => (typeof v === "boolean" ? (v ? "是" : "否") : String(v));
+  if (!span) return "—";
+  if (span.min !== undefined) return span.min === span.max ? String(span.min) : `${span.min} 到 ${span.max}`;
+  return span.values.map(one).join("、") || "—";
+}
+
+/** 只比一个数的条件 */
+function numberNeed(cond: Condition | undefined): { key: string; op: "gte" | "gt" | "lte" | "lt"; value: number } | null {
+  if (!cond) return null;
+  const only = cond.all?.length === 1 ? cond.all[0]! : cond.any?.length === 1 ? cond.any[0]! : cond;
+  if (only.var === undefined || typeof only.value !== "number") return null;
+  return only.op === "gte" || only.op === "gt" || only.op === "lte" || only.op === "lt" ? { key: varKeyOf(only.entity, only.var), op: only.op, value: only.value } : null;
+}
+
+const SYMBOL = { gte: "≥", gt: ">", lte: "≤", lt: "<" } as const;
+
+export function routePlayProblems(bundle: PlayBundle, report: PathReport): PlayProblem[] {
+  // 没算完时说不准,不拦
+  if (report.truncated) return [];
+  const names = new Map(bundle.codex.map((e) => [e.id, e.name]));
+  const varName = new Map(bundle.variables.map((v) => [varKeyOf(v.entity, v.key), variableTitle(v, (id) => names.get(id))]));
+  const titleOf = (id: string) => quote(bundle.chapters?.find((c) => c.id === id)?.title ?? "这一章");
+  const spans = (vars: Record<string, VarSpan>) => Object.entries(vars).map(([k, s]) => `${varName.get(k) ?? k} ${spanText(s)}`).join("、");
+  const out: PlayProblem[] = [];
+  for (const line of bundle.storylines) {
+    if (!line.route) continue;
+    const to = (chapter?: string): PlayProblem["target"] => ({ kind: "route", storyline: line.id, ...(chapter ? { chapter } : {}) });
+    const covers = new Map(report.stops.filter((s) => s.storylineId === line.id).map((s) => [s.chapter, s]));
+    const { before } = routeNeighbors(line.route);
+    for (const stop of line.route.stops) {
+      const cover = covers.get(stop.chapter);
+      if (!cover || !stop.entry || cover.entered > 0) continue;
+      if (cover.ready > 0) {
+        const need = numberNeed(stop.condition);
+        const span = need ? cover.vars[need.key] : undefined;
+        const most = need?.op === "gte" || need?.op === "gt";
+        const reach = most ? span?.max : span?.min;
+        out.push({
+          title: `${titleOf(stop.chapter)}永远打不开`,
+          detail:
+            need && reach !== undefined
+              ? `要${varName.get(need.key) ?? need.key} ${SYMBOL[need.op]} ${need.value}，玩家走到这里${most ? "最多只能拿到" : "最少也有"} ${reach}。`
+              : "每条路上的选项都算过了，它的开启条件一次也没成立。",
+          action: "去改条件",
+          target: to(stop.chapter),
+        });
+      } else if (before.get(stop.chapter)!.some((c) => arrived(c, line, covers)))
+        out.push({ title: `没有人走得到${titleOf(stop.chapter)}`, detail: "每种先后顺序都算过了，轮不到它：前面要走完的几处凑不齐。", action: "去看看", target: to(stop.chapter) });
+    }
+    const order = line.route.stops.map((s) => s.chapter);
+    for (const stall of [...report.stalls].sort((a, b) => order.indexOf(a.chapter ?? "") - order.indexOf(b.chapter ?? ""))) {
+      if (stall.storylineId !== line.id || !stall.chapter) continue;
+      const after = line.route.links.some((l) => l.from === stall.chapter);
+      // 没有接下一章的,dsl 的 routeProblems 已经说过
+      if (!after) continue;
+      const at = titleOf(stall.chapter);
+      out.push(
+        stall.locked.length
+          ? {
+              title: `走完${at}可能一章都打不开`,
+              detail: `${stall.locked.map(titleOf).join("")}都有条件，${spans(stall.vars) || "有些"} 的玩家哪儿都去不了。至少留一处不带条件。`,
+              action: "去放开一处",
+              target: to(stall.locked[0]),
+            }
+          : { title: `走完${at}可能没有地方可去`, detail: "剩下的几处要么已经错过，要么还要先走完别的章。", action: "去看看", target: to(stall.chapter) },
+      );
+    }
+  }
+  const seen = new Set<string>();
+  return out.filter((p) => !seen.has(p.title) && seen.add(p.title));
+}
+
+/** 有人去过,或者就是故事开始的那一章 */
+const arrived = (chapter: string, line: PlayStoryline, covers: ReadonlyMap<string, { entered: number }>) =>
+  (covers.get(chapter)?.entered ?? 0) > 0 || !line.route!.links.some((l) => l.to === chapter);
+
+/** 章节路线一句话:「16 种先后顺序,都能走到结局」;没算完、没有打开路线时为 null */
+export function routeSummary(report: PathReport, storylineId: string): { orders: number; more: boolean; allEnd: boolean } | null {
+  const rows = report.rows.filter((r) => r.storylineId === storylineId && r.by === "chapter");
+  if (report.truncated || rows.length === 0) return null;
+  return { orders: rows.length, more: report.moreRows, allEnd: rows.every((r) => r.ends.every((e) => e.outcome === "ending")) };
+}

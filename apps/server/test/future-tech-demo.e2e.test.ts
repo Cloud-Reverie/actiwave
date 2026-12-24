@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import postgres from "postgres";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
-import { enumeratePaths, type PlayBundle } from "@actiwave/runtime-core";
+import { analyzePaths, type PlayBundle } from "@actiwave/runtime-core";
 import { getOrnament } from "@actiwave/theme";
 import { createTestApp } from "./app";
 import { freshEditRequest, truncateUsers, uniqueUsername } from "./helpers";
@@ -63,7 +63,7 @@ describe("未来科技测试作品（B4）", () => {
     expect(bundle.fonts).toEqual([expect.objectContaining({ family: "Chakra Petch" })]);
     for (const ch of "Signal from Kepler Station") expect(seenText).toContain(ch);
     expect(bundle.skin.assets.backdrop.landscape.endsWith(`/api/files/packs/future-tech/${getOrnament("future-tech")!.version}/backdrop/landscape.webp`)).toBe(true);
-    expect(enumeratePaths(bundle).paths.map((p) => [p.choices.map((c) => c.label).join(">"), p.shot])).toEqual([
+    expect(analyzePaths(bundle).rows.flatMap((r) => r.samples).map((p) => [p.choices.map((c) => c.label).join(">"), p.shot])).toEqual([
       ["Answer it", "answer"],
       ["Cut the line", "silence"],
     ]);

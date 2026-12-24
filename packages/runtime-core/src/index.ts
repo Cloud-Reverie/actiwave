@@ -5,5 +5,6 @@
 export * from "./engine";
 export * from "./progress";
 export * from "./paths";
+export * from "./play-check";
 export * from "./codex";
 export * from "./localize";

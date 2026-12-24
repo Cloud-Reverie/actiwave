@@ -5,7 +5,7 @@
  * 结果按设计规则:返回名字和 id;默认精简,可要详细;长结果分页并说明怎么取下一页;错误能照着改。
  */
 import { z } from "zod";
-import { projectWarnings, reachableShots, validateProject, type EntityCard, type Graph, type Project, type Shot, type Storyline } from "@actiwave/dsl";
+import { activeRoute, lineGotos, projectWarnings, reachableShots, routeHops, routeNeighbors, validateProject, type EntityCard, type Graph, type Project, type Shot, type Storyline } from "@actiwave/dsl";
 import { candidates, clip, conditionText, effectText, namesOf, type Names } from "./format";
 import { searchWork, SEARCH_KINDS } from "./search";
 import { ToolInputError, type ToolOutput, type ToolSpec } from "./tools";
@@ -157,6 +157,7 @@ export const storyGetSpec: ToolSpec<z.infer<typeof StoryGetInput>> = {
   tier: "read",
   description:
     "一条剧情线的分支图:节点(引用哪个分镜)、连线及其条件、结局,每个结局从开始怎么走到(一条最短路线,带途经的条件和选项),以及从开始到不了的分镜。" +
+    "chapterRoute 有内容时,这条线打开了章节路线:走完一章由玩家自己挑下一章,各章接在哪几章后面、开启条件是什么都在里面(现在只能看,要改请创作者去「剧情 › 章节路线」)。" +
     "问结局、分支、走向时用它。条件写成「变量 运算 值」,实体变量写成「人物.变量」。",
   input: StoryGetInput,
 };
@@ -164,7 +165,7 @@ export const storyGetSpec: ToolSpec<z.infer<typeof StoryGetInput>> = {
 interface Step { to: string; via: string }
 
 /** 节点之间的走法:图上的连线(带条件和标签),以及分镜里选择卡选项的跳转 */
-function transitions(project: Project, graph: Graph, names: Names): Map<string, Step[]> {
+function transitions(project: Project, { graph, route }: Storyline, names: Names): Map<string, Step[]> {
   const nodeOfShot = new Map<string, string>();
   for (const n of graph.nodes) if (n.kind !== "start") nodeOfShot.set(n.shot, n.id);
   const shotById = new Map(project.shots.map((s) => [s.id, s]));
@@ -184,7 +185,32 @@ function transitions(project: Project, graph: Graph, names: Names): Map<string, 
       }
     }
   }
+  // 章节路线(ADR-095):本章结束的幕之后,玩家自己挑下一章
+  for (const [from, to] of routeHops(graph, activeRoute(route), (id) => shotById.get(id))) {
+    for (const shot of to) {
+      const id = nodeOfShot.get(shot);
+      const chapter = project.chapters?.find((c) => c.id === shotById.get(shot)?.chapter);
+      if (id) add(nodeOfShot.get(from)!, { to: id, via: `选路页去「${chapter?.title ?? names.shot(shot)}」` });
+    }
+  }
   return out;
+}
+
+/** 打开着的章节路线:每一章走完能去哪几章、怎样才开;没打开为 undefined */
+function routeView(project: Project, line: Storyline, names: Names) {
+  const route = activeRoute(line.route);
+  if (!route) return undefined;
+  const titleOf = (id: string) => project.chapters?.find((c) => c.id === id)?.title ?? id;
+  const { before, after } = routeNeighbors(route);
+  return route.stops.map((s) => {
+    const prev = before.get(s.chapter)!;
+    return {
+      chapter: titleOf(s.chapter),
+      next: after.get(s.chapter)!.map(titleOf),
+      ...(prev.length > 1 ? { opensAfter: s.open === "all" ? "前面几章全走完" : `前面任意 ${s.open ?? 1} 章走完` } : {}),
+      ...(s.condition ? { condition: conditionText(s.condition, names), whenLocked: s.lockedDisplay === "hide" ? "完全不显示" : s.lockedHint ? `锁着,提示「${s.lockedHint}」` : "锁着" } : {}),
+    };
+  });
 }
 
 /** 从开始到每个结局的一条最短路线(广度优先) */
@@ -237,14 +263,15 @@ export function storyGet(input: z.infer<typeof StoryGetInput>, { project }: Work
     if (n.kind === "start") return "开始";
     return `${names.shot(n.shot)}[${n.shot}]`;
   };
-  const next = transitions(project, graph, names);
-  const gotos = (shotId: string) => (project.shots.find((s) => s.id === shotId)?.choices ?? []).flatMap((c) => c.options.flatMap((o) => (o.goto ? [o.goto] : [])));
-  const reachable = reachableShots(graph, gotos);
+  const next = transitions(project, line!, names);
+  const reachable = reachableShots(graph, lineGotos(line!, new Map(project.shots.map((s) => [s.id, s]))));
+  const route = routeView(project, line!, names);
   const inGraph = graph.nodes.flatMap((n) => (n.kind === "start" ? [] : [n.shot]));
   const out = {
     storyline: { id: line!.id, title: line!.title ?? line!.id },
     nodes: graph.nodes.map((n) => (n.kind === "start" ? { node: n.id, kind: "start" } : { node: n.id, kind: n.kind, shot: n.shot, title: names.shot(n.shot) })),
     edges: graph.edges.map((e) => ({ from: label(e.from), to: label(e.to), ...(e.guard ? { condition: conditionText(e.guard, names) } : {}), ...(e.label ? { label: e.label } : {}) })),
+    ...(route ? { chapterRoute: route } : {}),
     endings: routes(graph, next, label),
     unreachable: inGraph.filter((id) => !reachable.has(id)).map((id) => ({ shot: id, title: names.shot(id) })),
   };

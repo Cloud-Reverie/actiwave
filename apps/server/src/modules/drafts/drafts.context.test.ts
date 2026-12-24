@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Beat, ChoiceCard, VariableDecl, withContentIds } from "@actiwave/dsl";
-import { enumeratePaths, type PlayBundle, type PlayShot } from "@actiwave/runtime-core";
+import { analyzePaths, type PlayBundle, type PlayShot } from "@actiwave/runtime-core";
 import { candidateLines, chapterScenes, choicesToEnding, clip, echoSpeakers, endingLines, endingText, entitySnippets, keyChoiceCandidates, otherEndingsText, recapSpeakers, shotStages, variableLines } from "./drafts.context";
 
 const shot = (id: string, title: string, beats: unknown[], choices: unknown[] = [], extra: Partial<PlayShot> = {}): PlayShot => ({
@@ -132,7 +132,7 @@ describe("entitySnippets", () => {
 
 describe("keyChoiceCandidates", () => {
   const b = bundle();
-  const paths = enumeratePaths(b).paths;
+  const paths = analyzePaths(b).optionReach;
 
   it("走到本结局的选法经过的选择卡都是候选;与其他结局选法不同的排前面", () => {
     const out = keyChoiceCandidates(b, paths, "with");
@@ -181,7 +181,7 @@ describe("回响上下文(C7)", () => {
 
   it("走到本结局的选法一行一处", () => {
     const b = bundle();
-    expect(choicesToEnding(keyChoiceCandidates(b, enumeratePaths(b).paths, "with"))).toBe("「甲板夜谈」选了「留下」\n「舱内点灯」选了「点灯」或「不点」");
+    expect(choicesToEnding(keyChoiceCandidates(b, analyzePaths(b).optionReach, "with"))).toBe("「甲板夜谈」选了「留下」\n「舱内点灯」选了「点灯」或「不点」");
   });
 });
 

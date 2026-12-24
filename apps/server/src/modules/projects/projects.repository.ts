@@ -180,7 +180,7 @@ export class ProjectsRepository {
 
   /** 剧情流行全量(固定顺序 storylineOrder;按 updatedAt 会随改名/保存漂移致画布跳线) */
   async listStorylineRows(projectId: string): Promise<
-    { storylineSlug: string; title: string; doc: unknown; layout: unknown; backdrop: StorylineBackdropRef | null; version: number }[]
+    { storylineSlug: string; title: string; doc: unknown; layout: unknown; backdrop: StorylineBackdropRef | null; route: unknown; routeVersion: number; version: number }[]
   > {
     return this.conn
       .select({
@@ -189,6 +189,8 @@ export class ProjectsRepository {
         doc: cStoryboardMaps.doc,
         layout: cStoryboardMaps.layout,
         backdrop: cStoryboardMaps.backdrop,
+        route: cStoryboardMaps.route,
+        routeVersion: cStoryboardMaps.routeVersion,
         version: cStoryboardMaps.version,
       })
       .from(cStoryboardMaps)
@@ -200,9 +202,16 @@ export class ProjectsRepository {
   async findStorylineRow(
     projectId: string,
     storylineSlug: string,
-  ): Promise<{ doc: unknown; layout: unknown; title: string; version: number } | undefined> {
+  ): Promise<{ doc: unknown; layout: unknown; title: string; route: unknown; routeVersion: number; version: number } | undefined> {
     const [row] = await this.conn
-      .select({ doc: cStoryboardMaps.doc, layout: cStoryboardMaps.layout, title: cStoryboardMaps.title, version: cStoryboardMaps.version })
+      .select({
+        doc: cStoryboardMaps.doc,
+        layout: cStoryboardMaps.layout,
+        title: cStoryboardMaps.title,
+        route: cStoryboardMaps.route,
+        routeVersion: cStoryboardMaps.routeVersion,
+        version: cStoryboardMaps.version,
+      })
       .from(cStoryboardMaps)
       .where(and(eq(cStoryboardMaps.projectId, projectId), eq(cStoryboardMaps.storylineSlug, storylineSlug)));
     return row;
@@ -244,7 +253,7 @@ export class ProjectsRepository {
   async findGraphRow(
     projectId: string,
     storylineSlug: string,
-  ): Promise<{ doc: unknown; layout: unknown; version: number } | undefined> {
+  ): Promise<{ doc: unknown; layout: unknown; route: unknown; routeVersion: number; version: number } | undefined> {
     return this.findStorylineRow(projectId, storylineSlug);
   }
 
@@ -276,6 +285,16 @@ export class ProjectsRepository {
         ),
       })
       .returning({ version: cStoryboardMaps.version });
+    return row;
+  }
+
+  /** 章节路线保存(ADR-095):自己的乐观锁 route_version,不动画布的 version;版本对不上或线不存在返回 undefined */
+  async saveRoute(projectId: string, storylineSlug: string, route: unknown, baseVersion: number): Promise<{ routeVersion: number } | undefined> {
+    const [row] = await this.conn
+      .update(cStoryboardMaps)
+      .set({ route, routeVersion: sql`${cStoryboardMaps.routeVersion} + 1`, updatedAt: new Date() })
+      .where(and(eq(cStoryboardMaps.projectId, projectId), eq(cStoryboardMaps.storylineSlug, storylineSlug), eq(cStoryboardMaps.routeVersion, baseVersion)))
+      .returning({ routeVersion: cStoryboardMaps.routeVersion });
     return row;
   }
 

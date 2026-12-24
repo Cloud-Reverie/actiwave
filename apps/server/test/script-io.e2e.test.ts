@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { createDb } from "@actiwave/db/node";
 import { cProjectHistory, cProjects, cShotRestorePoints, cShots } from "@actiwave/db";
-import { enumeratePaths, type PlayBundle } from "@actiwave/runtime-core";
+import { analyzePaths, type PlayBundle } from "@actiwave/runtime-core";
 import { createTestApp } from "./app";
 import { freshEditRequest, truncateUsers, uniqueUsername } from "./helpers";
 import { UsersRepository } from "../src/modules/users/users.repository";
@@ -108,7 +108,7 @@ const playdata = async (id: string) => {
   expect(res.statusCode).toBe(200);
   return res.json() as PlayBundle;
 };
-const pathSummary = (b: PlayBundle) => enumeratePaths(b).paths.map((p) => [p.choices.map((c) => c.label).join(">"), p.outcome, p.shot]);
+const pathSummary = (b: PlayBundle) => analyzePaths(b).rows.flatMap((r) => r.samples).map((p) => [p.choices.map((c) => c.label).join(">"), p.outcome, p.shot]);
 
 describe("剧本导入导出 e2e(ADR-059)", () => {
   let firstId: string;

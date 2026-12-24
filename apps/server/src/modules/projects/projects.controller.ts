@@ -16,6 +16,9 @@ import {
   BaseRevisionSchema, CastSaveSchema, type CastSaveInput,
   GraphLayoutSchema,
   GraphSaveSchema,
+  RouteSaveSchema,
+  type RouteSaveInput,
+  type RouteSaved,
   ProjectListQuerySchema,
   type ProjectListQuery, type ProjectOverview, WorkProgressMarkSchema, type WorkProgress, type WorkProgressMark,
   ProjectCreateSchema,
@@ -264,6 +267,17 @@ export class ProjectsController {
     @Query("storyline") storyline?: string,
   ): Promise<{ ok: boolean }> {
     return this.projects.saveLayout(user, id, storyline || "main", layout);
+  }
+
+  /** 章节路线保存(ADR-095;自己的乐观锁,版本过期 409) */
+  @Put(":id/graph/route")
+  saveRoute(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+    @Body(new ZodValidationPipe(RouteSaveSchema)) input: RouteSaveInput,
+    @Query("storyline") storyline?: string,
+  ): Promise<RouteSaved> {
+    return this.projects.saveRoute(user, id, storyline || "main", input);
   }
 
   /** 分支图历史版本列表(画布右键「历史版本」) */

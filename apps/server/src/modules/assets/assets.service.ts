@@ -33,7 +33,7 @@ import { eq, and, desc, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { cAssetFolders, cAssets, cCodexEntities, cExportJobs, cProjects, cGenerationExecutions, cShots, cStoryboardMaps } from "@actiwave/db";
 import { BackdropGenerateSchema, type BackdropGenerateInput, type BackdropGenerateResult, EchoVoiceBatchSchema, RecapVoiceBatchSchema, VoiceBatchSchema, VoicePreviewSchema, type EchoVoiceBatchInput, type RecapVoiceBatchInput, type VoiceBatchInput, type AssetTask, type FrameWall, type FrameWallAsset, type FrameWallFirst, type FrameWallItem, type TaskQueueItem } from "@actiwave/api";
-import { BACKDROP_SIZE, EntityCard, Graph, VISUAL_SLOT_TEMPLATES, entityFactsLine, lineShotOrder, shotLeads, storyShotOrder, voicePreviewText, type AssetRef, type Shot } from "@actiwave/dsl";
+import { BACKDROP_SIZE, EntityCard, Graph, VISUAL_SLOT_TEMPLATES, activeRoute, entityFactsLine, lineShotOrder, routeHops, shotLeads, storyShotOrder, voicePreviewText, type AssetRef, type Shot } from "@actiwave/dsl";
 import { beatCharacters, firstImageOf, firstPortOf, type FirstPort, type ShotDoc } from "@actiwave/canvas-model";
 import { assetGenerateJob, assetVideoJob, type JobSpec } from "@actiwave/queue";
 import { parseVoiceRef } from "@actiwave/generation";
@@ -72,6 +72,7 @@ export const BACKDROP_SKILL = "storyline.backdrop";
 import { estimateQueue, median, type QueueEstimate } from "./queue-eta";
 import { beatKey, chooseFrame, latestByBeat, latestRoundByNode, parseWallShot, readWallDoc } from "./frame-wall";
 import { readChapters } from "../projects/chapters";
+import { readRoute, routePictureIds } from "../projects/chapter-route";
 import { schedulePosters } from "./video-poster";
 
 export type AssetRow = typeof cAssets.$inferSelect;
@@ -338,10 +339,14 @@ export class AssetsService implements OnModuleInit {
         .where(eq(cShots.projectId, projectId)).orderBy(cShots.createdAt, cShots.slug)
     ).map((r) => readWallDoc(r));
     const wallOf = new Map(reads.flatMap((r) => (r.ok ? [[r.wall.slug, r.wall] as const] : [])));
-    const graphs = (await db.select({ doc: cStoryboardMaps.doc }).from(cStoryboardMaps).where(eq(cStoryboardMaps.projectId, projectId)).orderBy(...storylineOrder))
-      .flatMap((r) => { const g = Graph.safeParse(r.doc); return g.success ? [g.data] : []; });
+    const [work] = await db.select({ chapters: cProjects.chapters }).from(cProjects).where(eq(cProjects.id, projectId));
+    const lines = (await db.select({ doc: cStoryboardMaps.doc, route: cStoryboardMaps.route }).from(cStoryboardMaps).where(eq(cStoryboardMaps.projectId, projectId)).orderBy(...storylineOrder))
+      .flatMap((r) => { const g = Graph.safeParse(r.doc); return g.success ? [{ graph: g.data, route: activeRoute(readRoute(r.route, { chapters: readChapters(work?.chapters) })) }] : []; });
+    const graphs = lines.map((l) => l.graph);
+    // 章节路线(ADR-095):本章结束的幕接着后面各章的开头,墙上的先后照这个排
+    const hops = lines.map((l) => routeHops(l.graph, l.route, (id) => wallOf.get(id)?.doc));
     const optionsOf = (id: string) => (wallOf.get(id)?.doc.choices ?? []).flatMap((c) => c.options);
-    const gotosOf = (id: string) => optionsOf(id).flatMap((o) => (o.goto ? [o.goto] : []));
+    const gotosOf = (id: string) => [...optionsOf(id).flatMap((o) => (o.goto ? [o.goto] : [])), ...hops.flatMap((h) => h.get(id) ?? [])];
     const leads = shotLeads(graphs, optionsOf);
     const shots = storyShotOrder(graphs, [...wallOf.keys()], gotosOf).map((id) => wallOf.get(id)!);
     // 读不过校验的分镜不改、不跳过不提:列出来,墙上显示,创作者能看到哪一镜有问题
@@ -1593,8 +1598,10 @@ export class AssetsService implements OnModuleInit {
       if (ch.recap?.quotes.some((q) => q.voice?.asset.assetId === assetId)) refs.push(`章节「${ch.title}」的结算配音`);
     }
     // 画卷背景(ADR-063 C9)
-    for (const line of await tx.select({ title: cStoryboardMaps.title, backdrop: cStoryboardMaps.backdrop }).from(cStoryboardMaps).where(eq(cStoryboardMaps.projectId, projectId))) {
+    for (const line of await tx.select({ title: cStoryboardMaps.title, backdrop: cStoryboardMaps.backdrop, route: cStoryboardMaps.route }).from(cStoryboardMaps).where(eq(cStoryboardMaps.projectId, projectId))) {
       if (line.backdrop?.landscape.assetId === assetId || line.backdrop?.portrait?.assetId === assetId) refs.push(`剧情线「${line.title}」的画卷背景`);
+      // 章节路线上各站自己挑的图(ADR-095)
+      if (routePictureIds(readRoute(line.route, { chapters: readChapters(proj?.chapters) })).includes(assetId)) refs.push(`剧情线「${line.title}」的选路页`);
     }
     // 画布板(第 2A 期):图片节点、视频节点上的素材,接没接线都算
     for (const shot of await tx.select({ slug: cShots.slug, title: cShots.title, board: cShots.board }).from(cShots).where(eq(cShots.projectId, projectId))) {

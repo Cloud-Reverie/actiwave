@@ -5,11 +5,11 @@
  * - 进度跨发布版本保留：键里只有分镜 id 与图节点 id，已删除的分镜在回廊里自然不显示。
  * - 回放点 = 进入某幕时的引擎状态（已应用该幕 effects，停在第 0 拍）；
  *   checkpointFor 校验分镜、剧情线、变量仍然有效，失效返回 null（回廊隐藏「从这里重玩」）。
- *   从回放点重玩是新的一局：不带当时记的最远章（ADR-064 D7），按这一幕所在章重新算。
+ *   回放点带着当时去过、结算过哪些章（ADR-095）：从这一幕重来，选路页照当时的样子接着走。
  * - 章节结算（ADR-064）：进入结算页时记下这一章挑中的评语，回廊章节列表回看。
  */
 import { varKeyOf } from "@actiwave/dsl";
-import { cleanInquiry, recapCommand, type EngineEvent, type EngineState, type PlayBundle, type PlayStoryline } from "./engine";
+import { cleanChapters, cleanInquiry, recapCommand, type EngineEvent, type EngineState, type PlayBundle, type PlayStoryline } from "./engine";
 
 export interface PlayProgress {
   version: 1;
@@ -184,7 +184,8 @@ export function recordProgress(
     return to && fromNode ? `${line.id}|${fromNode.id}->${to.id}` : undefined;
   };
   // 跨章先出结算(ADR-064):走的是哪条连线在进结算页这一步才知道(选项还在),那时就记;
-  // 确认后进下一章只记进镜,不再记连线(否则选项跳转会被记成一条并不存在的图边)
+  // 确认后进下一章只记进镜,不再记连线(否则选项跳转会被记成一条并不存在的图边)。
+  // 从选路页进下一章(ADR-095)照记:从刚走完的那一幕到选中那一章的开头(与 routeHops 一致)
   const nextAfterRecap = prev && after.phase === "recap" && before?.phase !== "recap" ? after.recap?.next : undefined;
   const recapLink = nextAfterRecap ? linkTo(nextAfterRecap) : undefined;
   if (recapLink && !progress.takenLinks.includes(recapLink)) edit().takenLinks = add(next.takenLinks, recapLink);
@@ -199,7 +200,7 @@ export function recordProgress(
   // 章节结算(ADR-064):进入结算页时记下这一章挑中的评语(按当时的变量重挑,与指令一致)
   if (after.phase === "recap" && after.recap && !(before?.phase === "recap" && before.recap?.chapter === after.recap.chapter)) {
     const index = bundle.chapters?.findIndex((c) => c.id === after.recap!.chapter) ?? -1;
-    const cmd = index >= 0 ? recapCommand(bundle, index, after, after.recap.next ? "next" : "ending") : null;
+    const cmd = index >= 0 ? recapCommand(bundle, index, after, after.recap.next ? "next" : after.recap.route ? "route" : "ending") : null;
     if (cmd) edit().recaps = { ...next.recaps, [cmd.chapter]: { quotes: cmd.quotes.map((q) => ({ speaker: q.speaker, text: q.text, ...(q.index !== undefined ? { index: q.index } : {}) })), at: now() } };
   }
 
@@ -234,5 +235,6 @@ export function checkpointFor(progress: PlayProgress, bundle: PlayBundle, shotId
   return {
     schemaVersion: 1, storylineId: cp.storylineId, playerCharacter: cp.playerCharacter, vars, position: { shot: shotId, beatIndex: 0 }, phase: "beat", bgUrl: cp.bgUrl,
     ...cleanInquiry(cp, bundle),
+    ...cleanChapters(cp, bundle),
   };
 }

@@ -9,15 +9,20 @@
  * ending 镜播完即 END。多线(ADR-028):开局选角 → 进线,playerCharacter 线内恒定。
  * 问询选项(ADR-063 C5):选了记进 asked,有 goto 时压一层返回点,跳去的那一镜播完回到同一张卡
  * (不走连线),问过的选项不再下发;离开这张卡清掉它的问询记录,带 goto 的普通选项是真正的分支,清空返回栈。
- * 章节结算(ADR-064 D7、D8):沿连线或选项跳转进入本局没到过、更靠后的章时,先停在 recap 阶段发 SHOW_RECAP
- * (刚离开那一章,评语按当时的变量挑好),玩家 CONTINUE 后再进目标分镜;走到结局后玩家 CONTINUE,
- * 本章写了结算且结局没关掉时同样出结算。本局到过的最远章记在 farthestChapter(旧存档按所在分镜推出)。
- * 没有章节、或章节没写结算的作品,行为与以前完全一致。
+ * 章节结算(ADR-064 D7、D8,判定改按 ADR-095):进入本局没去过的章时,先停在 recap 阶段发 SHOW_RECAP
+ * (刚离开那一章,评语按当时的变量挑好;每章一局只结算一次),玩家 CONTINUE 后再往下走;走到结局后玩家 CONTINUE,
+ * 本章写了结算且结局没关掉时同样出结算。本局去过哪些章、按什么先后,记在 visitedChapters。
+ * 章节路线(ADR-095):打开了路线的线,一章走完(没有下一幕,或无条件地接到另一章开头)时由路线定下一章:
+ * 只有一章可去且没有锁着给人看的,直接进;否则先出本章结算,再停在 route 阶段发 SHOW_ROUTE,玩家 SELECT_CHAPTER 选一章。
+ * 开启条件每次到选路页重新求值;带守卫的连线与选项跳转去别的章,照旧按剧情直接走。
+ * 没有章节、章节没写结算、没有路线的作品,行为与以前一致。
  */
 import {
+  closedByGoing,
   displayWidth,
   extractMentions,
   MENTION_RE,
+  stopProgress,
   varKeyOf,
   SCHEMA_VERSION,
   RECAP_SHOWN_QUOTES,
@@ -210,6 +215,27 @@ export interface PlayStoryline {
   layout?: PlayStorylineLayout;
   /** 画卷背景(ADR-063 C9):回廊底层全景地址,横版必有、竖版可选;优先于纹样包全景 */
   backdrop?: { landscape: string; portrait?: string };
+  /** 章节路线(ADR-095):组装时写入,只有打开了的才有;没有 = 照分支图一章接一章 */
+  route?: PlayRoute;
+}
+
+/** 路线上一站的运行时视图:entry 组装时已定好(定不下来的不带,玩家选不到);pictureUrl 缺省时播放器取卷首图、开头那一幕的首帧 */
+export interface PlayRouteStop {
+  chapter: string;
+  entry?: string;
+  open?: "all" | number;
+  condition?: Condition;
+  lockedDisplay?: "disable" | "hide";
+  lockedHint?: string;
+  teaser?: string;
+  pictureUrl?: string;
+}
+
+/** 章节路线的运行时视图(ADR-095) */
+export interface PlayRoute {
+  title?: string;
+  stops: PlayRouteStop[];
+  links: Array<{ from: string; to: string }>;
 }
 
 export const GALLERY_SPOILER_VALUES = ["hidden", "names", "open"] as const;
@@ -359,12 +385,13 @@ export type EngineCommand =
     }
   | { type: "SHOW_CHOICES"; shot: string; cardId: string; narration: string; options: ChoiceView[] }
   | { type: "END"; endingShot: string; title?: string }
-  | RecapCommand;
+  | RecapCommand
+  | RouteCommand;
 
 /**
  * 章节结算(ADR-064 D7、D8):刚离开的那一章。quotes 已按当时的变量挑好(满足条件的,带条件的优先,
  * 每人一句,最多 RECAP_SHOWN_QUOTES 句,按作者写的顺序排);after=next 时 CONTINUE 进下一章,
- * after=ending 时是结局之后的收尾(nextChapter 不带)。
+ * after=route 时 CONTINUE 到选路页,after=ending 时是结局之后的收尾(后两种 nextChapter 不带)。
  */
 export interface RecapCommand {
   type: "SHOW_RECAP";
@@ -376,9 +403,40 @@ export interface RecapCommand {
   event: string;
   /** index:这句在本章评语里的序号(ADR-074:换了语言回看结算时按它取当前语言的台词) */
   quotes: Array<{ speaker: string; text: string; index?: number; voice?: PlayVoice }>;
-  after: "next" | "ending";
+  after: "next" | "route" | "ending";
   /** after=next:要进入的那一章 */
   nextChapter?: string;
+}
+
+/**
+ * 选路页上一站的样子(ADR-095):open 现在能去;locked 前面的章走到了,条件没到或走得还不够(hint 作者写的提示,
+ * short 还差几处);visited 去过;missed 错过了;ahead 还没连到这里,不带章名(播放器只画「?」)。
+ * 条件没到、作者选了完全不显示的站不下发。
+ */
+export type RouteStopState = "open" | "locked" | "visited" | "missed" | "ahead";
+export interface RouteStopView {
+  chapter: string;
+  state: RouteStopState;
+  title?: string;
+  teaser?: string;
+  pictureUrl?: string;
+  hint?: string;
+  short?: number;
+  /** open:去了这里会再错过的章(「不能回头」的提醒);hidden 是其中玩家还不知道的处数 */
+  closes?: { chapters: string[]; hidden: number };
+}
+
+/** 选路页(ADR-095):玩家走完一章,挑下一章 */
+export interface RouteCommand {
+  type: "SHOW_ROUTE";
+  storylineId: string;
+  /** 刚走完的那一章 */
+  from?: string;
+  /** 作者写的标题;没写时由播放器按界面语言给 */
+  title?: string;
+  stops: RouteStopView[];
+  /** 本局去过的章,按先后 */
+  walked: Array<{ chapter: string; title: string }>;
 }
 
 export type EngineEvent =
@@ -387,10 +445,12 @@ export type EngineEvent =
   | { type: "ADVANCE" }
   | { type: "SELECT_OPTION"; optionId: string }
   | { type: "LOAD"; save: SaveData }
-  /** 结算页点「下一章」,或结局页点「继续」(ADR-064) */
-  | { type: "CONTINUE" };
+  /** 结算页点「下一章」「选下一章」,或结局页点「继续」(ADR-064) */
+  | { type: "CONTINUE" }
+  /** 选路页上挑了一章(ADR-095) */
+  | { type: "SELECT_CHAPTER"; chapter: string };
 
-export type EnginePhase = "select_storyline" | "beat" | "choices" | "ended" | "recap";
+export type EnginePhase = "select_storyline" | "beat" | "choices" | "ended" | "recap" | "route";
 
 export interface EngineState {
   schemaVersion: 1;
@@ -411,10 +471,15 @@ export interface EngineState {
   asked?: Record<string, string[]>;
   /** 问询分支播完后要回到的选择卡(栈顶是最近一次);旧存档没有 */
   returns?: ReturnPoint[];
-  /** 本局到过的最远章(章节 id,ADR-064);旧存档或没有章节的作品没有,按所在分镜推出 */
-  farthestChapter?: string;
-  /** phase=recap 时:正在结算的章;next 是确认后要进入的分镜,没有 next = 结局之后的结算(endingShot 指向结局) */
-  recap?: { chapter: string; next?: string };
+  /** 本局去过的章,按先后(章节 id,ADR-095);没有章节的作品没有 */
+  visitedChapters?: string[];
+  /** 本局已经结算过的章(每章一局只结算一次) */
+  settledChapters?: string[];
+  /**
+   * phase=recap 时:正在结算的章;next 是确认后要进入的分镜,route = 确认后到选路页,
+   * 两样都没有 = 结局之后的结算(endingShot 指向结局)
+   */
+  recap?: { chapter: string; next?: string; route?: true };
 }
 
 /** 问询分支的返回点:回到哪一镜哪一拍挂的哪张选择卡 */
@@ -651,20 +716,48 @@ export function shotChapterIndex(bundle: PlayBundle, shotId: string): number {
   return chapterIndexOf(bundle, bundle.shots[shotId]?.chapter);
 }
 
-/** 本局到过的最远章(序号):记着的章已不存在、或旧存档没记时,按所在分镜(或结局)推出;都没有为 -1 */
-export function farthestChapterIndex(state: Pick<EngineState, "farthestChapter" | "position" | "endingShot">, bundle: PlayBundle): number {
-  const recorded = chapterIndexOf(bundle, state.farthestChapter);
-  if (recorded >= 0) return recorded;
+/** 本局去过的章(还在作品里的);存档没记时按所在分镜(或结局)推出 */
+export function visitedChapters(state: Pick<EngineState, "visitedChapters" | "position" | "endingShot">, bundle: PlayBundle): string[] {
+  const known = (state.visitedChapters ?? []).filter((id) => chapterIndexOf(bundle, id) >= 0);
+  if (known.length) return known;
   const at = state.position?.shot ?? state.endingShot;
-  return at ? shotChapterIndex(bundle, at) : -1;
+  const index = at ? shotChapterIndex(bundle, at) : -1;
+  return index >= 0 ? [bundle.chapters![index]!.id] : [];
 }
 
-/** 进入一镜时更新最远章 */
+/** 进入一镜时记下这一章去过了 */
 function reachShot(state: EngineState, bundle: PlayBundle, shotId: string): EngineState {
-  const best = Math.max(farthestChapterIndex(state, bundle), shotChapterIndex(bundle, shotId));
-  const id = best >= 0 ? bundle.chapters![best]!.id : undefined;
-  if (id === state.farthestChapter) return state;
-  return id ? { ...state, farthestChapter: id } : state;
+  const visited = visitedChapters(state, bundle);
+  const index = shotChapterIndex(bundle, shotId);
+  const id = index >= 0 ? bundle.chapters![index]!.id : undefined;
+  const next = id && !visited.includes(id) ? [...visited, id] : visited;
+  if (next.length === 0 || (next.length === state.visitedChapters?.length && next === visited)) return state;
+  return { ...state, visitedChapters: next };
+}
+
+/**
+ * 进入没去过的章之前,该结算哪一章:刚离开的那一章;它结算过了(倒叙回去又出来),就是最近去的、还没结算的一章。
+ * 没有该结算的为 -1
+ */
+function chapterToSettle(state: EngineState, bundle: PlayBundle): number {
+  const settled = new Set(state.settledChapters ?? []);
+  const from = state.position ? shotChapterIndex(bundle, state.position.shot) : -1;
+  if (from < 0) return -1;
+  if (!settled.has(bundle.chapters![from]!.id)) return from;
+  const rest = visitedChapters(state, bundle).filter((id) => !settled.has(id));
+  return chapterIndexOf(bundle, rest[rest.length - 1]);
+}
+
+/** 停在结算页;这一章没写结算时为 null */
+function settle(state: EngineState, bundle: PlayBundle, to: { next: string } | { route: true }): StepResult | null {
+  const index = chapterToSettle(state, bundle);
+  const cmd = "next" in to ? recapCommand(bundle, index, state, "next", shotChapterIndex(bundle, to.next)) : recapCommand(bundle, index, state, "route");
+  if (!cmd) return null;
+  const { pendingCardId: _p, ...rest } = state;
+  return {
+    state: { ...rest, phase: "recap", recap: { chapter: cmd.chapter, ...to }, settledChapters: [...(state.settledChapters ?? []), cmd.chapter] },
+    commands: [cmd],
+  };
 }
 
 /**
@@ -697,7 +790,7 @@ export function recapCommand(
   bundle: PlayBundle,
   index: number,
   state: Pick<EngineState, "vars" | "playerCharacter">,
-  after: "next" | "ending",
+  after: RecapCommand["after"],
   nextIndex = -1,
 ): RecapCommand | null {
   const chapter = bundle.chapters?.[index];
@@ -728,27 +821,24 @@ export function endingRecapIndex(state: Pick<EngineState, "phase" | "endingShot"
 }
 
 /**
- * 去下一镜(沿连线、选项跳转、开局):进入本局没到过、更靠后的章,且刚离开的那一章写了结算时,
+ * 去下一镜(沿连线、选项跳转、开局、选路页):进入本局没去过的章,且刚离开的那一章写了结算、这一局还没结算过时,
  * 先停在 recap 阶段出结算;否则直接进镜。问询分支不走这里(跳去问一句不算换章)。
  */
 function advanceTo(state: EngineState, bundle: PlayBundle, storylineId: string, shotId: string): StepResult {
-  const from = state.position ? shotChapterIndex(bundle, state.position.shot) : -1;
   const to = shotChapterIndex(bundle, shotId);
-  if (from >= 0 && to > farthestChapterIndex(state, bundle)) {
-    const cmd = recapCommand(bundle, from, state, "next", to);
-    if (cmd) {
-      const { pendingCardId: _p, ...rest } = state;
-      return { state: { ...rest, phase: "recap", recap: { chapter: cmd.chapter, next: shotId } }, commands: [cmd] };
-    }
+  if (to >= 0 && !visitedChapters(state, bundle).includes(bundle.chapters![to]!.id)) {
+    const recap = settle(state, bundle, { next: shotId });
+    if (recap) return recap;
   }
   return enterShot(reachShot(state, bundle, shotId), bundle, storylineId, shotId);
 }
 
-/** CONTINUE:结算页点「下一章」进目标分镜;结局页点「继续」出本章结算;其余阶段忽略 */
+/** CONTINUE:结算页点「下一章」进目标分镜、点「选下一章」到选路页;结局页点「继续」出本章结算;其余阶段忽略 */
 function continueFrom(state: EngineState, bundle: PlayBundle): StepResult {
-  const target = state.phase === "recap" ? state.recap?.next : undefined;
-  if (target) {
-    const { recap: _r, ...rest } = state;
+  if (state.phase === "recap" && (state.recap?.next || state.recap?.route)) {
+    const { recap, ...rest } = state;
+    if (recap!.route) return arriveAtRoute(rest, bundle) ?? { state, commands: [] };
+    const target = recap!.next!;
     if (!state.storylineId || !bundle.shots[target]) return { state, commands: [] };
     return enterShot(reachShot({ ...rest, phase: "beat" }, bundle, target), bundle, state.storylineId, target);
   }
@@ -756,6 +846,86 @@ function continueFrom(state: EngineState, bundle: PlayBundle): StepResult {
   const cmd = index >= 0 ? recapCommand(bundle, index, state, "ending") : null;
   if (!cmd) return { state, commands: [] };
   return { state: { ...state, phase: "recap", recap: { chapter: cmd.chapter } }, commands: [cmd] };
+}
+
+// ---------- 章节路线(ADR-095) ----------
+
+/** 选路页现在的样子:每一站能不能去、锁着给什么提示。开启条件按当时的变量求值 */
+export function routeView(state: Pick<EngineState, "vars" | "storylineId" | "visitedChapters" | "position" | "endingShot">, bundle: PlayBundle): RouteCommand | null {
+  const line = state.storylineId ? findStoryline(bundle, state.storylineId) : undefined;
+  const route = line?.route;
+  if (!line || !route) return null;
+  const walked = visitedChapters(state, bundle);
+  const visited = new Set(walked);
+  const progress = stopProgress(route, visited);
+  const titleOf = (id: string) => bundle.chapters?.[chapterIndexOf(bundle, id)]?.title;
+  const stops = route.stops.flatMap((s): RouteStopView[] => {
+    const title = titleOf(s.chapter);
+    const at = progress.get(s.chapter);
+    if (title === undefined || !at) return [];
+    if (at.stage === "ahead") return [{ chapter: s.chapter, state: "ahead" }];
+    const coverUrl = bundle.chapters?.[chapterIndexOf(bundle, s.chapter)]?.coverUrl;
+    const pictureUrl = s.pictureUrl ?? coverUrl ?? (s.entry ? bundle.shots[s.entry]?.thumbUrl : undefined);
+    const base = { chapter: s.chapter, title, ...(s.teaser ? { teaser: s.teaser } : {}), ...(pictureUrl ? { pictureUrl } : {}) };
+    if (at.stage === "visited" || at.stage === "missed") return [{ ...base, state: at.stage }];
+    // 没定下从哪一幕开始的章去不了(草稿;发布时拦下)
+    if (at.stage === "ready" && s.entry && bundle.shots[s.entry] && (!s.condition || evalCondition(s.condition, state.vars))) return [{ ...base, state: "open" }];
+    if (s.lockedDisplay === "hide" || (at.stage === "ready" && !s.entry)) return [];
+    const hint = s.lockedHint?.trim();
+    return [{ ...base, state: "locked", ...(hint ? { hint } : {}), ...(at.stage === "partial" ? { short: at.short } : {}) }];
+  });
+  // 去了会再错过哪几章:玩家看得到名字的才点名,别的只说处数
+  const known = new Set(stops.filter((s) => s.state !== "ahead").map((s) => s.chapter));
+  for (const s of stops) {
+    if (s.state !== "open") continue;
+    const closing = closedByGoing(route, visited, s.chapter).filter((c) => titleOf(c) !== undefined);
+    if (closing.length === 0) continue;
+    const named = closing.filter((c) => known.has(c));
+    s.closes = { chapters: named, hidden: closing.length - named.length };
+  }
+  const from = state.position ? bundle.shots[state.position.shot]?.chapter : undefined;
+  return {
+    type: "SHOW_ROUTE",
+    storylineId: line.id,
+    ...(from ? { from } : {}),
+    ...(route.title?.trim() ? { title: route.title.trim() } : {}),
+    stops,
+    walked: walked.flatMap((id) => {
+      const title = titleOf(id);
+      return title === undefined ? [] : [{ chapter: id, title }];
+    }),
+  };
+}
+
+const openStops = (view: RouteCommand) => view.stops.filter((s) => s.state === "open");
+const entryOf = (line: PlayStoryline, chapter: string) => line.route?.stops.find((s) => s.chapter === chapter)?.entry;
+
+/** 停在选路页;一章都去不了时为 null */
+function arriveAtRoute(state: EngineState, bundle: PlayBundle): StepResult | null {
+  const view = routeView(state, bundle);
+  if (!view || openStops(view).length === 0) return null;
+  const { pendingCardId: _p, ...rest } = state;
+  return { state: { ...rest, phase: "route" }, commands: [view] };
+}
+
+/**
+ * 一章走完,由路线定下一步:只有一章可去、也没有锁着给人看的,直接进那一章;
+ * 有得选(或有一处锁着看得见)时先出本章结算,再到选路页。一章都去不了时为 null(发布检查拦下,草稿按断头路处理)
+ */
+function handOver(state: EngineState, bundle: PlayBundle, line: PlayStoryline): StepResult | null {
+  const view = routeView(state, bundle);
+  const open = view ? openStops(view) : [];
+  if (!view || open.length === 0) return null;
+  if (open.length === 1 && !view.stops.some((s) => s.state === "locked")) return advanceTo(state, bundle, line.id, entryOf(line, open[0]!.chapter)!);
+  return settle(state, bundle, { route: true }) ?? arriveAtRoute(state, bundle);
+}
+
+/** 这条连线是不是「本章结束」:无条件地接到另一章(本局还没去过)的开头 */
+export function endsChapter(state: EngineState, bundle: PlayBundle, line: PlayStoryline, fromShot: string, edge: { guard?: Condition }, target: string): boolean {
+  if (!line.route || edge.guard) return false;
+  const to = bundle.shots[target]?.chapter;
+  if (!to || to === bundle.shots[fromShot]?.chapter || entryOf(line, to) !== target) return false;
+  return !visitedChapters(state, bundle).includes(to);
 }
 
 /** 进入剧情线:定位 start 节点的出边(按序求守卫)→ 进首镜 */
@@ -855,9 +1025,10 @@ function routeFromShot(
     commands: [{ type: "END", endingShot: shotId, title: bundle.shots[shotId]?.title }],
   });
   const edge = pickEdge(line, node.id, state.vars);
-  if (!edge) return deadEnd(); // 死胡同(组装期校验应已拦截):按到达结局处理,避免玩家卡死
+  if (!edge) return (line.route && handOver(state, bundle, line)) || deadEnd(); // 死胡同(组装期校验应已拦截):按到达结局处理,避免玩家卡死
   const target = line.graph.nodes.find((n) => n.id === edge.to)!;
   if (target.kind === "start") return deadEnd(); // 回到 start 无意义,同样按死胡同处理
+  if (endsChapter(state, bundle, line, shotId, edge, target.shot)) return handOver(state, bundle, line) ?? deadEnd();
   return advanceTo(state, bundle, storylineId, target.shot);
 }
 
@@ -900,6 +1071,14 @@ export function cleanInquiry(raw: { asked?: unknown; returns?: unknown }, bundle
     return bundle.shots[p.shot]?.choices.some((c) => c.id === p.cardId) ? [{ shot: p.shot, beatIndex: p.beatIndex, cardId: p.cardId }] : [];
   });
   return { ...(Object.keys(asked).length ? { asked } : {}), ...(returns.length ? { returns } : {}) };
+}
+
+/** 存档与回放点里的章节记录(不可信):只留还在作品里的章,不重复;空的不带字段 */
+export function cleanChapters(raw: { visitedChapters?: unknown; settledChapters?: unknown }, bundle: PlayBundle): Pick<EngineState, "visitedChapters" | "settledChapters"> {
+  const ids = (v: unknown) => [...new Set((Array.isArray(v) ? v : []).filter((x): x is string => typeof x === "string" && chapterIndexOf(bundle, x) >= 0))];
+  const visited = ids(raw.visitedChapters);
+  const settled = ids(raw.settledChapters);
+  return { ...(visited.length ? { visitedChapters: visited } : {}), ...(settled.length ? { settledChapters: settled } : {}) };
 }
 
 /** 写回问询记录与返回栈:空的就去掉字段(状态指纹与旧存档一致) */
@@ -987,10 +1166,20 @@ export function peekNextBeat(
   const node = nodeOfShot(line, shotId);
   if (!node || node.kind === "ending") return null;
   const edge = pickEdge(line, node.id, state.vars);
-  if (!edge) return null;
-  const target = line.graph.nodes.find((n) => n.id === edge.to)!;
-  if (target.kind === "start") return null;
-  return beatViewOf(bundle, target.shot, 0);
+  const target = edge ? line.graph.nodes.find((n) => n.id === edge.to)! : undefined;
+  if (target?.kind === "start") return null;
+  if (edge && target && !endsChapter(state, bundle, line, shotId, edge, target.shot)) return beatViewOf(bundle, target.shot, 0);
+  // 本章结束:只有一章可去时就是那一章;要玩家选的,由 peekRoute 给各章的开头
+  const ahead = peekRoute(state, bundle);
+  return ahead.length === 1 ? ahead[0]! : null;
+}
+
+/** 预取选路页上能去的各章的第一拍(ADR-095):停在选路页时、本章最后一拍播放时用,选好就能接上 */
+export function peekRoute(state: EngineState, bundle: PlayBundle): Array<{ shotId: string; beatIndex: number; videoUrl?: string; bgUrl?: string }> {
+  const line = state.storylineId ? findStoryline(bundle, state.storylineId) : undefined;
+  const view = line?.route ? routeView(state, bundle) : null;
+  if (!line || !view) return [];
+  return openStops(view).flatMap((s) => beatViewOf(bundle, entryOf(line, s.chapter)!, 0) ?? []);
 }
 
 function beatViewOf(
@@ -1066,6 +1255,16 @@ export function transition(state: EngineState, event: EngineEvent, bundle: PlayB
 
     case "CONTINUE":
       return continueFrom(state, bundle);
+
+    case "SELECT_CHAPTER": {
+      if (state.phase !== "route" || !state.storylineId) return { state, commands: [] };
+      const line = findStoryline(bundle, state.storylineId);
+      const view = routeView(state, bundle);
+      // 锁着的、去过的、没露面的都不可选:忽略事件,状态不变
+      if (!line || !view || !openStops(view).some((s) => s.chapter === event.chapter)) return { state, commands: [] };
+      const target = entryOf(line, event.chapter)!;
+      return enterShot(reachShot({ ...state, phase: "beat" }, bundle, target), bundle, line.id, target);
+    }
   }
 }
 
@@ -1093,7 +1292,7 @@ export function deserialize(save: SaveData, bundle: PlayBundle): StepResult | nu
     endingShot: save.endingShot,
     bgUrl: save.bgUrl,
     ...cleanInquiry(save, bundle),
-    ...(chapterIndexOf(bundle, save.farthestChapter) >= 0 ? { farthestChapter: save.farthestChapter } : {}),
+    ...cleanChapters(save, bundle),
     ...(save.phase === "recap" && save.recap ? { recap: { ...save.recap } } : {}),
   };
   // 完整性:引用的线/镜必须仍在 bundle 中
@@ -1126,7 +1325,25 @@ export function deserialize(save: SaveData, bundle: PlayBundle): StepResult | nu
       return { state, commands: [{ type: "END", endingShot: state.endingShot!, title: bundle.shots[state.endingShot!]?.title }] };
     case "recap":
       return resumeRecap(state, bundle);
+    case "route":
+      return resumeRoute(state, bundle);
+    default:
+      return null;
   }
+}
+
+/**
+ * 读档停在选路页:按现在的内容重算各章能不能去(条件照存档里的变量重新求值)。
+ * 路线改过、一章都去不了(或线已经没有路线)时,回到刚走完的那一幕的最后一拍,从那里照新内容往下走。
+ */
+function resumeRoute(state: EngineState, bundle: PlayBundle): StepResult | null {
+  const again = arriveAtRoute(state, bundle);
+  if (again) return again;
+  const shot = state.position ? bundle.shots[state.position.shot] : undefined;
+  if (!shot) return null;
+  const beatIndex = shot.beats.length - 1;
+  const back: EngineState = { ...state, phase: "beat", position: { shot: shot.id, beatIndex } };
+  return { state: back, commands: [renderBeat(back, bundle, shot, beatIndex)] };
 }
 
 /**
@@ -1137,6 +1354,10 @@ function resumeRecap(state: EngineState, bundle: PlayBundle): StepResult | null 
   const recap = state.recap;
   if (!recap) return null;
   const { recap: _r, ...rest } = state;
+  if (recap.route) {
+    const cmd = recapCommand(bundle, chapterIndexOf(bundle, recap.chapter), state, "route");
+    return cmd ? { state, commands: [cmd] } : resumeRoute(rest, bundle);
+  }
   if (recap.next) {
     if (!bundle.shots[recap.next] || !state.storylineId) return null;
     const cmd = recapCommand(bundle, chapterIndexOf(bundle, recap.chapter), state, "next", shotChapterIndex(bundle, recap.next));

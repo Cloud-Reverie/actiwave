@@ -5,8 +5,8 @@
  * - 回响(C7):结局里出场的人物与本线主角排前面,每人带设定与几段剧情片段;再列出走到这个结局的选法。
  * - 章节结算(ADR-064 E3):本章各幕(含选项改了哪些变量)、变量声明(本章改过的在前)、本章出场的人物。
  */
-import { MENTION_RE, displayVar, extractMentions } from "@actiwave/dsl";
-import type { PathRecord, PlayBundle, PlayShot } from "@actiwave/runtime-core";
+import { MENTION_RE, displayVar, extractMentions, routeHops } from "@actiwave/dsl";
+import type { OptionReach, PlayBundle, PlayShot } from "@actiwave/runtime-core";
 
 /** 按字(码点)截断并去首尾空白 */
 export function clip(text: string | undefined | null, max: number): string {
@@ -61,7 +61,14 @@ export function shotStages(bundle: PlayBundle): Map<string, ShotStage> {
     if (!had || STAGE_RANK[stage] < STAGE_RANK[had]) out.set(shot, stage);
   };
   for (const line of bundle.storylines) {
-    const { nodes, edges } = line.graph;
+    const { nodes } = line.graph;
+    // 有章节路线的线(ADR-095):本章结束的幕接到后面各章的开头
+    const nodeOf = new Map(nodes.flatMap((n) => (n.kind === "start" ? [] : [[n.shot, n.id] as const])));
+    const hops = [...routeHops(line.graph, line.route, (id) => bundle.shots[id])];
+    const edges = [
+      ...line.graph.edges.map((e) => ({ from: e.from, to: e.to })),
+      ...hops.flatMap(([from, to]) => to.map((t) => ({ from: nodeOf.get(from) ?? "", to: nodeOf.get(t) ?? "" }))),
+    ];
     const depth = new Map<string, number>();
     let frontier = nodes.filter((n) => n.kind === "start").map((n) => n.id);
     for (let d = 0; frontier.length > 0; d++) {
@@ -149,42 +156,30 @@ export interface KeyChoiceCandidate {
  */
 export function keyChoiceCandidates(
   bundle: PlayBundle,
-  paths: readonly PathRecord[],
+  reach: readonly OptionReach[],
   shotId: string,
   opts: { storyline?: string; limit?: number } = {},
 ): KeyChoiceCandidate[] {
   const limit = opts.limit ?? 12;
   const lines = new Set(endingLines(bundle, shotId, opts.storyline));
-  const relevant = paths.filter((p) => p.outcome === "ending" && p.storylineId && lines.has(p.storylineId));
-  const order: string[] = [];
+  const relevant = reach.filter((o) => lines.has(o.storylineId) && o.shot !== shotId);
   const byShot = new Map<string, { card: Set<string>; here: Set<string>; elsewhere: Map<string, Set<string>> }>();
-  for (const p of relevant) {
-    if (p.shot !== shotId) continue;
-    for (const c of p.choices) {
-      if (c.kind !== "option" || !c.shot || c.shot === shotId) continue;
-      let entry = byShot.get(c.shot);
-      if (!entry) {
-        entry = { card: new Set(), here: new Set(), elsewhere: new Map() };
-        byShot.set(c.shot, entry);
-        order.push(c.shot);
-      }
-      if (c.cardId) entry.card.add(c.cardId);
-      entry.here.add(c.label);
-    }
+  for (const o of relevant) {
+    if (!o.endings.includes(shotId)) continue;
+    let entry = byShot.get(o.shot);
+    if (!entry) byShot.set(o.shot, (entry = { card: new Set(), here: new Set(), elsewhere: new Map() }));
+    entry.card.add(o.cardId);
+    entry.here.add(o.label);
   }
-  for (const p of relevant) {
-    if (p.shot === shotId) continue;
-    const ending = (p.shot && bundle.shots[p.shot]?.title) || p.shot || "";
-    for (const c of p.choices) {
-      const entry = c.kind === "option" && c.shot ? byShot.get(c.shot) : undefined;
-      if (!entry || (c.cardId && !entry.card.has(c.cardId))) continue;
-      const set = entry.elsewhere.get(c.label) ?? new Set<string>();
-      set.add(ending);
-      entry.elsewhere.set(c.label, set);
-    }
+  for (const o of relevant) {
+    const entry = byShot.get(o.shot);
+    const others = o.endings.filter((e) => e !== shotId);
+    if (!entry?.card.has(o.cardId) || others.length === 0) continue;
+    const set = entry.elsewhere.get(o.label) ?? new Set<string>();
+    for (const e of others) set.add(bundle.shots[e]?.title || e);
+    entry.elsewhere.set(o.label, set);
   }
-  const out = order.map((shot): KeyChoiceCandidate => {
-    const e = byShot.get(shot)!;
+  const out = [...byShot].map(([shot, e]): KeyChoiceCandidate => {
     const elsewhere = [...e.elsewhere].map(([label, endings]) => ({ label, endings: [...endings] }));
     return {
       shot,

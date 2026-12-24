@@ -238,6 +238,11 @@ export function applyBundleLocalization(source: PlayBundle, translate: Translate
     l.graph.edges.forEach((edge, i) => {
       if (edge.label && keys[i]) edge.label = tr(keys[i]!, edge.label)?.trim() ?? edge.label;
     });
+    if (l.route?.title) l.route.title = tr(l10nKey.routeTitle(l.id), l.route.title)?.trim() ?? l.route.title;
+    for (const s of l.route?.stops ?? []) {
+      if (s.teaser) s.teaser = text(l10nKey.routeStop(l.id, s.chapter, "teaser"), s.teaser) ?? s.teaser;
+      if (s.lockedHint) s.lockedHint = text(l10nKey.routeStop(l.id, s.chapter, "hint"), s.lockedHint) ?? s.lockedHint;
+    }
   }
 
   // 各幕

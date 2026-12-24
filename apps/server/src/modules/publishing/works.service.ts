@@ -196,7 +196,7 @@ export class WorksService {
       }
       // 画卷背景(ADR-063 C9)随剧情线复制,资产 id 换成复制出的新资产
       for (const line of source.storylines) await tx.insert(cStoryboardMaps).values({ projectId, storylineSlug: transform.idOf(line.slug), title: line.title, doc: transform.rewrite(line.doc), version: 1,
-        ...(line.backdrop ? { backdrop: transform.rewrite(line.backdrop) } : {}) });
+        ...(line.backdrop ? { backdrop: transform.rewrite(line.backdrop) } : {}), ...(line.route ? { route: transform.rewrite(line.route) } : {}) });
       return { projectId };
     });
   }

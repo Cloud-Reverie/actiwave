@@ -3,7 +3,8 @@
  * 纯函数:API 保存路径与编辑器共用——不合法的内容进不了库,编辑器保存前红色提示。
  */
 import { displayVar, extractMentions } from "./types";
-import type { Chapter, Condition, EntityCard, Graph, Project, Shot, VariableDecl } from "./types";
+import type { Chapter, ChapterRoute, Condition, EntityCard, Graph, Project, Shot, Storyline, VariableDecl } from "./types";
+import { activeRoute, routeHops, type RouteShot } from "./route";
 
 export interface ValidationIssue {
   /** 出错位置:表名/节点 id/边 from→to 等人话 */
@@ -224,7 +225,6 @@ export function validateProject(project: Project): ValidationIssue[] {
   }
 
   // ---------- 6. 结局信息(ADR-063):关键选择所在分镜须在结局所在的某条剧情流里从开始可达 ----------
-  const gotosOf = (shotId: string) => (shotById.get(shotId)?.choices ?? []).flatMap((c) => c.options.flatMap((o) => (o.goto ? [o.goto] : [])));
   for (const shot of project.shots) {
     const hintShot = shot.ending?.hintShot;
     if (!hintShot) continue;
@@ -238,7 +238,7 @@ export function validateProject(project: Project): ValidationIssue[] {
       continue;
     }
     const lines = project.storylines.filter((l) => l.graph.nodes.some((n) => n.kind === "ending" && n.shot === shot.id));
-    if (lines.length > 0 && !lines.some((l) => reachableShots(l.graph, gotosOf).has(hintShot))) {
+    if (lines.length > 0 && !lines.some((l) => reachableShots(l.graph, lineGotos(l, shotById)).has(hintShot))) {
       issues.push({ at, message: `关键选择所在分镜 "${hintShot}" 在结局所在的剧情流里从开始走不到` });
     }
   }
@@ -252,7 +252,27 @@ export function validateProject(project: Project): ValidationIssue[] {
     }
   }
 
+  // ---------- 8. 章节路线(ADR-095):开启条件引用的变量(关着的路线不查;走不走得通见 routeProblems 与引擎的路线检查) ----------
+  for (const line of project.storylines) {
+    const route = activeRoute(line.route);
+    if (route) issues.push(...checkRouteConditions(route, vars, `storylines.${line.id}.route`));
+  }
+
   return issues;
+}
+
+function checkRouteConditions(route: ChapterRoute, vars: Map<string, VariableDecl>, at: string): ValidationIssue[] {
+  const issues: ValidationIssue[] = [];
+  for (const s of route.stops) {
+    if (!s.condition) continue;
+    walkCondition(s.condition, `${at}.stops.${s.chapter}`, (leaf, path) => checkVarRef(vars, issues, leaf.var!, leaf.value, leaf.op, path, leaf.entity));
+  }
+  return issues;
+}
+
+/** 保存章节路线时查的:开启条件引用的变量须已声明且类型相符(断头的连线、已删的章由 cleanRoute 去掉) */
+export function validateRoute(route: ChapterRoute, variables: VariableDecl[]): ValidationIssue[] {
+  return checkRouteConditions(route, new Map(variables.map((v) => [varKeyOf(v.entity, v.key), v])), "route");
 }
 
 /** 一个条件里引用的变量都已声明、比较值与算子和声明的类型相符(AI 起草的评语条件用,ADR-064 E3) */
@@ -310,8 +330,14 @@ function checkChapters(
 }
 
 /** 选择卡选项跳转目标(结构可达性用;不求条件) */
-function gotosIn(shot: Shot | undefined): string[] {
+function gotosIn(shot: RouteShot | undefined): string[] {
   return (shot?.choices ?? []).flatMap((c) => c.options.flatMap((o) => (o.goto ? [o.goto] : [])));
+}
+
+/** 一条线上从一幕能接着去哪几幕(图边之外的):选项跳转,加上章节路线从本章结束处接到的下几章开头 */
+export function lineGotos(line: Pick<Storyline, "graph" | "route">, shotById: ReadonlyMap<string, RouteShot>): (shotId: string) => string[] {
+  const hops = routeHops(line.graph, activeRoute(line.route), (id) => shotById.get(id));
+  return (id) => [...gotosIn(shotById.get(id)), ...(hops.get(id) ?? [])];
 }
 
 /**
@@ -322,11 +348,10 @@ function gotosIn(shot: Shot | undefined): string[] {
 export function chapterCoverageIssues(project: Project): ValidationIssue[] {
   if (!project.chapters?.length) return [];
   const shotById = new Map(project.shots.map((s) => [s.id, s]));
-  const gotosOf = (id: string) => gotosIn(shotById.get(id));
   const issues: ValidationIssue[] = [];
   const reported = new Set<string>();
   for (const line of project.storylines) {
-    for (const shotId of reachableShots(line.graph, gotosOf)) {
+    for (const shotId of reachableShots(line.graph, lineGotos(line, shotById))) {
       const shot = shotById.get(shotId);
       if (!shot || shot.chapter || reported.has(shotId)) continue;
       reported.add(shotId);
@@ -338,7 +363,7 @@ export function chapterCoverageIssues(project: Project): ValidationIssue[] {
 
 /**
  * 章节软警告(ADR-064 D6;不拦保存与发布):沿连线或选项跳转走向更靠前的章(倒叙)。
- * 倒叙回去不会再出那一章的结算,提醒创作者确认是有意为之。
+ * 倒叙回去不会再出那一章的结算,提醒创作者确认是有意为之。打开了章节路线的线不看:先后由玩家定,没有「更靠前」。
  */
 export function chapterWarnings(project: Project): ValidationIssue[] {
   const chapters = project.chapters ?? [];
@@ -362,6 +387,7 @@ export function chapterWarnings(project: Project): ValidationIssue[] {
     warnings.push({ at, message: `从${label(a)}连回${label(b)}(倒叙)——回去后不会再出那一章的结算,确认是有意为之` });
   };
   for (const line of project.storylines) {
+    if (activeRoute(line.route)) continue;
     const shotOfNode = new Map(line.graph.nodes.flatMap((n) => (n.kind === "start" ? [] : [[n.id, n.shot] as const])));
     for (const e of line.graph.edges) {
       const from = shotOfNode.get(e.from);

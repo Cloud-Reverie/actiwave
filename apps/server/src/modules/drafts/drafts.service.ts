@@ -7,7 +7,7 @@
 import { BadGatewayException, BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
 import { z, type ZodType } from "zod";
 import { Condition, ENDING_TONE_VALUES, entityProfileText, validateCondition, type EndingTone } from "@actiwave/dsl";
-import { enumeratePaths, normalizeCodexLabels, type PlayBundle, type PlayCodexLabels } from "@actiwave/runtime-core";
+import { analyzePaths, normalizeCodexLabels, type PlayBundle, type PlayCodexLabels } from "@actiwave/runtime-core";
 import { DRAFT_LIMITS, RECAP_DRAFT_QUOTES, type CodexEntryDraft, type CodexLabelsDraft, type EchoesDraft, type EndingHintDraft, type RecapDraft } from "@actiwave/api";
 import type { AuthUser } from "../../common/decorators/current-user.decorator";
 import { LlmService } from "../llm/llm.service";
@@ -138,7 +138,7 @@ export class DraftsService {
     const context = await this.llm.ownedProjectContext(user, projectId);
     const bundle = await this.projects.playdata(user, projectId);
     if (!endingLines(bundle, input.shot, input.storyline).length) throw new BadRequestException("这个分镜不是结局");
-    const candidates = keyChoiceCandidates(bundle, enumeratePaths(bundle).paths, input.shot, { storyline: input.storyline });
+    const candidates = keyChoiceCandidates(bundle, analyzePaths(bundle).optionReach, input.shot, { storyline: input.storyline });
     const data = await this.run(
       "ending.hint",
       {
@@ -176,7 +176,7 @@ export class DraftsService {
       .map((e) => ({ slug: e.slug, name: e.name, profile: entityProfileText(e), aliases: e.player?.aliases ?? [] }));
     const speakers = echoSpeakers(bundle, input.shot, characters, { storyline: input.storyline });
     if (!speakers.length) throw new BadRequestException("设定集里还没有人物,先建人物再起草回响");
-    const candidates = keyChoiceCandidates(bundle, enumeratePaths(bundle).paths, input.shot, { storyline: input.storyline });
+    const candidates = keyChoiceCandidates(bundle, analyzePaths(bundle).optionReach, input.shot, { storyline: input.storyline });
     const data = await this.run(
       "ending.echoes",
       {

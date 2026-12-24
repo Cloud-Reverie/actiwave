@@ -4,7 +4,7 @@ import {
   PROJECT_STATUS_VALUES,
   PROJECT_VISIBILITY_VALUES,
 } from "@actiwave/db/enums";
-import { Chapter, displayWidth, EntityId, EntityPlayer, Graph, MAX_CHAPTERS, ModelKey, ProjectLanguages, Shot as ShotT, ShotBoard, StorylineBackdrop, VariableDecl, type Graph as GraphT, type VariableDecl as VariableDeclT } from "@actiwave/dsl";
+import { Chapter, ChapterRoute, displayWidth, EntityId, EntityPlayer, Graph, MAX_CHAPTERS, ModelKey, ProjectLanguages, Shot as ShotT, ShotBoard, StorylineBackdrop, VariableDecl, type ChapterRoute as ChapterRouteT, type Graph as GraphT, type VariableDecl as VariableDeclT } from "@actiwave/dsl";
 import { CODEX_LABEL_MAX, GALLERY_SPOILER_VALUES, type PlayBundle, type PlayCodexLabels, type PlayGallery } from "@actiwave/runtime-core";
 import { ThemeSpecSchema } from "@actiwave/theme";
 // 只取类型:canvas-model 不进契约的运行时(壳前端经 @actiwave/api/client 打进导出 App,P-94)
@@ -252,6 +252,8 @@ export const ShotSummarySchema = z.object({
   beats: z.array(z.enum(BEAT_MEDIA_VALUES)).optional(),
   /** 选择卡张数(结局信息的关键选择分镜下拉,ADR-063)。分支图接口给,其他接口可缺省 */
   choices: z.number().int().nonnegative().optional(),
+  /** 选择卡的骨架(只有跳去哪一镜、是不是问询):章节路线用它判断哪一幕是本章结束(ADR-095)。分支图接口给,没有选择卡时缺省 */
+  cards: z.array(z.object({ options: z.array(z.object({ goto: z.string().optional(), revisit: z.boolean().optional() })) })).optional(),
   /** 所属章节(ADR-064);未分章时缺省 */
   chapter: z.string().optional(),
 });
@@ -285,6 +287,9 @@ export const ProjectGraphSchema: z.ZodType<ProjectGraph> = z.object({
   layout: GraphLayoutSchema.nullable(),
   version: z.number().int(),
   choiceLines: z.array(ChoiceLineSchema).default([]),
+  route: ChapterRoute.nullable().default(null),
+  routeVersion: z.number().int().default(0),
+  pictures: z.record(z.string(), z.string()).default({}),
 });
 export type ProjectGraph = {
   graph: GraphT | null;
@@ -292,6 +297,12 @@ export type ProjectGraph = {
   layout: GraphLayout | null;
   version: number;
   choiceLines: ChoiceLine[];
+  /** 章节路线(ADR-095);null = 从没打开过 */
+  route: ChapterRouteT | null;
+  /** 章节路线的乐观锁,与 version 各管各的 */
+  routeVersion: number;
+  /** 选路页、章节卷首图用到的图:资产 id → 地址(不可用的不在里面) */
+  pictures: Record<string, string>;
 };
 
 // ---------- 输入(画布编辑,ADR-016) ----------
@@ -302,6 +313,15 @@ export const GraphSaveSchema = z.object({
   baseVersion: z.number().int().min(0),
 });
 export type GraphSaveInput = z.infer<typeof GraphSaveSchema>;
+
+/** 章节路线保存(ADR-095):baseVersion = 读到的 routeVersion;route 为 null 时整份删掉 */
+export const RouteSaveSchema = z.object({
+  route: ChapterRoute.nullable(),
+  baseVersion: z.number().int().min(0),
+});
+export type RouteSaveInput = z.infer<typeof RouteSaveSchema>;
+export const RouteSavedSchema = z.object({ route: ChapterRoute.nullable(), routeVersion: z.number().int() });
+export type RouteSaved = z.infer<typeof RouteSavedSchema>;
 
 /** 快速创建分镜(画布"添加分镜节点"):服务端补全占位 beats 与场景引用 */
 export const ShotCreateSchema = z.object({
@@ -429,6 +449,24 @@ export const creatorProjectLayoutSaveEndpoint = defineEndpoint({
   response: z.object({ ok: z.boolean() }),
   successStatus: 200,
   extraErrors: { 404: "作品不存在(或尚未建图)" },
+});
+
+export const creatorProjectRouteSaveEndpoint = defineEndpoint({
+  method: "PUT",
+  path: "/api/creator/projects/{id}/graph/route",
+  summary: "保存章节路线(ADR-095;一条剧情线一份,乐观锁用 routeVersion;query.storyline 缺省 main)",
+  tag: "创作端",
+  auth: true,
+  params: { id: z.uuid() },
+  query: z.object({ storyline: z.string().max(64).optional() }),
+  body: RouteSaveSchema,
+  response: RouteSavedSchema,
+  successStatus: 200,
+  extraErrors: {
+    400: "条件用到没有的变量,或选路页的图不可用",
+    404: "作品或剧情流不存在(或不属于你)",
+    409: "路线已被其他会话修改(baseVersion 过期),请刷新后重试",
+  },
 });
 
 export const creatorShotCreateEndpoint = defineEndpoint({
@@ -1186,6 +1224,7 @@ export const creatorEndpoints: EndpointDef[] = [
   creatorProjectGraphEndpoint,
   creatorProjectGraphSaveEndpoint,
   creatorProjectLayoutSaveEndpoint,
+  creatorProjectRouteSaveEndpoint,
   creatorShotCreateEndpoint,
   creatorShotGetEndpoint,
   creatorGraphHistoryEndpoint,

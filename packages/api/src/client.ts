@@ -123,6 +123,7 @@ import {
   creatorProjectGraphEndpoint,
   creatorProjectGraphSaveEndpoint,
   creatorProjectLayoutSaveEndpoint,
+  creatorProjectRouteSaveEndpoint,
   creatorProjectListEndpoint,
   creatorProjectUpdateEndpoint,
   creatorShotCreateEndpoint,
@@ -221,6 +222,7 @@ import {
   CodexEntityInfoSchema,
   GraphHistoryItemSchema,
   GraphLayoutSchema,
+  RouteSavedSchema,
   ShotSummarySchema,
   ProjectDetailSchema, ProjectOverviewSchema, creatorProjectOverviewEndpoint, type ProjectOverview, WorkProgressSchema, workProgressEndpoint, workProgressMarkEndpoint, type WorkProgress, type WorkProgressMark, type ProjectListQuery,
   ProjectGraphSchema,
@@ -276,6 +278,8 @@ import {
   type ProjectSummary,
   type ProjectUpdateInput,
   type GraphLayout,
+  type RouteSaveInput,
+  type RouteSaved,
   type GraphSaveInput,
   type GraphHistoryItem,
   type ShotCreateInput,
@@ -680,6 +684,13 @@ export const api = {
       `${fillPath(creatorProjectLayoutSaveEndpoint.path, { id })}${storyline ? `?storyline=${encodeURIComponent(storyline)}` : ""}`,
       layout,
     ),
+  /** 保存章节路线(ADR-095;baseVersion 不匹配服务端 409) */
+  creatorSaveChapterRoute: (id: string, input: RouteSaveInput, storyline?: string): Promise<RouteSaved> =>
+    request(
+      "PUT",
+      `${fillPath(creatorProjectRouteSaveEndpoint.path, { id })}${storyline ? `?storyline=${encodeURIComponent(storyline)}` : ""}`,
+      input,
+    ).then((d) => RouteSavedSchema.parse(d)),
   /** 快速创建分镜(画布添加分镜节点;服务端补占位 beats/场景) */
   creatorCreateShot: (id: string, input: ShotCreateInput): Promise<ShotSummary> =>
     request("POST", fillPath(creatorShotCreateEndpoint.path, { id }), input).then((d) =>
