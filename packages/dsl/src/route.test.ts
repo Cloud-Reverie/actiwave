@@ -8,6 +8,7 @@ import {
   missedStops,
   routeCycles,
   routeEntries,
+  routeGraph,
   routeHops,
   stopProgress,
   type RouteShape,
@@ -108,6 +109,23 @@ describe("章节路线与分支图的接口", () => {
   it("路线带来的下一幕:本章结束 → 后面各章的开头", () => {
     expect([...routeHops(graph, voyage, shotOf)]).toEqual([["a2", ["b1", "d1"]], ["b1", ["c1"]], ["c1", ["e1"]], ["d1", ["e1"]]]);
     expect(routeHops(graph, undefined, shotOf).size).toBe(0);
+  });
+
+  it("画进分支图:接到下一章的连线换成通往后面各站的,带上开启条件;章内的、带守卫的不动", () => {
+    const trust = { var: "trust", op: "gte" as const, value: 2 };
+    const guard = { var: "seen", op: "eq" as const, value: true };
+    const g: Graph = { ...graph, edges: [...graph.edges, { from: "n_a2", to: "n_e1", guard }, { from: "n_a2", to: "n_c1" }] };
+    const gated = { ...voyage, stops: voyage.stops.map((s) => (s.chapter === "d" ? { ...s, condition: trust } : s)) };
+    const added = routeGraph(g, gated, shotOf).edges.filter((e) => !graph.edges.some((x) => x.from === e.from && x.to === e.to));
+    expect(added).toEqual([
+      { from: "n_a2", to: "n_e1", guard },
+      { from: "n_a2", to: "n_b1" },
+      { from: "n_a2", to: "n_d1", guard: trust },
+      { from: "n_b1", to: "n_c1" },
+      { from: "n_c1", to: "n_e1" },
+      { from: "n_d1", to: "n_e1" },
+    ]);
+    expect(routeGraph(g, undefined, shotOf)).toBe(g);
   });
 });
 

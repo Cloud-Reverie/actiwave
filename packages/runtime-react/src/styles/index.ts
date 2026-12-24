@@ -14,6 +14,7 @@ import { galleryStyles } from "./gallery";
 import { styleKit, type Styles } from "./kit";
 import { menuCompact, menuStyles } from "./menu";
 import { recapCompact, recapStyles } from "./recap";
+import { routeCompact, routeStyles } from "./route";
 import { selectCompact, selectStyles } from "./select";
 import { settingsCompact, settingsStyles } from "./settings";
 import { stageCompact, stageStyles } from "./stage";
@@ -25,7 +26,7 @@ export { mergeStyles, styleKit, type StyleKit, type Styles } from "./kit";
 export { SYSTEM_STYLES } from "./system";
 export { scriptLang, track, TrackingRules } from "./tracking";
 
-const PAGES = [baseStyles, titleStyles, menuStyles, stageStyles, subtitleStyles, choicesStyles, selectStyles, endStyles, recapStyles, galleryStyles, settingsStyles, codexStyles];
+const PAGES = [baseStyles, titleStyles, menuStyles, stageStyles, subtitleStyles, choicesStyles, selectStyles, endStyles, recapStyles, routeStyles, galleryStyles, settingsStyles, codexStyles];
 
 export function makePlayerStyles(t: PlayerTokens): Styles {
   const kit = styleKit(t);
@@ -41,6 +42,7 @@ export const compactOverrides: Styles = withLocaleTracking({
   ...selectCompact,
   ...endCompact,
   ...recapCompact,
+  ...routeCompact,
   ...settingsCompact,
   ...codexCompact,
 });

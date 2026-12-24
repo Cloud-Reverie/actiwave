@@ -8,11 +8,11 @@
  * - 本章结束:一幕走完没有下一幕(也不是结局),或者下一条连线无条件地接到另一章的开头。
  *   带守卫的连线、选项直接跳去别的章,是剧情自己决定的去向,照旧直接走过去,不出选路页。
  */
-import type { ChapterRoute, Graph, RouteStop } from "./types";
+import type { ChapterRoute, Condition, Graph, RouteStop } from "./types";
 
 /** 规则只看这几项:作品里的 ChapterRoute 与发布包里的路线都合这个形状 */
 export interface RouteShape {
-  stops: ReadonlyArray<{ chapter: string; entry?: string; open?: RouteStop["open"] }>;
+  stops: ReadonlyArray<{ chapter: string; entry?: string; open?: RouteStop["open"]; condition?: Condition }>;
   links: ReadonlyArray<{ from: string; to: string }>;
 }
 
@@ -254,6 +254,30 @@ export function routeHops(graph: Graph, route: RouteShape | undefined, shotOf: R
       (x.chapter ? (after.get(x.chapter) ?? []) : []).flatMap((c) => entries.get(c) ?? []),
     ]),
   );
+}
+
+/**
+ * 把路线画进分支图(ADR-095):本章结束那条接到下一章的连线,换成通往后面各站开头的连线,带上那一站的开启条件。
+ * 玩家的回廊、探索度按它遍历和排布;没有路线时就是原图
+ */
+export function routeGraph(graph: Graph, route: RouteShape | undefined, shotOf: RouteShotOf): Graph {
+  if (!route) return graph;
+  const entries = routeEntries(graph, route, shotOf);
+  const nodeOfShot = new Map(shotNodes(graph).map((n) => [n.shot, n.id]));
+  const conditionOf = new Map(route.stops.map((s) => [s.chapter, s.condition]));
+  const { after } = routeNeighbors(route);
+  const ending = new Set(chapterExits(graph, entries, shotOf).map((x) => x.node));
+  const chapterOfNode = new Map(shotNodes(graph).map((n) => [n.id, shotOf(n.shot)?.chapter]));
+  const entryNodes = new Set([...entries.values()].map((shot) => nodeOfShot.get(shot)!));
+  const edges = graph.edges.filter((e) => !(ending.has(e.from) && !e.guard && entryNodes.has(e.to) && chapterOfNode.get(e.from) !== chapterOfNode.get(e.to)));
+  for (const from of ending) {
+    for (const chapter of after.get(chapterOfNode.get(from) ?? "") ?? []) {
+      const to = nodeOfShot.get(entries.get(chapter) ?? "");
+      const guard = conditionOf.get(chapter);
+      if (to && !edges.some((e) => e.from === from && e.to === to)) edges.push({ from, to, ...(guard ? { guard } : {}) });
+    }
+  }
+  return { ...graph, edges };
 }
 
 // ---------- 建一条、收拾一条 ----------

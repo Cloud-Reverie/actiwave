@@ -22,6 +22,7 @@ import {
   displayWidth,
   extractMentions,
   MENTION_RE,
+  routeGraph,
   stopProgress,
   varKeyOf,
   SCHEMA_VERSION,
@@ -406,6 +407,8 @@ export interface RecapCommand {
   after: "next" | "route" | "ending";
   /** after=next:要进入的那一章 */
   nextChapter?: string;
+  /** after=route:走完这一章才新开的去处(原来就能去的还在时才列;全是新的就不用提) */
+  opened?: Array<{ chapter: string; title: string }>;
 }
 
 /**
@@ -711,6 +714,17 @@ function chapterIndexOf(bundle: PlayBundle, chapterId: string | undefined): numb
   return bundle.chapters.findIndex((c) => c.id === chapterId);
 }
 
+const PLAY_GRAPHS = new WeakMap<PlayStoryline, { shots: PlayBundle["shots"]; graph: PlayStoryline["graph"] }>();
+/** 一条线实际能怎么走的图(ADR-095):有路线时把选路页能去的下一章画成连线;没有路线时就是原图。回廊、探索度用它 */
+export function playGraph(bundle: PlayBundle, line: PlayStoryline): PlayStoryline["graph"] {
+  if (!line.route) return line.graph;
+  const known = PLAY_GRAPHS.get(line);
+  if (known?.shots === bundle.shots) return known.graph;
+  const graph = routeGraph(line.graph, line.route, (id) => bundle.shots[id]);
+  PLAY_GRAPHS.set(line, { shots: bundle.shots, graph });
+  return graph;
+}
+
 /** 分镜所在章的序号;没分章为 -1 */
 export function shotChapterIndex(bundle: PlayBundle, shotId: string): number {
   return chapterIndexOf(bundle, bundle.shots[shotId]?.chapter);
@@ -753,6 +767,7 @@ function settle(state: EngineState, bundle: PlayBundle, to: { next: string } | {
   const index = chapterToSettle(state, bundle);
   const cmd = "next" in to ? recapCommand(bundle, index, state, "next", shotChapterIndex(bundle, to.next)) : recapCommand(bundle, index, state, "route");
   if (!cmd) return null;
+  if ("route" in to) Object.assign(cmd, openedBy(state, bundle));
   const { pendingCardId: _p, ...rest } = state;
   return {
     state: { ...rest, phase: "recap", recap: { chapter: cmd.chapter, ...to }, settledChapters: [...(state.settledChapters ?? []), cmd.chapter] },
@@ -895,6 +910,17 @@ export function routeView(state: Pick<EngineState, "vars" | "storylineId" | "vis
       return title === undefined ? [] : [{ chapter: id, title }];
     }),
   };
+}
+
+/** 刚走完的这一章新开了哪几处(章节结算页上提一句);原来能去的一处都没有时不提 */
+function openedBy(state: EngineState, bundle: PlayBundle): Pick<RecapCommand, "opened"> {
+  const route = state.storylineId ? findStoryline(bundle, state.storylineId)?.route : undefined;
+  const view = routeView(state, bundle);
+  if (!route || !view) return {};
+  const before = stopProgress(route, new Set(view.walked.slice(0, -1).map((c) => c.chapter)));
+  const open = openStops(view);
+  const fresh = open.filter((s) => before.get(s.chapter)?.stage !== "ready");
+  return fresh.length > 0 && fresh.length < open.length ? { opened: fresh.map((s) => ({ chapter: s.chapter, title: s.title! })) } : {};
 }
 
 const openStops = (view: RouteCommand) => view.stops.filter((s) => s.state === "open");
@@ -1356,7 +1382,7 @@ function resumeRecap(state: EngineState, bundle: PlayBundle): StepResult | null 
   const { recap: _r, ...rest } = state;
   if (recap.route) {
     const cmd = recapCommand(bundle, chapterIndexOf(bundle, recap.chapter), state, "route");
-    return cmd ? { state, commands: [cmd] } : resumeRoute(rest, bundle);
+    return cmd ? { state, commands: [{ ...cmd, ...openedBy(state, bundle) }] } : resumeRoute(rest, bundle);
   }
   if (recap.next) {
     if (!bundle.shots[recap.next] || !state.storylineId) return null;

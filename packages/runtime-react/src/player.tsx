@@ -15,6 +15,7 @@ import {
   offersDubbingChoice,
   mergeProgress,
   newGame,
+  peekRoute,
   normalizeCodexLabels,
   normalizeGallery,
   pickContentLang,
@@ -31,6 +32,7 @@ import {
   type PlayEntity,
   type PlayProgress,
 } from "@actiwave/runtime-core";
+import { galleryPanorama } from "@actiwave/theme";
 import { endingsOf, exploration, resumeOf } from "./exploration";
 import { GalleryScreen } from "./gallery";
 import { createLocalStorageSaveStorage, type SaveStorage } from "./save";
@@ -51,7 +53,8 @@ import { useBundleFont } from "./fonts";
 import { telemetryOfStep, withContentLang, type PlayTelemetryEvent } from "./telemetry";
 import { screenOfPhase, viewOf, type Screen, type View } from "./view";
 import { RecapScreen } from "./screens/recap";
-import { chapterExploration, chapterNewCodex, recapQuoteViews } from "./recap";
+import { RouteScreen } from "./screens/route";
+import { chapterExploration, chapterNewCodex, lineNumbered, recapQuoteViews } from "./recap";
 
 /**
  * 凌波播放器(ADR-028):标题画面(封面+菜单)→ 开局选角(多线)→ AVG 游戏画面 → 结束画面;
@@ -95,7 +98,7 @@ type VarValue = EngineState["vars"][string];
 
 export interface PlayerDebugApi {
   state: EngineState | null;
-  /** 改一个变量(复合键,同 EngineState.vars);停在选择卡时按新值重新判定选项是否可选 */
+  /** 改一个变量(复合键,同 EngineState.vars);停在选择卡、选路页时按新值重新判定能不能选 */
   setVar: (key: string, value: VarValue) => void;
   /** 当前界面语言与内容语言(ADR-074):作品没有界面语言那一层时内容是原文;旧包没有语言信息时 contentLang 为 undefined */
   locale: PlayerLocale;
@@ -159,7 +162,7 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
   const lastChoiceShot = useRef<string | null>(null);
   /** 从哪个画面进的回廊(返回时回到那里) */
   const galleryFrom = useRef<Screen>("title");
-  // 埋点(ADR-062):宿主回调放进 ref,换回调不重建下面的 callback;选择卡出现的时刻用来算停留时长
+  // 埋点(ADR-062):宿主回调放进 ref,换回调不重建下面的 callback;选择卡、选路页出现的时刻用来算停留时长
   const telemetryRef = useRef(onTelemetry);
   telemetryRef.current = onTelemetry;
   // 事件记下当时显示的内容语言(ADR-074 第 5 期);只有原文的作品不带
@@ -177,9 +180,9 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
   const track = useCallback(
     (event: EngineEvent | null, commands: EngineCommand[], withShots = true) => {
       const now = typeof performance !== "undefined" ? performance.now() : Date.now();
-      const dwell = event?.type === "SELECT_OPTION" && choicesShownAt.current !== null ? now - choicesShownAt.current : undefined;
+      const dwell = (event?.type === "SELECT_OPTION" || event?.type === "SELECT_CHAPTER") && choicesShownAt.current !== null ? now - choicesShownAt.current : undefined;
       if (withShots) emit(telemetryOfStep(event, commands, dwell));
-      choicesShownAt.current = commands.some((c) => c.type === "SHOW_CHOICES") ? now : null;
+      choicesShownAt.current = commands.some((c) => c.type === "SHOW_CHOICES" || c.type === "SHOW_ROUTE") ? now : null;
     },
     [emit],
   );
@@ -271,8 +274,8 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
       if (!state) return;
       const next = transition(state, event, bundle);
       if (rewatch) {
-        // 回看:离开这一幕(走到结局、跨章出结算)即结束
-        if (next.state.phase === "ended" || next.state.phase === "recap" || next.state.position?.shot !== rewatch.shotId) endRewatch();
+        // 回看:离开这一幕(走到结局、跨章出结算、到选路页)即结束
+        if (screenOfPhase(next.state.phase) !== "game" || next.state.position?.shot !== rewatch.shotId) endRewatch();
         else {
           setState(next.state);
           setView(viewOf(next.commands));
@@ -283,7 +286,7 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
       record(state, event, next.state);
       track(event, next.commands);
       if (event.type === "SELECT_OPTION" && state.position) lastChoiceShot.current = state.position.shot;
-      // 结局、结算页是单独的画面;从结算页「下一章」回到游戏
+      // 结局、结算页、选路页是单独的画面;从结算页「下一章」、选路页挑好一章回到游戏
       if (next.state.phase !== state.phase) setScreen(screenOfPhase(next.state.phase));
     },
     [apply, bundle, endRewatch, record, rewatch, state, track],
@@ -293,7 +296,8 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
     (key: string, value: VarValue) => {
       if (!state || rewatch) return;
       const next: EngineState = { ...state, vars: { ...state.vars, [key]: value } };
-      if (next.phase === "choices") {
+      // 选择卡、选路页按新值重新判定能不能选
+      if (next.phase === "choices" || next.phase === "route") {
         const redrawn = deserialize(serialize(next), bundle);
         if (redrawn) {
           apply(redrawn);
@@ -529,17 +533,28 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
   const storylineId = state?.storylineId;
   const recapData = useMemo(() => {
     if (!recapCmd) return null;
+    const numbered = lineNumbered(bundle.storylines.find((l) => l.id === storylineId));
     const at = endingShot ? endingItems.findIndex((e) => e.shot === endingShot) : -1;
     return {
       quotes: recapQuoteViews(bundle, recapCmd.quotes),
       exploration: chapterExploration(bundle, progress, storylineId, recapCmd.chapter),
-      newCodex: chapterNewCodex(bundle, progress, recapCmd.index),
+      newCodex: chapterNewCodex(bundle, progress, recapCmd.index, !numbered),
+      numbered,
       ending:
         recapCmd.after === "ending" && endingShot
           ? { title: bundle.shots[endingShot]?.title ?? t.endingFallback, ...(endingItems.length > 1 && at >= 0 ? { no: at + 1 } : {}) }
           : undefined,
     };
   }, [recapCmd, bundle, progress, storylineId, endingShot, endingItems, t]);
+
+  /** 选路页上能去的各章第一拍：玩家在挑的时候先载好 */
+  const routeAhead = useMemo(() => (state?.phase === "route" ? peekRoute(state, bundle) : undefined), [state, bundle]);
+
+  /** 选路页的背景：这条线的画卷背景，没设时用纹样包全景 */
+  const routeBackdrop = useMemo(
+    () => (view?.kind === "route" ? galleryPanorama(bundle.storylines.find((l) => l.id === view.cmd.storylineId)?.backdrop, bundle.skin, false) : undefined),
+    [bundle, view],
+  );
 
   const gallery = (portrait: boolean) => (
     <GalleryScreen
@@ -620,7 +635,7 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
         />
       ) : null}
       {screen === "gallery" && galleryOn ? gallery(false) : null}
-      {screen === "game" && view && view.kind !== "recap" && !identity ? (
+      {screen === "game" && view && view.kind !== "recap" && view.kind !== "route" && !identity ? (
         <CodexLiveContext.Provider value={codexLive}>
         <GameScreen
           view={view}
@@ -699,6 +714,18 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
           voiceVolume={prefs.voiceVolume}
           muted={muted}
           onVoiceActive={setVoiceActive}
+        />
+      ) : null}
+      {screen === "route" && view?.kind === "route" ? (
+        <RouteScreen
+          cmd={view.cmd}
+          onPick={(chapter) => send({ type: "SELECT_CHAPTER", chapter })}
+          onGallery={galleryOn ? openGallery : undefined}
+          onSettings={() => setSettingsOpen(true)}
+          onMenu={() => setScreen("title")}
+          preload={routeAhead}
+          backdropUrl={routeBackdrop}
+          suspended={settingsOpen}
         />
       ) : null}
       {exitAsk && onExit ? (

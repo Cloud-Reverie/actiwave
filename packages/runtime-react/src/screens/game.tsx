@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { choiceIdle, idleAfterBeat, peekNextBeat, seenBeatKey, type EngineState, type PlayBundle, type PlayIdle, type SpriteView } from "@actiwave/runtime-core";
 import { useStrings } from "../i18n";
-import { chapterHeading, currentChapter } from "../recap";
+import { chapterHeading, currentChapter, lineNumbered } from "../recap";
 import { useS } from "../styles-context";
 import type { BeatTransition, GameView } from "../view";
 import { Ambience, useBreath } from "./ambience";
@@ -335,6 +335,7 @@ export function GameScreen({
   keyState.current = { clickable, onAdvance };
   const hint = paused ? t.paused : stalled || loadStuck ? t.tapToContinue : beatVideo && !videoDone && seenBefore ? t.seenSkip : clickable ? (autoPlay && cmd.type === "RENDER_BEAT" ? t.autoPlaying : t.tapToContinue) : beatVideo ? t.videoPlaying : "";
   const chapter = currentChapter(bundle, "shot" in cmd ? cmd.shot : undefined);
+  const numbered = lineNumbered(bundle.storylines.find((l) => l.id === engineState?.storylineId));
   return (
     <div style={{ ...s.layer, ...(clickable ? s.clickable : {}) }} onClick={clickable ? onAdvance : undefined}>
       <audio ref={voiceRef} playsInline />
@@ -408,7 +409,7 @@ export function GameScreen({
         {chapter ? (
           <span style={s.hudLeft}>
             <span style={s.hudChapter} data-hud-chapter="">
-              {chapterHeading(t, chapter.index, chapter.title)}
+              {chapterHeading(t, chapter.index, chapter.title, numbered)}
             </span>
             <span style={s.hint}>{hint}</span>
           </span>

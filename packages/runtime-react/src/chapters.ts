@@ -4,9 +4,10 @@
  * - 章节列表只列这条线上有幕的章，按章序。走过归它的任一幕的章、以及这条线开头的那一章能点开，其余「未解锁」。
  * - 分章画卷：本章、本线的子图重新排布。从别章（或开始点）进来的连线汇到一个开始点；
  *   连到别章的连线汇成卷尾出口，每个目标章一个，倒叙回前面的章也是出口。
+ * - 有章节路线的线（ADR-095）按 playGraph 看：选路页能去的下一章也是连线，走得到的幕、卷尾出口都算上。
  * - 画卷背景（ADR-064 D9、E7）：分章画卷先用本章的那一套，本章没设再用本线的；横竖版取法同剧情线。
  */
-import { shotChapterIndex, type PlayBundle, type PlayProgress, type PlayStoryline, type RecapRecord } from "@actiwave/runtime-core";
+import { playGraph, shotChapterIndex, type PlayBundle, type PlayProgress, type PlayStoryline, type RecapRecord } from "@actiwave/runtime-core";
 import { isBackdropUrl } from "@actiwave/theme";
 import { autoLayout, reachFrom, reachableShots, stableEdgeKeys, type ChoiceEdge, type LayoutMap } from "@actiwave/story-map";
 import { chapterExploration, type ChapterExploration } from "./recap";
@@ -21,7 +22,8 @@ const isScene = (n: GraphNode): n is SceneNode => n.kind === "shot" || n.kind ==
 /** 这条线按章分卷：作品有章节，且这条线从开始走得到的幕都归了章 */
 export function lineChaptered(bundle: PlayBundle, line: PlayStoryline): boolean {
   if (!bundle.chapters?.length) return false;
-  const reach = reachableShots(line.graph, choiceEdgesOf(bundle, line.graph).edges);
+  const graph = playGraph(bundle, line);
+  const reach = reachableShots(graph, choiceEdgesOf(bundle, graph).edges);
   if (reach.size === 0) return false;
   for (const id of reach) if (shotChapterIndex(bundle, id) < 0) return false;
   return true;
@@ -93,10 +95,11 @@ export const chapterPercent = (c: Pick<ChapterCard, "exploration" | "reached">):
 /** 章节列表：这条线上有幕的章，按章序 */
 export function lineChapters(bundle: PlayBundle, line: PlayStoryline, progress: Pick<PlayProgress, "visitedShots" | "choices" | "recaps">, currentShot?: string): ChapterCard[] {
   const chapters = bundle.chapters ?? [];
-  const byNode = nodeChapters(bundle, line.graph);
-  const reach = reachableShots(line.graph, choiceEdgesOf(bundle, line.graph).edges);
-  const order = bfsOrder(bundle, line.graph);
-  const nodes = new Map(line.graph.nodes.map((n) => [n.id, n]));
+  const graph = playGraph(bundle, line);
+  const byNode = nodeChapters(bundle, graph);
+  const reach = reachableShots(graph, choiceEdgesOf(bundle, graph).edges);
+  const order = bfsOrder(bundle, graph);
+  const nodes = new Map(graph.nodes.map((n) => [n.id, n]));
   const visited = new Set(progress.visitedShots);
   const present = new Set<number>();
   for (const [id, index] of byNode) if (reach.has((nodes.get(id) as SceneNode).shot)) present.add(index);
@@ -155,7 +158,7 @@ export const EXIT_PREFIX = "exit:";
 
 /** 本章、本线的子图；open 判断目标章能不能点开（与章节列表一致） */
 export function chapterScroll(bundle: PlayBundle, line: PlayStoryline, chapterIndex: number, open: (index: number) => boolean): ChapterScroll {
-  const { graph } = line;
+  const graph = playGraph(bundle, line);
   const byNode = nodeChapters(bundle, graph);
   const inside = (id: string) => byNode.get(id) === chapterIndex;
   const startId = graph.nodes.find((n) => n.kind === "start")?.id ?? "start";
@@ -227,8 +230,9 @@ export interface LineSummary {
 
 /** 章节列表底部：这条线的探索与章节进度 */
 export function lineSummary(bundle: PlayBundle, line: PlayStoryline, progress: Pick<PlayProgress, "visitedShots" | "endings">, cards: ChapterCard[]): LineSummary {
-  const reach = reachableShots(line.graph, choiceEdgesOf(bundle, line.graph).edges);
-  const endings = new Set(line.graph.nodes.flatMap((n) => (n.kind === "ending" ? [n.shot] : [])));
+  const graph = playGraph(bundle, line);
+  const reach = reachableShots(graph, choiceEdgesOf(bundle, graph).edges);
+  const endings = new Set(graph.nodes.flatMap((n) => (n.kind === "ending" ? [n.shot] : [])));
   const visited = new Set(progress.visitedShots);
   const reached = new Set(progress.endings.map((e) => e.shot));
   let done = 0;

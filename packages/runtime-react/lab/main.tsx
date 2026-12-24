@@ -4,6 +4,7 @@ import { PLAYER_SLOTS, freezePlayerSkin, getOrnament, getPreset, markPlayerReady
 import { ActiwavePlayer, type SaveStorage } from "../src";
 import { EXTREME_THEME, labBundle } from "./fixture";
 import { withLabEnglish } from "./fixture-en";
+import { labRouteBundle } from "./fixture-route";
 import { GraphicsSheet } from "./sheet";
 
 /**
@@ -36,6 +37,8 @@ import { GraphicsSheet } from "./sheet";
  * - titleimg=<地址>：作品标题图（ADR-073），主菜单画图不写字
  * - keep=1：存档存进 sessionStorage，玩几拍后刷新，主菜单显示「继续」与「上次停在」
  * - progress=some：进度里预先走过 s1 并达成结局 endA（主菜单的探索度、结局菱形与计数有内容）
+ * - route=1：换成章节路线的示例作品（ADR-095，fixture-route.ts）：走完一章选下一章；routetitle 换选路页标题，
+ *   pics=<目录> 换成那个目录里的图片（对设计稿用）
  * 存档只放内存，每次打开都是全新开局。
  */
 const params = new URLSearchParams(location.search);
@@ -82,7 +85,7 @@ function memoryStorage(): SaveStorage {
   };
 }
 
-const base = labBundle({ theme, spoiler, cast: params.get("cast") === "1", endingInfo: params.get("ending") === "info", codex, codexLabels: params.get("labels") === "1", echoes: params.get("echo") === "1", idle: params.get("idle") === "1" ? 1 : params.get("idle") === "2" ? 2 : undefined, lineBackdrop: params.get("backdrop") === "line", chapterBackdrop: params.get("backdrop") === "chapter", recap: params.get("recap") === "voice" ? "voice" : params.get("recap") === "text" ? "text" : undefined, nameCard: params.get("namecard") === "1", video: (["ok", "broken", "hung"] as const).find((v) => v === params.get("video")) });
+const base = params.get("route") ? labRouteBundle({ theme, pics: params.get("pics") ?? undefined, title: params.get("routetitle") ?? undefined }) : labBundle({ theme, spoiler, cast: params.get("cast") === "1", endingInfo: params.get("ending") === "info", codex, codexLabels: params.get("labels") === "1", echoes: params.get("echo") === "1", idle: params.get("idle") === "1" ? 1 : params.get("idle") === "2" ? 2 : undefined, lineBackdrop: params.get("backdrop") === "line", chapterBackdrop: params.get("backdrop") === "chapter", recap: params.get("recap") === "voice" ? "voice" : params.get("recap") === "text" ? "text" : undefined, nameCard: params.get("namecard") === "1", video: (["ok", "broken", "hung"] as const).find((v) => v === params.get("video")) });
 /** 纹样包全景：试衣间把 packages/theme/assets 当静态目录（vite publicDir），地址形如 /<包>/<版本>/<相对路径>；真实发布包里是对象存储地址 */
 function labSkin(spec: ThemeSpec) {
   const normalized = normalizeTheme(spec);

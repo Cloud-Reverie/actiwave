@@ -18,6 +18,14 @@ describe("telemetryOfStep", () => {
     expect(telemetryOfStep({ type: "ADVANCE" }, [{ type: "END", endingShot: "e1" }])).toEqual([{ type: "ending", key: "e1" }]);
   });
 
+  it("在选路页挑了一章:记章节与停留时长,随后进入的分镜照记;去不了的不记", () => {
+    expect(telemetryOfStep({ type: "SELECT_CHAPTER", chapter: "ch-d" }, [beat("d1", 0)], 900)).toEqual([
+      { type: "chapter", key: "ch-d", ms: 900 },
+      { type: "shot", key: "d1" },
+    ]);
+    expect(telemetryOfStep({ type: "SELECT_CHAPTER", chapter: "ch-x" }, [])).toEqual([]);
+  });
+
   it("没有停留时长时不带 ms", () => {
     expect(telemetryOfStep({ type: "SELECT_OPTION", optionId: "o1" }, [])).toEqual([{ type: "choice", key: "o1" }]);
   });

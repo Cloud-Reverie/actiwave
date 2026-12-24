@@ -4,7 +4,7 @@
  * - 分子：进入过的分镜与分母的交集。
  * 「幕」不含结局，结局单独计数；剧情线以走过它的连线或在它上面留下回放点为「走过」。
  */
-import type { PlayBundle, PlayProgress } from "@actiwave/runtime-core";
+import { playGraph, type PlayBundle, type PlayProgress } from "@actiwave/runtime-core";
 import { reachableShots } from "@actiwave/story-map";
 import { choiceEdgesOf } from "./story";
 
@@ -23,7 +23,8 @@ export function exploration(progress: PlayProgress, bundle: PlayBundle): Explora
   const reach = new Set<string>();
   const endings = new Set<string>();
   for (const line of bundle.storylines) {
-    const shots = reachableShots(line.graph, choiceEdgesOf(bundle, line.graph).edges);
+    const graph = playGraph(bundle, line);
+    const shots = reachableShots(graph, choiceEdgesOf(bundle, graph).edges);
     for (const id of shots) reach.add(id);
     for (const n of line.graph.nodes) if (n.kind === "ending" && shots.has(n.shot)) endings.add(n.shot);
   }

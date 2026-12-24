@@ -118,6 +118,15 @@ describe("章节路线(ADR-095)", () => {
     expect(at.state.vars[varKeyOf(undefined, "trust")]).toBe(2);
   });
 
+  it("结算页提一句新开的去处:原来能去的还在时才提,读档回来一样", () => {
+    const base = bundle();
+    const b: PlayBundle = { ...base, chapters: base.chapters!.map((c) => ({ ...c, recap: { event: c.id, quotes: [] } })) };
+    const steps = play(b, [A, A, C, go("d"), A]);
+    expect(steps[2]!.commands[0]).not.toHaveProperty("opened");
+    expect(last(steps).commands[0]).toMatchObject({ type: "SHOW_RECAP", chapter: "d", after: "route", opened: [{ chapter: "e", title: "亚特兰蒂斯" }] });
+    expect(deserialize(serialize(last(steps).state), b)!.commands).toEqual(last(steps).commands);
+  });
+
   it("完全不显示的特殊章节:条件没到时不下发,也不会因为它停在选路页;提醒里只算处数", () => {
     const route = voyage();
     route.stops[4] = { ...route.stops[4]!, lockedDisplay: "hide" };

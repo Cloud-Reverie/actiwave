@@ -1,12 +1,14 @@
 "use client";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import type { DubbingMode } from "@actiwave/runtime-core";
 import type { PlayerLocale } from "../i18n";
 import { useStrings } from "../i18n";
 import type { PlayerPrefs } from "../prefs";
 import { useIsPreview } from "../layout";
+import type { Styles } from "../styles";
 import { useS } from "../styles-context";
 import { PlayerButton } from "./button";
+import { useOptionKeys } from "./keys";
 import { BitmapRange, ChipButton, useChipArt, useSliderArt } from "./pack-art";
 import { PlayerPanel } from "./panel";
 import { useScreenLayout, type LayoutRegistry } from "./registry";
@@ -128,14 +130,20 @@ function ClassicSettings({ prefs, locale, offerDubbing, onChange, onClose }: Set
 }
 
 /**
- * 退出确认（B1）：游戏中点关闭时先问一句；存档每拍自动写，所以只是提醒进度还在。
- * 不分版式，底板随 player.panel。Esc、点面板外都等于「继续游戏」。
+ * 问一句再做的面板：退出确认、选路页「去了就不能回头」共用。不分版式，底板随 player.panel。
+ * 打开时聚焦第一个按钮；Esc、点面板外都等于取消。
  */
-export function ExitConfirm({ onConfirm, onCancel }: { onConfirm: () => void; onCancel: () => void }) {
+export function ConfirmDialog({ title, actions, onCancel, children }: {
+  title: string;
+  actions: { key: string; label: string; run: () => void; primary?: boolean }[];
+  onCancel: () => void;
+  children: (p: Styles) => ReactNode;
+}) {
   const s = useS();
-  const t = useStrings();
   const panel = useRef<HTMLElement | null>(null);
+  const buttons = useRef<HTMLDivElement | null>(null);
   const preview = useIsPreview();
+  useOptionKeys(buttons);
   useEffect(() => {
     if (!preview) panel.current?.querySelector<HTMLElement>("button")?.focus();
   }, [preview]);
@@ -155,7 +163,7 @@ export function ExitConfirm({ onConfirm, onCancel }: { onConfirm: () => void; on
         ref={panel}
         role="alertdialog"
         aria-modal="true"
-        aria-label={t.exitConfirm}
+        aria-label={title}
         style={s.confirmPanel}
         glassStyle={s.settingsGlass}
         bodyStyle={s.confirmBody}
@@ -163,20 +171,36 @@ export function ExitConfirm({ onConfirm, onCancel }: { onConfirm: () => void; on
       >
         {(p) => (
           <>
-            <h2 style={p.confirmTitle}>{t.exitConfirm}</h2>
-            <p style={p.confirmNote}>{t.exitConfirmNote}</p>
-            <div style={p.confirmActions}>
-              <PlayerButton state="primary" roundedStyle={{ ...p.menuBtn, ...p.primaryBtn, ...p.confirmBtn }} shapedStyle={p.sealBtn!} onClick={onCancel}>
-                {t.keepPlaying}
-              </PlayerButton>
-              <PlayerButton state="normal" roundedStyle={{ ...p.menuBtn, ...p.confirmBtn }} shapedStyle={p.sealBtn!} onClick={onConfirm}>
-                {t.exit}
-              </PlayerButton>
+            <h2 style={p.confirmTitle}>{title}</h2>
+            {children(p)}
+            <div ref={buttons} style={p.confirmActions}>
+              {actions.map((a) => (
+                <PlayerButton key={a.key} state={a.primary ? "primary" : "normal"} roundedStyle={{ ...p.menuBtn, ...(a.primary ? p.primaryBtn : null), ...p.confirmBtn }} shapedStyle={p.sealBtn!} data-confirm={a.key} onClick={a.run}>
+                  {a.label}
+                </PlayerButton>
+              ))}
             </div>
           </>
         )}
       </PlayerPanel>
     </div>
+  );
+}
+
+/** 退出确认（B1）：游戏中点关闭时先问一句；存档每拍自动写，所以只是提醒进度还在 */
+export function ExitConfirm({ onConfirm, onCancel }: { onConfirm: () => void; onCancel: () => void }) {
+  const t = useStrings();
+  return (
+    <ConfirmDialog
+      title={t.exitConfirm}
+      onCancel={onCancel}
+      actions={[
+        { key: "stay", label: t.keepPlaying, run: onCancel, primary: true },
+        { key: "exit", label: t.exit, run: onConfirm },
+      ]}
+    >
+      {(p) => <p style={p.confirmNote}>{t.exitConfirmNote}</p>}
+    </ConfirmDialog>
   );
 }
 

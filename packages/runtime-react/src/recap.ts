@@ -7,11 +7,13 @@ import {
   beatCodexRefs,
   codexEnabled,
   codexMatcher,
+  playGraph,
   shotChapterIndex,
   type EchoView,
   type PlayBundle,
   type PlayEntity,
   type PlayProgress,
+  type PlayStoryline,
   type RecapCommand,
 } from "@actiwave/runtime-core";
 import { reachableShots } from "@actiwave/story-map";
@@ -39,7 +41,8 @@ export interface ChapterExploration {
 export function chapterExploration(bundle: PlayBundle, progress: Pick<PlayProgress, "visitedShots" | "choices">, storylineId: string | undefined, chapterId: string): ChapterExploration | null {
   const line = bundle.storylines.find((l) => l.id === storylineId);
   if (!line) return null;
-  const reach = reachableShots(line.graph, choiceEdgesOf(bundle, line.graph).edges);
+  const graph = playGraph(bundle, line);
+  const reach = reachableShots(graph, choiceEdgesOf(bundle, graph).edges);
   const endings = new Set(line.graph.nodes.flatMap((n) => (n.kind === "ending" ? [n.shot] : [])));
   const visited = new Set(progress.visitedShots);
   const chosen = new Set(progress.choices);
@@ -57,8 +60,11 @@ export function chapterExploration(bundle: PlayBundle, progress: Pick<PlayProgre
   return total ? { visited: seen, total, untried } : null;
 }
 
-/** 新收入图鉴：已收录（看过的拍里在场或被提到）的条目中，最早一次收录所在章就是这一章的；按设定集顺序 */
-export function chapterNewCodex(bundle: PlayBundle, progress: Pick<PlayProgress, "seenBeats">, chapterIndex: number): PlayEntity[] {
+/**
+ * 新收入图鉴：已收录（看过的拍里在场或被提到）的条目中，最早一次收录所在章就是这一章的；按设定集顺序。
+ * 「最早」按章序；章节由玩家自己选先后的线（ADR-095）没有固定章序，byPlay 时按看到的先后（seenBeats 就是按先后记的）
+ */
+export function chapterNewCodex(bundle: PlayBundle, progress: Pick<PlayProgress, "seenBeats">, chapterIndex: number, byPlay = false): PlayEntity[] {
   if (chapterIndex < 0 || !codexEnabled(bundle)) return [];
   const visible = new Set(bundle.codex.filter((e) => e.player?.visible).map((e) => e.id));
   const match = codexMatcher(bundle.codex);
@@ -72,7 +78,7 @@ export function chapterNewCodex(bundle: PlayBundle, progress: Pick<PlayProgress,
     for (const id of [...refs.present, ...refs.mentioned]) {
       if (!visible.has(id)) continue;
       const cur = first.get(id);
-      if (cur === undefined || at < cur) first.set(id, at);
+      if (cur === undefined || (!byPlay && at < cur)) first.set(id, at);
     }
   }
   return bundle.codex.filter((e) => first.get(e.id) === chapterIndex);
@@ -92,9 +98,12 @@ export function chapterNo(t: PlayerStrings, index: number): string {
   return t.chapterNo.replace("{n}", t.lang === "zh" ? zhNumber(index + 1) : String(index + 1));
 }
 
-/** 顶栏与结算页标题：「第一章　灯市」「Chapter 1 · Lantern Market」 */
-export function chapterHeading(t: PlayerStrings, index: number, title: string): string {
-  return `${chapterNo(t, index)}${t.lang === "zh" ? "　" : " · "}${title}`;
+/** 这条线的章节编不编号：有章节路线时先后由玩家定，「第几章」对不上，只写章名（ADR-095） */
+export const lineNumbered = (line: Pick<PlayStoryline, "route"> | undefined): boolean => !line?.route;
+
+/** 顶栏与结算页标题：「第一章　灯市」「Chapter 1 · Lantern Market」；不编号时只有章名 */
+export function chapterHeading(t: PlayerStrings, index: number, title: string, numbered = true): string {
+  return !numbered ? title : `${chapterNo(t, index)}${t.lang === "zh" ? "　" : " · "}${title}`;
 }
 
 /** 当前分镜所在章（顶栏章名）；作品没有章节、分镜没分章时为 null */
