@@ -239,6 +239,9 @@ export function applyBundleLocalization(source: PlayBundle, translate: Translate
       if (edge.label && keys[i]) edge.label = tr(keys[i]!, edge.label)?.trim() ?? edge.label;
     });
     if (l.route?.title) l.route.title = tr(l10nKey.routeTitle(l.id), l.route.title)?.trim() ?? l.route.title;
+    const map = l.route?.map;
+    if (map?.here) map.here = tr(l10nKey.routeMap(l.id, "here"), map.here)?.trim() ?? map.here;
+    if (map?.aside) map.aside = tr(l10nKey.routeMap(l.id, "aside"), map.aside)?.trim() ?? map.aside;
     for (const s of l.route?.stops ?? []) {
       if (s.teaser) s.teaser = text(l10nKey.routeStop(l.id, s.chapter, "teaser"), s.teaser) ?? s.teaser;
       if (s.lockedHint) s.lockedHint = text(l10nKey.routeStop(l.id, s.chapter, "hint"), s.lockedHint) ?? s.lockedHint;

@@ -34,6 +34,8 @@ import {
   type Condition,
   type DialogueLine,
   type Graph,
+  type MapSpot,
+  type RouteMap,
   type ShotEnding,
   type VarEffect,
   type VarValue,
@@ -230,11 +232,20 @@ export interface PlayRouteStop {
   lockedHint?: string;
   teaser?: string;
   pictureUrl?: string;
+  /** 地图上的位置;没有 = 收在角落 */
+  spot?: MapSpot;
 }
 
-/** 章节路线的运行时视图(ADR-095) */
+/** 地图式选路页的底图与标注;pictureUrl 缺省时用播放器主题自带的地图 */
+export interface PlayRouteMap extends Omit<RouteMap, "picture"> {
+  pictureUrl?: string;
+}
+
+/** 章节路线的运行时视图(ADR-095);map 有 = 选路页画成地图,没有 = 卡片;warn=false 时去了会错过别处也不提醒 */
 export interface PlayRoute {
   title?: string;
+  map?: PlayRouteMap;
+  warn?: false;
   stops: PlayRouteStop[];
   links: Array<{ from: string; to: string }>;
 }
@@ -427,6 +438,8 @@ export interface RouteStopView {
   short?: number;
   /** open:去了这里会再错过的章(「不能回头」的提醒);hidden 是其中玩家还不知道的处数 */
   closes?: { chapters: string[]; hidden: number };
+  /** 地图上的位置;没有 = 收在角落 */
+  spot?: MapSpot;
 }
 
 /** 选路页(ADR-095):玩家走完一章,挑下一章 */
@@ -437,6 +450,8 @@ export interface RouteCommand {
   from?: string;
   /** 作者写的标题;没写时由播放器按界面语言给 */
   title?: string;
+  /** 有 = 画成地图 */
+  map?: PlayRouteMap;
   stops: RouteStopView[];
   /** 本局去过的章,按先后 */
   walked: Array<{ chapter: string; title: string }>;
@@ -478,6 +493,8 @@ export interface EngineState {
   visitedChapters?: string[];
   /** 本局已经结算过的章(每章一局只结算一次) */
   settledChapters?: string[];
+  /** 这一局的编号(播放器开局时给;走过的路线按它分局记,见 voyage.ts)。旧存档没有 */
+  run?: string;
   /**
    * phase=recap 时:正在结算的章;next 是确认后要进入的分镜,route = 确认后到选路页,
    * 两样都没有 = 结局之后的结算(endingShot 指向结局)
@@ -689,17 +706,18 @@ function emptyState(bundle: PlayBundle): EngineState {
   return { schemaVersion: 1, vars: initVars(bundle), position: null, phase: "beat" };
 }
 
-/** 开始游戏(标题画面点「开始游戏」):有选角卡先弹选角(单主角照弹,ADR-039),无选角卡直接进第一条线 */
-export function newGame(bundle: PlayBundle): StepResult {
+/** 开始游戏(标题画面点「开始游戏」):有选角卡先弹选角(单主角照弹,ADR-039),无选角卡直接进第一条线;run 是这一局的编号 */
+export function newGame(bundle: PlayBundle, run?: string): StepResult {
+  const empty: EngineState = { ...emptyState(bundle), ...(run ? { run } : {}) };
   if (bundle.storylines.length === 0) throw new Error("bundle 无剧情流,无法开始");
   if (bundle.selection) {
-    const state: EngineState = { ...emptyState(bundle), phase: "select_storyline" };
+    const state: EngineState = { ...empty, phase: "select_storyline" };
     return {
       state,
       commands: [{ type: "SELECT_STORYLINE", prompt: bundle.selection.prompt, candidates: bundle.selection.candidates }],
     };
   }
-  return enterStoryline(emptyState(bundle), bundle, bundle.storylines[0]!.id);
+  return enterStoryline(empty, bundle, bundle.storylines[0]!.id);
 }
 
 function findStoryline(bundle: PlayBundle, id: string): PlayStoryline | undefined {
@@ -878,10 +896,11 @@ export function routeView(state: Pick<EngineState, "vars" | "storylineId" | "vis
     const title = titleOf(s.chapter);
     const at = progress.get(s.chapter);
     if (title === undefined || !at) return [];
-    if (at.stage === "ahead") return [{ chapter: s.chapter, state: "ahead" }];
+    const spot = route.map && s.spot ? { spot: s.spot } : {};
+    if (at.stage === "ahead") return [{ chapter: s.chapter, state: "ahead", ...spot }];
     const coverUrl = bundle.chapters?.[chapterIndexOf(bundle, s.chapter)]?.coverUrl;
     const pictureUrl = s.pictureUrl ?? coverUrl ?? (s.entry ? bundle.shots[s.entry]?.thumbUrl : undefined);
-    const base = { chapter: s.chapter, title, ...(s.teaser ? { teaser: s.teaser } : {}), ...(pictureUrl ? { pictureUrl } : {}) };
+    const base = { chapter: s.chapter, title, ...(s.teaser ? { teaser: s.teaser } : {}), ...(pictureUrl ? { pictureUrl } : {}), ...spot };
     if (at.stage === "visited" || at.stage === "missed") return [{ ...base, state: at.stage }];
     // 没定下从哪一幕开始的章去不了(草稿;发布时拦下)
     if (at.stage === "ready" && s.entry && bundle.shots[s.entry] && (!s.condition || evalCondition(s.condition, state.vars))) return [{ ...base, state: "open" }];
@@ -892,7 +911,7 @@ export function routeView(state: Pick<EngineState, "vars" | "storylineId" | "vis
   // 去了会再错过哪几章:玩家看得到名字的才点名,别的只说处数
   const known = new Set(stops.filter((s) => s.state !== "ahead").map((s) => s.chapter));
   for (const s of stops) {
-    if (s.state !== "open") continue;
+    if (s.state !== "open" || route.warn === false) continue;
     const closing = closedByGoing(route, visited, s.chapter).filter((c) => titleOf(c) !== undefined);
     if (closing.length === 0) continue;
     const named = closing.filter((c) => known.has(c));
@@ -904,6 +923,7 @@ export function routeView(state: Pick<EngineState, "vars" | "storylineId" | "vis
     storylineId: line.id,
     ...(from ? { from } : {}),
     ...(route.title?.trim() ? { title: route.title.trim() } : {}),
+    ...(route.map ? { map: route.map } : {}),
     stops,
     walked: walked.flatMap((id) => {
       const title = titleOf(id);
@@ -1321,6 +1341,7 @@ export function deserialize(save: SaveData, bundle: PlayBundle): StepResult | nu
     bgUrl: save.bgUrl,
     ...cleanInquiry(save, bundle),
     ...cleanChapters(save, bundle),
+    ...(typeof save.run === "string" ? { run: save.run } : {}),
     ...(save.phase === "recap" && save.recap ? { recap: { ...save.recap } } : {}),
   };
   // 完整性:引用的线/镜必须仍在 bundle 中

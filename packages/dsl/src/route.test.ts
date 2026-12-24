@@ -10,6 +10,7 @@ import {
   routeEntries,
   routeGraph,
   routeHops,
+  routePictures,
   stopProgress,
   type RouteShape,
   type RouteShot,
@@ -170,6 +171,13 @@ describe("第一次打开与收拾", () => {
       stops: [{ chapter: "a" }, { chapter: "b", entry: "c1", teaser: "一句" }, { chapter: "gone" }],
       links: [{ from: "a", to: "b" }, { from: "a", to: "b" }, { from: "b", to: "gone" }, { from: "a", to: "a" }],
     };
+    const mapped: ChapterRoute = {
+      ...dirty,
+      look: "map",
+      map: { here: "这里", picture: { assetId: "m1" }, legs: [{ from: "a", to: "b", via: [{ x: 0.5, y: 0.2 }] }, { from: "b", to: "a", via: [{ x: 0.1, y: 0.1 }] }, { from: "a", to: "gone", via: [{ x: 0, y: 0 }] }] },
+    };
+    expect(cleanRoute(mapped, { chapterIds: new Set(["a", "b"]), graph, shotOf }).map).toEqual({ here: "这里", picture: { assetId: "m1" }, legs: [{ from: "a", to: "b", via: [{ x: 0.5, y: 0.2 }] }] });
+    expect(routePictures({ ...mapped, stops: [{ chapter: "a", picture: { assetId: "p1" } }, { chapter: "b" }] })).toEqual(["p1", "m1"]);
     expect(cleanRoute(dirty, { chapterIds: new Set(["a", "b"]), graph, shotOf })).toEqual({ on: true, stops: [{ chapter: "a" }, { chapter: "b", teaser: "一句" }], links: [{ from: "a", to: "b" }] });
   });
 });

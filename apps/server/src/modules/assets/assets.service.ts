@@ -33,7 +33,7 @@ import { eq, and, desc, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { cAssetFolders, cAssets, cCodexEntities, cExportJobs, cProjects, cGenerationExecutions, cShots, cStoryboardMaps } from "@actiwave/db";
 import { BackdropGenerateSchema, type BackdropGenerateInput, type BackdropGenerateResult, EchoVoiceBatchSchema, RecapVoiceBatchSchema, VoiceBatchSchema, VoicePreviewSchema, type EchoVoiceBatchInput, type RecapVoiceBatchInput, type VoiceBatchInput, type AssetTask, type FrameWall, type FrameWallAsset, type FrameWallFirst, type FrameWallItem, type TaskQueueItem } from "@actiwave/api";
-import { BACKDROP_SIZE, EntityCard, Graph, VISUAL_SLOT_TEMPLATES, activeRoute, entityFactsLine, lineShotOrder, routeHops, shotLeads, storyShotOrder, voicePreviewText, type AssetRef, type Shot } from "@actiwave/dsl";
+import { BACKDROP_SIZE, EntityCard, Graph, VISUAL_SLOT_TEMPLATES, activeRoute, entityFactsLine, lineShotOrder, routeHops, routePictures, shotLeads, storyShotOrder, voicePreviewText, type AssetRef, type Shot } from "@actiwave/dsl";
 import { beatCharacters, firstImageOf, firstPortOf, type FirstPort, type ShotDoc } from "@actiwave/canvas-model";
 import { assetGenerateJob, assetVideoJob, type JobSpec } from "@actiwave/queue";
 import { parseVoiceRef } from "@actiwave/generation";
@@ -72,7 +72,7 @@ export const BACKDROP_SKILL = "storyline.backdrop";
 import { estimateQueue, median, type QueueEstimate } from "./queue-eta";
 import { beatKey, chooseFrame, latestByBeat, latestRoundByNode, parseWallShot, readWallDoc } from "./frame-wall";
 import { readChapters } from "../projects/chapters";
-import { readRoute, routePictureIds } from "../projects/chapter-route";
+import { readRoute } from "../projects/chapter-route";
 import { schedulePosters } from "./video-poster";
 
 export type AssetRow = typeof cAssets.$inferSelect;
@@ -1601,7 +1601,7 @@ export class AssetsService implements OnModuleInit {
     for (const line of await tx.select({ title: cStoryboardMaps.title, backdrop: cStoryboardMaps.backdrop, route: cStoryboardMaps.route }).from(cStoryboardMaps).where(eq(cStoryboardMaps.projectId, projectId))) {
       if (line.backdrop?.landscape.assetId === assetId || line.backdrop?.portrait?.assetId === assetId) refs.push(`剧情线「${line.title}」的画卷背景`);
       // 章节路线上各站自己挑的图(ADR-095)
-      if (routePictureIds(readRoute(line.route, { chapters: readChapters(proj?.chapters) })).includes(assetId)) refs.push(`剧情线「${line.title}」的选路页`);
+      if (routePictures(readRoute(line.route, { chapters: readChapters(proj?.chapters) })).includes(assetId)) refs.push(`剧情线「${line.title}」的选路页`);
     }
     // 画布板(第 2A 期):图片节点、视频节点上的素材,接没接线都算
     for (const shot of await tx.select({ slug: cShots.slug, title: cShots.title, board: cShots.board }).from(cShots).where(eq(cShots.projectId, projectId))) {

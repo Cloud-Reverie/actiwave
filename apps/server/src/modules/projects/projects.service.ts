@@ -30,7 +30,7 @@ import type { CodexAppearances, VariableUsage, VariableUsageByLine } from "@acti
 import {
   EntityCard, Graph, Project as ProjectT, Shot, withContentIds,
   cleanEntityPlayer, cleanEntityText, entityFactsLine, collectConditionVars, displayVar, extractMentions,
-  blankGraph, chapterCoverageIssues, describeIssue, graphSaveIssues, playProblems, problemText, routeProblems, storyShotOrder, validateChapters, validateProject, validateRoute, validateVariables,
+  blankGraph, chapterCoverageIssues, describeIssue, graphSaveIssues, playProblems, problemText, routePictures, routeProblems, storyShotOrder, validateChapters, validateProject, validateRoute, validateVariables,
   MAIN_IMAGE_SLOT_ORDER, ProjectSelection as ProjectSelectionT, boardImageRefs, wiredBoardOf, type AssetRef, type Beat, type ChapterRoute, type PlayProblem,
   CONTENT_LANGS, LANG_NAMES, langFallbacks, readLanguages, type LocalizableWork,
 } from "@actiwave/dsl";
@@ -57,7 +57,7 @@ import { storage } from "../../infra/storage";
 import { packAssetManifest, packAssetUrls } from "./pack-assets";
 import { ProjectsRepository } from "./projects.repository";
 import { chapterImageIds, chapterVoiceIds, readChapters } from "./chapters";
-import { playRoute, readRoute, routePictureIds } from "./chapter-route";
+import { playRoute, readRoute } from "./chapter-route";
 import { buildLanguageLayers, readRowVoice, resolveMedia, workUnits, type LocalizationRowLite, type UrlSwaps } from "./localization-layers";
 import { LlmService } from "../llm/llm.service";
 import { latestByBeat } from "../assets/frame-wall";
@@ -321,7 +321,7 @@ export class ProjectsService {
     const byId = new Map(allShots.map((s) => [s.id, s]));
     const chapters = readChapters(row.chapters);
     const route = graph ? readRoute(graphRow?.route, { chapters, graph, shotOf: (s) => byId.get(s) }) : null;
-    const pictures = Object.fromEntries(await this.usableImageUrls(id, [...routePictureIds(route), ...(chapters ?? []).flatMap((c) => (c.cover ? [c.cover.assetId] : []))]));
+    const pictures = Object.fromEntries(await this.usableImageUrls(id, [...routePictures(route), ...(chapters ?? []).flatMap((c) => (c.cover ? [c.cover.assetId] : []))]));
     const media = await this.shotMedia(id, allShots);
     const shots = allShots.map((sh) => ({
       id: sh.id,
@@ -838,7 +838,7 @@ export class ProjectsService {
         const p = describeIssue({ ...issue, at: `storylines.${storyline}.${issue.at}` }, { codex: [], chapters: chapters ?? [], storylines: [{ id: storyline, title: line.title, graph: blankGraph() }], shots: [] });
         throw new BadRequestException(`${p.title}：${p.detail}`);
       }
-      const pictures = routePictureIds(route);
+      const pictures = routePictures(route);
       const usable = await this.usableImageUrls(id, pictures);
       if (pictures.some((x) => !usable.has(x))) throw new BadRequestException("选路页的图不存在、不属于本作品、尚未就绪或未采纳");
     }
@@ -1251,7 +1251,7 @@ export class ProjectsService {
         route: readRoute(l.route, { chapters, graph: direct.data, shotOf: (s) => shotById.get(s) }),
       });
     }
-    const routePictures = await this.usableImageUrls(projectId, graphs.flatMap((g) => routePictureIds(g.route)));
+    const routeUrls = await this.usableImageUrls(projectId, graphs.flatMap((g) => routePictures(g.route)));
     const selectionParsed = row.selection ? ProjectSelectionT.safeParse(row.selection) : null;
 
     // 1) 全量校验(借 dsl Project 骨架;这里只借规则,不落库)
@@ -1436,7 +1436,7 @@ export class ProjectsService {
     }
 
     const routeOf = (g: (typeof graphs)[number]): Pick<PlayStoryline, "route"> => {
-      const route = playRoute(g.route, g.graph, (s) => shotById.get(s), routePictures);
+      const route = playRoute(g.route, g.graph, (s) => shotById.get(s), routeUrls);
       return route ? { route } : {};
     };
     const bundle: PlayBundle = {

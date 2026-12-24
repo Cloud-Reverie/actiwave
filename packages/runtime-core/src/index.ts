@@ -4,6 +4,7 @@
  */
 export * from "./engine";
 export * from "./progress";
+export * from "./voyage";
 export * from "./paths";
 export * from "./play-check";
 export * from "./codex";

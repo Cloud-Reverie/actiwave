@@ -349,5 +349,15 @@ export function cleanRoute(route: ChapterRoute, ctx: { chapterIds: ReadonlySet<s
     pairs.add(key);
     return true;
   });
-  return { ...route, stops, links };
+  const legs = route.map?.legs?.filter((l, i, all) => l.from !== l.to && seen.has(l.from) && seen.has(l.to) && all.findIndex((x) => sameLeg(x, l.from, l.to)) === i);
+  return { ...route, stops, links, ...(route.map?.legs ? { map: { ...route.map, legs } } : {}) };
+}
+
+/** 这条弯线画的是不是这两站之间(不分方向) */
+export const sameLeg = (leg: { from: string; to: string }, a: string, b: string) => (leg.from === a && leg.to === b) || (leg.from === b && leg.to === a);
+
+/** 选路页用到的图:各站自己挑的、地图的底图。没挑的取卷首图、主题自带的地图,不在这里 */
+export function routePictures(route: ChapterRoute | null | undefined): string[] {
+  if (!route) return [];
+  return [...route.stops.map((s) => s.picture), route.map?.picture].flatMap((p) => (p ? [p.assetId] : []));
 }

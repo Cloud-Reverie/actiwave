@@ -524,9 +524,10 @@ export function importScript(raw: unknown, opts: ScriptImportOptions = {}): Scri
     const { portrait, ...rest } = parsed.data;
     return portrait && keep(portrait, `storylines[${i}].backdrop.portrait`) ? { ...rest, portrait } : rest;
   });
-  // 章节路线(ADR-095):选路页上的图
+  // 章节路线(ADR-095):选路页上的图、地图的底图
   for (const [i, l] of storylines.entries()) {
-    const stops = (l as { route?: { stops?: unknown } }).route?.stops;
+    const { stops, map } = (l as { route?: { stops?: unknown; map?: { picture?: unknown } } }).route ?? {};
+    if (map?.picture !== undefined && !keep(map.picture, `storylines[${i}].route.map.picture`)) delete map.picture;
     if (!Array.isArray(stops)) continue;
     for (const [j, s] of (stops as Array<Record<string, unknown>>).entries())
       if (s?.picture !== undefined && !keep(s.picture, `storylines[${i}].route.stops[${j}].picture`)) delete s.picture;

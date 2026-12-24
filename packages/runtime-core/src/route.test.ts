@@ -15,7 +15,8 @@ import {
   type StepResult,
 } from "./engine";
 import { applyBundleLocalization } from "./localize";
-import { checkpointFor, emptyProgress, recordProgress } from "./progress";
+import { checkpointFor, emptyProgress, mergeProgress, normalizeProgress, recordProgress, type PlayProgress } from "./progress";
+import { choiceBefore, forkVoyage, MAX_VOYAGES, parkVoyage, resumeVoyage } from "./voyage";
 
 const beat = (id: string, videoUrl?: string): Beat & { videoUrl?: string } => ({
   id, durationMs: 1000, description: id, shotSize: "中景", cameraMove: "固定", lighting: "", dialogue: [], sfx: "", ...(videoUrl ? { videoUrl } : {}),
@@ -226,10 +227,123 @@ describe("章节路线(ADR-095)", () => {
       "storyline/main/route/lib/hint": "Nemo does not trust you yet",
       "chapter/b/title": "Forest",
     };
-    const shown = applyBundleLocalization(bundle(voyage({ title: "接下来去哪" })), (key) => en[key]);
+    Object.assign(en, { "storyline/main/route-map/here": "The Nautilus", "storyline/main/route-map/aside": "On board" });
+    const shown = applyBundleLocalization(bundle(voyage({ title: "接下来去哪", map: { here: "鹦鹉螺号在这里", aside: "就在船上" } })), (key) => en[key]);
     const view = routeOf(last(play(shown, [A, A, C])));
     expect(view.title).toBe("Where next");
+    expect(view.map).toEqual({ here: "The Nautilus", aside: "On board" });
     expect(view.stops.find((s) => s.chapter === "b")).toMatchObject({ title: "Forest", teaser: "Hunt with him" });
     expect(view.stops.find((s) => s.chapter === "lib")).toMatchObject({ hint: "Nemo does not trust you yet" });
+  });
+});
+
+describe("地图式选路页(ADR-095)", () => {
+  const spots: Record<string, { x: number; y: number }> = { a: { x: 0.7, y: 0.36 }, b: { x: 0.9, y: 0.33 }, c: { x: 0.8, y: 0.65 } };
+  const mapped = (over: Partial<PlayRoute> = {}) => {
+    const base = voyage({ map: { pictureUrl: "/m.webp", here: "鹦鹉螺号在这里" }, ...over });
+    return bundle({ ...base, stops: base.stops.map((s) => ({ ...s, ...(spots[s.chapter] ? { spot: spots[s.chapter]! } : {}) })) });
+  };
+
+  it("地图上的位置随指令下发;没露面的只有位置,不带章名;选了卡片时一样都不带", () => {
+    const view = routeOf(last(play(mapped(), [A, A, C])));
+    expect(view.map).toEqual({ pictureUrl: "/m.webp", here: "鹦鹉螺号在这里" });
+    expect(view.stops.find((s) => s.chapter === "b")).toMatchObject({ state: "open", spot: spots.b });
+    expect(view.stops.find((s) => s.chapter === "c")).toEqual({ chapter: "c", state: "ahead", spot: spots.c });
+    expect(view.stops.find((s) => s.chapter === "d")).not.toHaveProperty("spot");
+    const cards = routeOf(last(play(mapped({ map: undefined }), [A, A, C])));
+    expect(cards).not.toHaveProperty("map");
+    expect(cards.stops.some((s) => "spot" in s)).toBe(false);
+  });
+
+  it("作者关掉「要错过别处时先提醒」:照样能去,不再说会错过什么", () => {
+    const at = last(play(mapped({ warn: false }), [A, A, C, go("d"), A]));
+    expect(routeOf(at).stops.find((s) => s.chapter === "e")).toMatchObject({ state: "open" });
+    expect(routeOf(at).stops.some((s) => s.closes)).toBe(false);
+  });
+});
+
+describe("走过的路线(ADR-095)", () => {
+  /** 边玩边记进度,时间每步走一分钟 */
+  function sail(b: PlayBundle, run: string, events: EngineEvent[], progress: PlayProgress = emptyProgress(), from: StepResult = newGame(b, run)) {
+    let clock = Date.parse(progress.voyages?.[0]?.at ?? "2026-01-01T00:00:00.000Z");
+    const now = () => new Date((clock += 60_000)).toISOString();
+    let cur = from;
+    let p = recordProgress(progress, null, { type: "START" }, cur.state, b, now);
+    for (const e of events) {
+      const next = transition(cur.state, e, b);
+      p = recordProgress(p, cur.state, e, next.state, b, now);
+      cur = next;
+    }
+    return { progress: p, at: cur, now };
+  }
+  const toE = [A, A, C, go("d"), A, go("e"), A, A] as EngineEvent[];
+
+  it("一局一条:按先后记去过的章、每次选路时的样子、到了哪个结局;同一处来回看不多记", () => {
+    const b = bundle();
+    const { progress } = sail(b, "r1", toE);
+    expect(progress.voyages).toHaveLength(1);
+    expect(progress.voyages![0]).toMatchObject({ run: "r1", line: "main", chapters: ["a", "d", "e"], ending: "fin" });
+    expect(Object.keys(progress.voyages![0]!.leaves)).toEqual(["a", "d"]);
+    const mid = sail(b, "r1", [A, A, C]);
+    const again = transition(mid.at.state, { type: "ADVANCE" }, b);
+    expect(recordProgress(mid.progress, mid.at.state, A, again.state, b).voyages).toBe(mid.progress.voyages);
+    // 没有路线的作品、没有编号的旧存档不记
+    expect(sail(bundle(null), "r1", [A, A]).progress).not.toHaveProperty("voyages");
+    expect(recordProgress(emptyProgress(), null, { type: "START" }, newGame(b).state, b)).not.toHaveProperty("voyages");
+  });
+
+  it("从那次选路重来:回到当时的选路页,变量是当时的;另开的一局带着之前的路,原来那局不动、能接着玩", () => {
+    const b = bundle();
+    const first = sail(b, "r1", [A, A, C, go("d"), A, go("e")]);
+    const old = first.progress.voyages![0]!;
+    // e 之前那次选路(刚走完采珠场,信任 1):图书室还锁着,森林还能去
+    const back = choiceBefore(old, "e", b)!;
+    expect(back.state).toMatchObject({ phase: "route", vars: { [varKeyOf(undefined, "trust")]: 1 }, visitedChapters: ["a", "d"] });
+    expect(states(back)).toMatchObject({ b: "open", e: "open", lib: "locked" });
+    const parked = parkVoyage(first.progress.voyages, first.at.state);
+    const fork = forkVoyage(parked, back.state, "r2", b, first.now);
+    expect(fork.state.run).toBe("r2");
+    expect(fork.voyages!.map((v) => [v.run, v.chapters.join("-"), Boolean(v.parked)])).toEqual([["r2", "a-d", false], ["r1", "a-d-e", true]]);
+    // 新的一局去森林:信任攒到 2,图书室开了;原来那局的记录没变
+    const second = sail(b, "r2", [go("b"), A], { ...first.progress, voyages: fork.voyages }, { state: fork.state, commands: [] });
+    expect(states(second.at)).toMatchObject({ lib: "open", c: "open" });
+    expect(second.progress.voyages!.map((v) => [v.run, v.chapters.join("-")])).toEqual([["r2", "a-d-b"], ["r1", "a-d-e"]]);
+    expect(Object.keys(second.progress.voyages![0]!.leaves)).toEqual(["a", "d", "b"]);
+    // 接着玩原来那局:回到亚特兰蒂斯开头
+    expect(resumeVoyage(second.progress.voyages![1]!, b)!.state).toMatchObject({ run: "r1", position: { shot: "e1", beatIndex: 0 } });
+    // 开头那一章前面没有选路
+    expect(choiceBefore(old, "a", b)).toBeNull();
+  });
+
+  it("从某一幕重来也另开一局:还没走完的这一章,选路时的记录不带过去;到了结局的一局没有停着的地方", () => {
+    const b = bundle();
+    const { progress, at, now } = sail(b, "r1", toE);
+    const cp = checkpointFor(progress, b, "d1")!;
+    expect(cp.run).toBe("r1");
+    expect(parkVoyage(progress.voyages, at.state)).toBe(progress.voyages);
+    const fork = forkVoyage(progress.voyages, cp, "r2", b, now);
+    expect(fork.voyages![0]).toMatchObject({ run: "r2", chapters: ["a", "d"] });
+    expect(Object.keys(fork.voyages![0]!.leaves)).toEqual(["a"]);
+    expect(forkVoyage(undefined, cp, "r2", bundle(null)).state.run).toBe("r1");
+  });
+
+  it("内容改到回不去了:变量改了类型、去处都删光了,就不给这个入口", () => {
+    const b = bundle();
+    const v = sail(b, "r1", toE).progress.voyages![0]!;
+    expect(choiceBefore(v, "d", { ...b, variables: [{ key: "trust", type: "boolean", initial: false }] })).toBeNull();
+    expect(choiceBefore(v, "d", bundle(voyage({ links: [] })))).toBeNull();
+    expect(choiceBefore(v, "d", bundle(null))).toBeNull();
+  });
+
+  it("存取与合并:坏数据丢掉,同一局取较晚的,最近的在前,最多留几局", () => {
+    const b = bundle();
+    const early = sail(b, "r1", [A, A, C]).progress;
+    const late = sail(b, "r1", toE).progress;
+    expect(normalizeProgress(JSON.parse(JSON.stringify(late))).voyages).toEqual(late.voyages);
+    expect(normalizeProgress({ voyages: [{ run: 1 }, "x"] })).not.toHaveProperty("voyages");
+    expect(mergeProgress(early, late).voyages![0]!.chapters).toEqual(["a", "d", "e"]);
+    let p = emptyProgress();
+    for (let i = 0; i < MAX_VOYAGES + 3; i++) p = sail(b, `r${i}`, [A], p).progress;
+    expect(p.voyages!.map((v) => v.run)).toEqual(Array.from({ length: MAX_VOYAGES }, (_, i) => `r${MAX_VOYAGES + 2 - i}`));
   });
 });

@@ -160,16 +160,30 @@ describe("章节路线 e2e(ADR-095)", () => {
 
   it("选路页的图:试玩与发布包带地址,画布数据给出地址;在用时素材库删不掉", async () => {
     const assetId = await upload("forest.png");
+    const chartId = await upload("chart.png");
     const route = routeOf();
     route.stops[1]!.picture = { assetId };
-    expect((await save(route)).statusCode).toBe(200);
-    expect((await graphOf()).pictures[assetId]).toMatch(/^\/api\/files\/|^http/);
-    const bundle = await get<PlayBundle>(api("/playdata"));
-    expect(bundle.storylines[0]!.route!.stops[1]).toMatchObject({ chapter: "ch_forest", pictureUrl: expect.any(String) });
-    expect(bundle.storylines[0]!.route!.stops[1]).not.toHaveProperty("picture");
-    const del = await app.inject({ method: "DELETE", url: api(`/assets/${assetId}`), headers: creator });
-    expect(del.statusCode).toBe(409);
-    expect(del.json().message).toContain("选路页");
+    route.stops[1]!.spot = { x: 0.9, y: 0.3 };
+    route.map = { picture: { assetId: chartId }, here: " 鹦鹉螺号在这里 ", legs: [{ from: "ch_board", to: "ch_forest", via: [{ x: 0.8, y: 0.2 }] }] };
+    // 配好了地图但选着卡片:玩家拿不到地图的东西
+    expect((await save({ ...route, look: "cards" })).statusCode).toBe(200);
+    const cards = (await get<PlayBundle>(api("/playdata"))).storylines[0]!.route!;
+    expect(cards).not.toHaveProperty("map");
+    expect(cards.stops[1]).not.toHaveProperty("spot");
+    expect((await save({ ...route, look: "map", warn: false })).statusCode).toBe(200);
+    const pictures = (await graphOf()).pictures;
+    expect(pictures[assetId]).toMatch(/^\/api\/files\/|^http/);
+    expect(pictures[chartId]).toBeTruthy();
+    const played = (await get<PlayBundle>(api("/playdata"))).storylines[0]!.route!;
+    expect(played.stops[1]).toMatchObject({ chapter: "ch_forest", pictureUrl: expect.any(String), spot: { x: 0.9, y: 0.3 } });
+    expect(played.stops[1]).not.toHaveProperty("picture");
+    expect(played).toMatchObject({ warn: false, map: { pictureUrl: expect.any(String), here: "鹦鹉螺号在这里", legs: [{ from: "ch_board", to: "ch_forest" }] } });
+    expect(played.map).not.toHaveProperty("picture");
+    for (const used of [assetId, chartId]) {
+      const del = await app.inject({ method: "DELETE", url: api(`/assets/${used}`), headers: creator });
+      expect(del.statusCode).toBe(409);
+      expect(del.json().message).toContain("选路页");
+    }
   });
 
   it("发布检查:够不到的条件、没有下一章都拦下,说清哪里、点过去改哪里;草稿照样能试玩", async () => {
@@ -205,7 +219,8 @@ describe("章节路线 e2e(ADR-095)", () => {
     const again = await app.inject({ method: "POST", url: "/api/creator/projects/import", headers: creator, payload: { script: file } });
     expect(again.statusCode, again.body).toBe(201);
     // 新作品没有资产:图去掉并提醒,其余照旧
-    expect(again.json().warnings).toEqual([expect.objectContaining({ path: "storylines[0].route.stops[1].picture" })]);
+    expect(again.json().warnings.map((w: { path: string }) => w.path).sort()).toEqual(["storylines[0].route.map.picture", "storylines[0].route.stops[1].picture"]);
+    expect((await graphOf(again.json().id)).route!.map).toMatchObject({ here: " 鹦鹉螺号在这里 ", legs: [{ from: "ch_board", to: "ch_forest" }] });
     expect((await graphOf(again.json().id)).route!.stops[4]!.condition).toMatchObject({ var: "trust", op: "gte", value: 1 });
 
     const other = await register("remixer");
@@ -216,7 +231,8 @@ describe("章节路线 e2e(ADR-095)", () => {
     expect(copy.route!.stops[0]!.chapter).not.toBe("ch_board");
     expect(copy.route!.links[0]!.from).toBe(copy.route!.stops[0]!.chapter);
     expect(copy.route!.stops[1]!.picture!.assetId).not.toBe(source.assets[0]?.id);
-    expect(Object.keys(copy.pictures)).toEqual([copy.route!.stops[1]!.picture!.assetId]);
+    expect(copy.route!.map!.legs).toEqual([{ from: copy.route!.stops[0]!.chapter, to: copy.route!.stops[1]!.chapter, via: [{ x: 0.8, y: 0.2 }] }]);
+    expect(Object.keys(copy.pictures).sort()).toEqual([copy.route!.stops[1]!.picture!.assetId, copy.route!.map!.picture!.assetId].sort());
     const played = (await app.inject({ method: "GET", url: api("/playdata", remix.json().projectId), headers: other })).json() as PlayBundle;
     expect(played.storylines[0]!.route!.stops.every((s) => s.entry && played.shots[s.entry])).toBe(true);
     expect(analyzePaths(played).ways).toBe(analyzePaths(row!.bundle as PlayBundle).ways);
