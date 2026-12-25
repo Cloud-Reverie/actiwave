@@ -1,10 +1,6 @@
-import { VISUAL_SLOT_TEMPLATES } from "@actiwave/dsl";
+import { CODEX_IMAGE_SLOTS } from "@actiwave/dsl";
 
-/** 槽位中文名(ADR-021 类型模板词表;自定义槽位显示原名)。任务页/资产库/实体卡编辑共用 */
+/** 设定图是哪一张(定妆照、头像、定场图……)的中文名;不认识的显示原名 */
 export function slotLabel(slot: string): string {
-  for (const group of Object.values(VISUAL_SLOT_TEMPLATES)) {
-    const hit = group.find((t) => t.slot === slot);
-    if (hit) return hit.label;
-  }
-  return slot;
+  return Object.values(CODEX_IMAGE_SLOTS).flat().find((s) => s.slot === slot)?.label ?? slot;
 }

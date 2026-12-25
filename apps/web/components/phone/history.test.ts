@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { PhoneHistory } from "./phone-history";
+import { PhoneHistory } from "./history";
 
 /** 一个只认条目和指针的浏览器历史;go() 之后手动 flush 才派发 popstate(和浏览器一样是异步的) */
 function browser(href = "/shot") {

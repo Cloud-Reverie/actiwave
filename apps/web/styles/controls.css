@@ -541,6 +541,7 @@ button.ghost {
 
 .asset-ai-badge {
   display: inline-block;
+  align-self: flex-start;
   padding: 1px 8px;
   border-radius: 999px;
   border: 1px solid color-mix(in srgb, var(--success-glint) 45%, transparent);
@@ -712,6 +713,12 @@ button.ghost {
 .asset-picker-tools .button-link {
   padding: 6px 12px;
   font-size: 13px;
+  white-space: nowrap;
+}
+@media (max-width: 760px) {
+  .asset-picker h4 .hint {
+    display: none;
+  }
 }
 
 /* 拖入文件时整块高亮 */
@@ -804,11 +811,6 @@ button.ghost {
   border-radius: 8px;
 }
 
-.slot-confirm-path {
-  color: var(--wave);
-  word-break: break-all;
-}
-
 .slot-confirm-actions {
   display: flex;
   justify-content: flex-end;
@@ -881,154 +883,6 @@ button.ghost {
   flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
-}
-
-/* 编辑面板「图鉴资料」(ADR-063) */
-.entity-player-section {
-  border-top: 1px dashed var(--line);
-  padding-top: 10px;
-}
-
-.entity-player-section > summary {
-  cursor: pointer;
-}
-
-.entity-player-body {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-top: 8px;
-}
-
-.entity-player-row {
-  display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-  gap: 8px;
-}
-
-.entity-player-body > .graph-panel-textarea {
-  margin-top: 0;
-}
-
-.entity-player-related {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-
-.entity-player-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 4px 2px 10px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  font-size: 12px;
-  color: var(--ink);
-}
-
-.entity-player-chip > button {
-  border: 0;
-  background: none;
-  padding: 0 4px;
-  color: var(--ink-dim);
-  cursor: pointer;
-}
-
-/* 编辑面板槽位列表 */
-.entity-slot-section {
-  border-top: 1px dashed var(--line);
-  padding-top: 10px;
-}
-
-/* 槽位区与「AI 扩写简介」同在一个按钮行里:不分屏宽都换行,按钮留在上一行右侧,
-   槽位区与生成提示各占整行(原先只在窄屏换行,宽屏下按钮被挤成一字一列) */
-.graph-panel-actions:has(> .entity-slot-section) {
-  flex-wrap: wrap;
-}
-.graph-panel-actions > .entity-slot-section,
-.graph-panel-actions:has(> .entity-slot-section) > .graph-panel-hint {
-  flex: 1 1 100%;
-  min-width: 0;
-}
-
-.entity-slot-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 8px;
-}
-
-.entity-slot-title {
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--ink);
-}
-
-.entity-slot-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.entity-slot-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 6px 8px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  transition:
-    border-color 0.15s ease,
-    box-shadow 0.15s ease;
-}
-
-.entity-slot-row.focus {
-  border-color: var(--wave);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--wave-glint) 18%, transparent);
-}
-
-.entity-slot-thumb {
-  width: 44px;
-  height: 44px;
-  border-radius: 8px;
-  object-fit: cover;
-  background: var(--bg-island-2);
-  display: block;
-  flex: none;
-}
-
-.entity-slot-thumb.empty {
-  display: grid;
-  place-items: center;
-  color: var(--ink-dim);
-  font-size: 16px;
-}
-
-.entity-slot-info {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.entity-slot-name {
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.entity-slot-hint {
-  font-size: 11.5px;
-  color: var(--ink-faint);
-}
-
-.entity-slot-ops {
-  display: flex;
-  gap: 6px;
-  flex: none;
 }
 
 /* 编辑器右侧资产栏(ADR-051):宽屏占一列(spacer 让宽),窄屏浮层;本体挂 body,层级高于侧边面板、低于确认框 */
@@ -1201,11 +1055,6 @@ button.ghost {
 /* 弹层、确认框、收起式导航打开时,资产栏和标签退到它们的遮罩下面(遮罩 z-index 55–79) */
 body:has(.shc-modal-mask, .shc-confirm-mask, .style-panel-backdrop, .sidebar-backdrop) .asset-dock-host > :is(.asset-dock, .asset-dock-tab) {
   z-index: 50;
-}
-/* 拖放目标高亮(槽位行、分镜画面、拍列表) */
-.asset-drop-over {
-  outline: 2px dashed var(--wave);
-  outline-offset: 2px;
 }
 /* 资产栏只在宽 ≥ 1360 的桌面占列;更窄或短屏改浮层,不挤编辑区(ADR-052) */
 @media (max-width: 1359px), (max-height: 600px) {

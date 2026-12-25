@@ -144,10 +144,23 @@ import {
   creatorCodexAppearancesEndpoint,
   CodexAppearancesSchema,
   type CodexAppearances,
+  creatorCodexCopyEndpoint,
   creatorCodexCreateEndpoint,
+  creatorCodexDeleteEndpoint,
   creatorCodexUpdateEndpoint,
   creatorCodexSlotSetEndpoint,
-  creatorCodexAnchorSetEndpoint,
+  codexGenerateEndpoint,
+  codexImagesEndpoint,
+  codexPromptWriteEndpoint,
+  CodexGenerateResultSchema,
+  CodexImagesSchema,
+  CodexPromptWriteResultSchema,
+  type CodexGenerateInput,
+  type CodexGenerateResult,
+  type CodexImages,
+  type CodexPromptWriteInput,
+  type CodexPromptWriteResult,
+  type ImageModelsQuery,
   creatorPromptWriteEndpoint,
   creatorPromptWriteCancelEndpoint,
   creatorTextModelsEndpoint,
@@ -293,7 +306,6 @@ import {
   type CodexEntityCreateInput,
   type CodexEntityUpdateInput,
   type CodexSlotSetInput,
-  type CodexAnchorSetInput,
   type ShotDetail,
   type StorylineCreateInput,
   type StorylineUpdateInput,
@@ -344,7 +356,6 @@ import {
   TaskQueueItemSchema,
   type TaskQueueItem,
   assetAdoptEndpoint,
-  assetAdoptPartialEndpoint,
   voiceBatchEndpoint,
   echoVoiceBatchEndpoint,
   EchoVoiceBatchResultSchema,
@@ -377,7 +388,6 @@ import {
   imageModelsEndpoint,
   ImageModelOptionSchema,
   assetGetEndpoint,
-  assetImagesetEndpoint,
   assetRetryEndpoint,
   assetTaskListEndpoint,
   assetLibraryEndpoint,
@@ -727,6 +737,12 @@ export const api = {
     request("POST", fillPath(creatorCodexCreateEndpoint.path, { id }), input).then((d) =>
       CodexEntityInfoSchema.parse(d),
     ),
+  /** 复制一个设定条目(图和设定都带上) */
+  creatorCodexCopy: (id: string, slug: string): Promise<CodexEntityInfo> =>
+    request("POST", fillPath(creatorCodexCopyEndpoint.path, { id, slug })).then((d) => CodexEntityInfoSchema.parse(d)),
+  /** 删除一个设定条目;还有地方用着它时 409,说明在哪 */
+  creatorCodexDelete: (id: string, slug: string): Promise<{ ok: true }> =>
+    request("DELETE", fillPath(creatorCodexDeleteEndpoint.path, { id, slug })).then((d) => z.object({ ok: z.literal(true) }).parse(d)),
   /** 编辑实体卡(名称/profile) */
   creatorCodexUpdate: (id: string, slug: string, input: CodexEntityUpdateInput): Promise<CodexEntityInfo> =>
     request("PATCH", fillPath(creatorCodexUpdateEndpoint.path, { id, slug }), input).then((d) =>
@@ -1152,12 +1168,11 @@ export const api = {
   /** 生成区可选的视频模型(ADR-078):能力与单价,画选项、估价用 */
   creatorVideoModels: (): Promise<{ items: VideoModelOption[] }> =>
     request("GET", videoModelsEndpoint.path).then((d) => z.object({ items: z.array(VideoModelOptionSchema) }).parse(d)),
-  /** AI 图片节点可选的出图模型(开放给创作者的,加上节点还选着的已下线模型) */
-  creatorImageModels: (): Promise<{ items: ImageModelOption[] }> =>
-    request("GET", imageModelsEndpoint.path).then((d) => z.object({ items: z.array(ImageModelOptionSchema) }).parse(d)),
+  /** 可选的出图模型(开放给创作者的,加上还选着的已下线模型):缺省给 AI 图片节点,type 给某类设定条目的图 */
+  creatorImageModels: (type?: ImageModelsQuery["type"]): Promise<{ items: ImageModelOption[] }> =>
+    request("GET", `${imageModelsEndpoint.path}${type ? `?type=${type}` : ""}`).then((d) => z.object({ items: z.array(ImageModelOptionSchema) }).parse(d)),
   creatorGetAsset: (id: string, assetId: string): Promise<AssetInfo> =>
     request("GET", fillPath(assetGetEndpoint.path, { id, assetId })).then((d) => AssetInfoSchema.parse(d)),
-  /** 图组部分采纳:放弃失败槽位,只采纳成功的(整改计划 2.1) */
   /** 对白配音(ADR-058):按已保存的分镜逐句建音频任务 */
   creatorGenerateVoices: (id: string, shotId: string, lines: Array<{ beatId: string; lineId: string }>): Promise<VoiceBatchResult> =>
     request("POST", fillPath(voiceBatchEndpoint.path, { id, shotId }), { lines }).then((d) => VoiceBatchResultSchema.parse(d)),
@@ -1179,12 +1194,9 @@ export const api = {
   /** 音色试听(ADR-058) */
   creatorPreviewVoice: (id: string, voice: string): Promise<{ id: string }> =>
     request("POST", fillPath(voicePreviewEndpoint.path, { id }), { voice }).then((d) => z.object({ id: z.string().uuid() }).parse(d)),
-  creatorAdoptPartial: (id: string, assetId: string): Promise<{ ok: boolean; url: string; dropped: string[] }> =>
-    request("POST", fillPath(assetAdoptPartialEndpoint.path, { id, assetId })).then((d) =>
-      z.object({ ok: z.boolean(), url: z.string(), dropped: z.array(z.string()) }).parse(d),
-    ),
-  creatorAdoptAsset: (id: string, assetId: string, input?: { variant?: string }): Promise<{ ok: boolean; url: string }> =>
-    request("POST", fillPath(assetAdoptEndpoint.path, { id, assetId }), input).then((d) =>
+  /** 采纳画卷背景、选路页地图、配音等;设定条目的图用 creatorCodexSetSlot 换 */
+  creatorAdoptAsset: (id: string, assetId: string): Promise<{ ok: boolean; url: string }> =>
+    request("POST", fillPath(assetAdoptEndpoint.path, { id, assetId })).then((d) =>
       z.object({ ok: z.boolean(), url: z.string() }).parse(d),
     ),
   /** 重试失败任务:图组只补失败槽位(agent 按 items[].ext 判断),已成功的不重生成 */
@@ -1220,14 +1232,15 @@ export const api = {
   /** 批量出首帧或生成视频(第 2A 期,画布板口径):preview 只要汇总;回答之后整批受理 */
   creatorBoardBatch: (id: string, input: BoardBatchInput): Promise<BoardBatchResult> =>
     request("POST", fillPath(boardBatchEndpoint.path, { id }), input).then((d) => BoardBatchResultSchema.parse(d)),
-  /** 生成设定集图组:一个任务一套图(人物 5 张/场景 1 张/物品 1 张),整组 ready/采纳 */
-  creatorImageset: (
-    id: string,
-    input: { entitySlug: string; slots?: string[]; target?: "anchor" },
-  ): Promise<{ id: string; slots: string[] }> =>
-    request("POST", fillPath(assetImagesetEndpoint.path, { id }), input).then((d) =>
-      z.object({ id: z.string().uuid(), slots: z.array(z.string()) }).parse(d),
-    ),
+  /** 设定条目的各张图(ADR-098):出图设置、出过的各轮候选、哪些分镜照着它画 */
+  creatorCodexImages: (id: string, slug: string): Promise<CodexImages> =>
+    request("GET", fillPath(codexImagesEndpoint.path, { id, slug })).then((d) => CodexImagesSchema.parse(d)),
+  /** 给设定条目出图:一轮、几个角度、一次给很多人物定长相;preview 只要汇总 */
+  creatorCodexGenerate: (id: string, input: CodexGenerateInput): Promise<CodexGenerateResult> =>
+    request("POST", fillPath(codexGenerateEndpoint.path, { id }), input).then((d) => CodexGenerateResultSchema.parse(d)),
+  /** AI 写设定图的画面提示词:写好后服务端直接存到这一格;停止用 creatorPromptWriteCancel */
+  creatorCodexPromptWrite: (id: string, slug: string, input: CodexPromptWriteInput): Promise<CodexPromptWriteResult> =>
+    request("POST", fillPath(codexPromptWriteEndpoint.path, { id, slug }), input).then((d) => CodexPromptWriteResultSchema.parse(d)),
 
   // ---------- 资产库(ADR-025) ----------
 
@@ -1295,15 +1308,9 @@ export const api = {
     const data = await handleResponse(res);
     return z.object({ files: z.array(AssetFileSchema) }).parse(data);
   },
-  /** 槽位图赋值(选图浮层确认后调用;assetId=null 清空槽位) */
+  /** 换一格的图(定妆照、其他角度、定场图…),当场生效;assetId=null 清空 */
   creatorCodexSetSlot: (id: string, slug: string, input: CodexSlotSetInput): Promise<CodexEntityInfo> =>
     request("PUT", fillPath(creatorCodexSlotSetEndpoint.path, { id, slug }), input).then((d) =>
-      CodexEntityInfoSchema.parse(d),
-    ),
-
-  /** 定妆照赋值(ADR-056;assetId=null 清空) */
-  creatorCodexSetAnchor: (id: string, slug: string, input: CodexAnchorSetInput): Promise<CodexEntityInfo> =>
-    request("PUT", fillPath(creatorCodexAnchorSetEndpoint.path, { id, slug }), input).then((d) =>
       CodexEntityInfoSchema.parse(d),
     ),
 

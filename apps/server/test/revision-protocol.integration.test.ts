@@ -3,8 +3,9 @@ import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { createDb } from '@actiwave/db/node';
-import { cAssets, cCodexEntities, cProjectHistory, cShots, cStoryboardMaps } from '@actiwave/db';
+import { cAssets, cCodexEntities, cGenerationExecutions, cProjectHistory, cShots, cStoryboardMaps } from '@actiwave/db';
 import { createTestApp } from './app';
+import { finishImage } from './finish-image';
 import { truncateUsers } from './helpers';
 import { storage } from '../src/infra/storage';
 import { ProjectsRepository } from '../src/modules/projects/projects.repository';
@@ -27,16 +28,18 @@ it('同一作品版本并发修改恰好一个成功;旧客户端缺版本得到
   const missing=await call('PATCH','',{title:'old-client'});expect(missing.statusCode).toBe(400);expect(missing.body).toContain('基础版本');
   expect((await call('GET','')).json().revision).toBe(2);
 });
-it('采纳槽位与简介更新竞争不会丢字段,旧实体版本不能覆盖采纳引用',async()=>{
+it('先出好的图自动用上,与简介更新竞争不会丢字段;按旧版本换图被拦下',async()=>{
   const entity=(await call('POST','/codex',{type:'character',name:'角色',profile:'original'})).json();
-  const assetId=randomUUID(),key=`${id}/tmp/${assetId}.png`;
-  await storage.put(key,new Uint8Array([1,2,3]));
-  await db.insert(cAssets).values({id:assetId,projectId:id,kind:'image',status:'ready',storageKey:key,provenance:{entitySlug:entity.slug,slot:'portrait'}});
-  const responses=await Promise.all([call('POST',`/assets/${assetId}/adopt`),call('PATCH',`/codex/${entity.slug}`,{baseRevision:1,profile:'new-profile'})]);
-  expect(responses[0]!.statusCode).toBe(200);expect([200,409]).toContain(responses[1]!.statusCode);
+  const assetId=randomUUID(),executionId=randomUUID();
+  await db.insert(cAssets).values({id:assetId,projectId:id,kind:'image',status:'generating',provenance:{entitySlug:entity.slug,slot:'portrait'}});
+  await db.insert(cGenerationExecutions).values({id:executionId,assetId,projectId:id,slot:'',input:{},status:'queued'});
+  const [,patched]=await Promise.all([finishImage(db,storage,assetId),call('PATCH',`/codex/${entity.slug}`,{baseRevision:1,profile:'new-profile'})]);
+  expect([200,409]).toContain(patched.statusCode);
   const [row]=await db.select().from(cCodexEntities).where(eq(cCodexEntities.projectId,id));
   const doc=row!.doc as any;expect(doc.visual.slots[0].asset.assetId).toBe(assetId);
-  expect(doc.profile).toBe(responses[1]!.statusCode===200?'new-profile':'original');expect(row!.revision).toBeGreaterThan(1);
+  expect(doc.profile).toBe(patched.statusCode===200?'new-profile':'original');expect(row!.revision).toBeGreaterThan(1);
+  const stale=await call('PUT',`/codex/${entity.slug}/slots`,{baseRevision:1,slot:'portrait',assetId:null});
+  expect(stale.statusCode).toBe(409);
 });
 it('图保存失败不留幽灵历史,过期请求不增加历史行',async()=>{
   const end=(await call('POST','/shots',{title:'end'})).json().id;

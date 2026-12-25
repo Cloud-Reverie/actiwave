@@ -20,19 +20,7 @@ const DEFAULTS: Record<CodexLabelKey, { label: string; fallback: string }> = {
  * 图鉴的自定义名称（ADR-063 C3）：作品内容，不放进主题。玩家在图鉴页标题、分类、主菜单入口与收录提示里看到；
  * 每项最多 8 个字，不填用默认名，全空即恢复默认。
  */
-export function CodexLabelsButton({ projectId, className }: { projectId: string; className: string }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <button type="button" className={className} onClick={() => setOpen(true)} title="改玩家看到的图鉴名称与分类名">
-        图鉴名称
-      </button>
-      {open && <CodexLabelsDialog projectId={projectId} onClose={() => setOpen(false)} />}
-    </>
-  );
-}
-
-function CodexLabelsDialog({ projectId, onClose }: { projectId: string; onClose: () => void }) {
+export function CodexLabelsDialog({ projectId, onClose }: { projectId: string; onClose: () => void }) {
   const { data: project } = useCreatorProject(projectId);
   const queryClient = useQueryClient();
   const [draft, setDraft] = useState<PlayCodexLabels | null>(null);

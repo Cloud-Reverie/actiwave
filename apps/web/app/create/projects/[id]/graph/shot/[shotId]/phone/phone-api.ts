@@ -9,7 +9,7 @@ import type { BeatVideoAction } from "../edit-modal";
 import type { SavePanelProps } from "../restore-panel";
 import type { GenConfirmProps } from "../gen-confirm";
 import type { GenTarget } from "../use-board-generate";
-import type { PhoneHistory } from "./phone-history";
+import type { PhoneHistory } from "@/components/phone/history";
 
 type BeatGen = { modelKey: string; resolution?: string } | undefined;
 

@@ -18,6 +18,7 @@ import {
   FuseInputSchema,
   GiftInputSchema,
   GiftPreviewInputSchema,
+  ImageModelsQuerySchema,
   InitiatorSchema,
   NewUserInputSchema,
   PickOrderInputSchema,
@@ -31,6 +32,7 @@ import {
   type CompensationInput,
   type FuseInput,
   type GiftInput,
+  type ImageModelsQuery,
   type Initiator,
   type NewUserInput,
   type PickOrderInput,
@@ -247,12 +249,12 @@ export class CreatorVideoModelsController {
   list() { return this.llm.listVideoModels(); }
 }
 
-/** AI 图片节点可选的出图模型 */
+/** 可选的出图模型:AI 图片节点的,或某类设定条目的(?type=character) */
 @Controller('creator/image-models')
 export class CreatorImageModelsController {
   constructor(private readonly llm: LlmService) {}
   @Get()
-  list(@CurrentUser() user: AuthUser) { return this.llm.listImageModels(user.id); }
+  list(@CurrentUser() user: AuthUser, @Query(new ZodValidationPipe(ImageModelsQuerySchema)) query: ImageModelsQuery) { return this.llm.listImageModels(user.id, query.type); }
 }
 
 /** 写提示词可选的文本模型(分镜改版第 2B 期);有「自带模型」的创作者多一项「我的 Codex（本机）」(ADR-092) */

@@ -135,7 +135,7 @@ export function ChapterArtEditor({
       {picking && (
         <AssetPickerOverlay
           projectId={projectId}
-          slotName={`${chapter.title}·卷首图`}
+          title={`给「${chapter.title}」选卷首图`}
           onClose={() => setPicking(false)}
           onPick={(file) => {
             setPicking(false);

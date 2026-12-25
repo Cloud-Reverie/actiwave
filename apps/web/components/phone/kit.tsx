@@ -1,17 +1,57 @@
 "use client";
 
 /**
- * 手机版分镜的零件(方案第 6 期,设计稿「第五轮 · 手机版」):页头、段落、列表行、底部弹出、冲突框。
+ * 手机整页的零件(ADR-080,设计稿「第五轮 · 手机版」):页头、段落、列表行、底部弹出。分镜页和「人物与场景」共用,样式在 styles/shot-phone.css。
  * - 全部点击目标不小于 44px;
  * - 底部弹出和全屏写文字画在页面同级的一层里(ShpLayers),打开时下面的页面不能点(inert);
- *   系统的返回先收起它(phone-history.ts)。
+ *   系统的返回先收起它(history.ts)。
  */
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import type { OpTarget, SessionConflict } from "@actiwave/canvas-model";
+import { usePathname } from "next/navigation";
+import type { LowRow } from "@/components/editor-modal/parts";
 import { IslandIcon, type IslandIconName } from "@/components/icons";
-import { conflictOf, showValue, useEditorEnv, type LowRow } from "../editor-kit";
-import type { PhoneHistory } from "./phone-history";
+import { PhoneHistory } from "./history";
+
+/** 这一页的返回;on = 现在排的是手机版 */
+export function usePhoneHistory(on: boolean): PhoneHistory | null {
+  const pathname = usePathname();
+  const history = useMemo(() => (typeof window === "undefined" || !pathname ? null : new PhoneHistory(window)), [pathname]);
+  useEffect(() => {
+    if (!on || !history) return;
+    const onPop = () => history.onPop();
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, [on, history]);
+  return history;
+}
+
+/** 这一页自己滚,浏览器的地址栏和站点页头不参与 */
+export function usePhonePage(on = true): void {
+  useEffect(() => {
+    if (!on) return;
+    document.documentElement.classList.add("shp-open");
+    return () => document.documentElement.classList.remove("shp-open");
+  }, [on]);
+}
+
+/** 键盘弹出时能看见的那一块(iOS 的键盘不缩页面,要自己量) */
+export function useVisibleBox(): { top: number; height: number } | null {
+  const [box, setBox] = useState<{ top: number; height: number } | null>(null);
+  useLayoutEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const measure = () => setBox({ top: Math.round(vv.offsetTop), height: Math.round(vv.height) });
+    measure();
+    vv.addEventListener("resize", measure);
+    vv.addEventListener("scroll", measure);
+    return () => {
+      vv.removeEventListener("resize", measure);
+      vv.removeEventListener("scroll", measure);
+    };
+  }, []);
+  return box;
+}
 
 interface LayersValue {
   history: PhoneHistory;
@@ -62,8 +102,10 @@ export function Layer({ onClose, routed, children }: { onClose: () => void; rout
   return host ? createPortal(children, host) : null;
 }
 
-/** 底部弹出。done = 右上角是「完成」,否则是 ✕;点遮罩、往下拖把手、Esc、系统返回都收起 */
-export function Sheet({ title, label, head, done, routed, onClose, children }: { title?: ReactNode; label?: string; head?: ReactNode; done?: boolean; routed?: boolean; onClose: () => void; children: ReactNode }) {
+/** 底部弹出。done = 右上角是「完成」,否则是 ✕;keyboard = 里面要打字,键盘弹出来时抬到键盘上面;点遮罩、往下拖把手、Esc、系统返回都收起 */
+export function Sheet({ title, label, head, done, keyboard, routed, onClose, children }: { title?: ReactNode; label?: string; head?: ReactNode; done?: boolean; keyboard?: boolean; routed?: boolean; onClose: () => void; children: ReactNode }) {
+  const seen = useVisibleBox();
+  const lift = keyboard && seen ? Math.max(0, window.innerHeight - seen.top - seen.height) : 0;
   const box = useRef<HTMLDivElement>(null);
   const drag = useRef<{ y: number; id: number } | null>(null);
   const [dy, setDy] = useState(0);
@@ -78,7 +120,8 @@ export function Sheet({ title, label, head, done, routed, onClose, children }: {
       <button type="button" className="shp-scrim" aria-label="关闭" tabIndex={-1} onClick={onClose} />
       <div
         ref={(el) => {
-          if (el && !box.current) el.focus({ preventScroll: true });
+          // 里面有自动聚焦的输入框就留给它
+          if (el && !box.current && !el.contains(document.activeElement)) el.focus({ preventScroll: true });
           box.current = el;
         }}
         className="shp-sheet"
@@ -86,7 +129,7 @@ export function Sheet({ title, label, head, done, routed, onClose, children }: {
         aria-modal="true"
         aria-label={label ?? (typeof title === "string" ? title : undefined)}
         tabIndex={-1}
-        style={dy > 0 ? { transform: `translateY(${dy}px)`, transition: "none" } : undefined}
+        style={{ ...(lift > 0 ? { bottom: lift, maxHeight: seen!.height - 12 } : {}), ...(dy > 0 ? { transform: `translateY(${dy}px)`, transition: "none" } : {}) }}
         onKeyDown={(e) => {
           if (e.key !== "Escape" || e.defaultPrevented) return;
           e.preventDefault();
@@ -194,15 +237,15 @@ export function withMentions(text: string): ReactNode[] {
   return text.split(/(@[^\s@,，。;；:：!！?？()（）【】"“”'‘’]+)/g).map((part, i) => (part.startsWith("@") ? <span key={i} className="shp-at">{part}</span> : part));
 }
 
-/** 列表里的一行:左边项目名,右边现在的值,› 表示能点开;没有 onClick 就只是显示 */
-export function Row({ k, v, lead, tone, onClick, disabled }: { k: ReactNode; v?: ReactNode; lead?: ReactNode; tone?: "issue" | "conflict"; onClick?: () => void; disabled?: boolean }) {
+/** 列表里的一行:左边项目名,右边现在的值,› 表示能点开;没有 onClick 就只是显示;act = 点一下就做完了,不带 › */
+export function Row({ k, v, lead, tone, act, onClick, disabled }: { k: ReactNode; v?: ReactNode; lead?: ReactNode; tone?: "issue" | "conflict"; act?: boolean; onClick?: () => void; disabled?: boolean }) {
   const body = (
     <>
       {lead}
       <span className="k">{k}</span>
       <span className="v">{v}</span>
       {tone && <span className={`shp-dot ${tone}`} role="img" aria-label={tone === "conflict" ? "两边都改了，要选一个" : "有待处理问题"} />}
-      {onClick && <IslandIcon name="next" size={16} className="shp-chev" />}
+      {onClick && !act && <IslandIcon name="next" size={16} className="shp-chev" />}
     </>
   );
   return onClick ? (
@@ -214,16 +257,16 @@ export function Row({ k, v, lead, tone, onClick, disabled }: { k: ReactNode; v?:
   );
 }
 
-/** 低频设置的列表:点一行从底部弹出它的编辑(和电脑上弹层左栏里展开的是同一个);bare = 已经在一个列表里 */
-export function LowRows({ rows, bare }: { rows: readonly LowRow[]; bare?: boolean }) {
-  const env = useEditorEnv();
+/** 低频设置的列表:点一行从底部弹出它的编辑(和电脑上弹层左栏里展开的是同一个);bare = 已经在一个列表里;children 接在后面几行 */
+export function LowRows({ rows, bare, locked, children }: { rows: readonly LowRow[]; bare?: boolean; locked?: boolean; children?: ReactNode }) {
   const [open, setOpen] = useState<string | null>(null);
   const current = rows.find((r) => r.key === open);
   const list = (
     <>
       {rows.map((r) => (
-        <Row key={r.key} k={r.label} v={r.value} tone={r.conflict ? "conflict" : r.issue ? "issue" : undefined} disabled={env.lockReason !== null} onClick={r.editor !== undefined ? () => setOpen(r.key) : undefined} />
+        <Row key={r.key} k={r.label} v={r.value} tone={r.conflict ? "conflict" : r.issue ? "issue" : undefined} disabled={locked} onClick={r.editor !== undefined ? () => setOpen(r.key) : undefined} />
       ))}
+      {children}
       {current?.editor !== undefined && (
         <Sheet title={current.label} done onClose={() => setOpen(null)}>
           {current.editor}
@@ -267,7 +310,7 @@ export function Pick<T extends string>({ label, options, value, cols, onPick, di
 }
 
 /** 菜单里要再点一次才生效的一行(删除) */
-export function ConfirmRow({ label, again = "再点一次确认", disabled, onConfirm }: { label: string; again?: string; disabled?: string | null; onConfirm: () => void }) {
+export function ConfirmRow({ label, again = "再点一次确认", disabled, onConfirm }: { label: ReactNode; again?: string; disabled?: string | null; onConfirm: () => void }) {
   const [armed, setArmed] = useState(false);
   return (
     <button type="button" className="shp-li danger" disabled={Boolean(disabled)} onClick={() => (armed ? onConfirm() : setArmed(true))}>
@@ -275,37 +318,6 @@ export function ConfirmRow({ label, again = "再点一次确认", disabled, onCo
       {disabled && <small>{disabled}</small>}
     </button>
   );
-}
-
-/** 同一处在别处也改了:两个值上下摆,点「用这个」留下一个 */
-export function PhoneConflict({ conflict, label, format = showValue }: { conflict: SessionConflict; label: string; format?: (v: unknown) => string }) {
-  const env = useEditorEnv();
-  const mine = conflict.op.op === "set" ? conflict.op.value : undefined;
-  const side = (who: string, value: unknown, run: () => void) => (
-    <div className="shp-card">
-      <strong>{who}</strong>
-      <p>{withMentions(format(value))}</p>
-      <button type="button" className="shp-sm" onClick={run}>
-        用这个
-      </button>
-    </div>
-  );
-  return (
-    <div className="shp-wbox conflict" role="alert">
-      <p>
-        <strong>「{label}」在别处也改了。</strong>选一个留下，其它改动都已经存好。
-      </p>
-      {side("这台手机上的", mine, () => env.keepMine(conflict.id))}
-      {side("别处改成的", conflict.current, () => env.dismiss(conflict.id))}
-    </div>
-  );
-}
-
-/** 有冲突就显示冲突框,没有就显示原来的内容 */
-export function OrConflict({ target, field, label, format, children }: { target: OpTarget; field: string; label: string; format?: (v: unknown) => string; children: ReactNode }) {
-  const env = useEditorEnv();
-  const conflict = conflictOf(env.conflicts, target, field);
-  return conflict ? <PhoneConflict conflict={conflict} label={label} format={format} /> : <>{children}</>;
 }
 
 /** 画面;没有图时给占位的字 */

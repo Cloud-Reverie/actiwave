@@ -39,7 +39,6 @@ import {
   useCreatorProject,
   useCreatorProjectGraph,
   useCreatorStorylines,
-  useCreatorTextModels,
   useCreatorVideoModels,
   type RestorePointSummary,
 } from "@actiwave/api/react";
@@ -102,6 +101,7 @@ import { Island, IslandButton, IslandMenu, IslandSep } from "@/components/canvas
 import { ViewIsland } from "@/components/canvas-view-island";
 import { EditLangSwitch, useEditLang } from "@/components/edit-language";
 import { Loading } from "@/components/loading";
+import { usePhoneHistory } from "@/components/phone/kit";
 import { islandFrameProps } from "@/lib/island-theme";
 import { useFormFactor } from "@/lib/form-factor";
 import { useAssistantDockWidth } from "@/lib/assistant-dock";
@@ -116,6 +116,7 @@ import { pickAsset, usePickedAsset } from "@/lib/asset-drag";
 import { canvasSearch, readCanvasUrl, shotPageHref } from "./canvas-url";
 import { BEAT_STATUS_LABEL, staleVoices, useBeatMedia } from "./beat-media";
 import { editorOf, siblingsOf, nodeLabel, variableLabel, type ConnAdd } from "./connections";
+import { useTextModelPick } from "@/components/editor-modal/text-model";
 import { EditModal, type BeatVideoAction, type EditModalProps } from "./edit-modal";
 import { useBoardVideos } from "./board-videos";
 import type { EditorEnv } from "./editor-kit";
@@ -129,11 +130,9 @@ import { SelectionBar } from "./selection-bar";
 import { useShotSession, type Refusal } from "./use-shot-session";
 import { genKey, useBoardGenerate, type GenTarget } from "./use-board-generate";
 import { usePromptWrites, type PromptEnv } from "./use-prompt-writes";
-import { saveGenDefaults, withGenDefault } from "@/lib/gen-defaults";
 import { GenConfirm, modelsFitting, type GenConfirmProps } from "./gen-confirm";
 import { GenSettingsAside } from "./gen-settings";
 import type { PhoneApi } from "./phone/phone-api";
-import { PhoneHistory } from "./phone/phone-history";
 import { PhoneView } from "./phone/phone-view";
 
 const REF_LAYER_KEY = (projectId: string) => `actiwave.shotCanvas.refs.${projectId}`;
@@ -208,7 +207,7 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
   const router = useTransitionRouter();
   const qc = useQueryClient();
   const formFactor = useFormFactor();
-  // 弹层与确认框的遮罩只盖内容区:小秘书停靠时让出它那一列(shot-canvas.css)
+  // 弹层与确认框的遮罩只盖内容区:小秘书停靠时让出它那一列(editor-modal.css)
   const assistantWidth = useAssistantDockWidth();
   const pageStyle = { "--assistant-dock-width": `${assistantWidth}px` } as CSSProperties;
   const phone = formFactor === "phone";
@@ -390,14 +389,8 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
   );
   /** 手机上没有「选中」,只有打开哪一页 */
   const select = useCallback((ref: NodeRef | undefined) => void (onPhone || writeUrl(ref ? { node: ref } : {}, "replace")), [onPhone, writeUrl]);
-  /** 手机上的返回:每进一层一条历史,弹出层先收(phone/phone-history.ts) */
-  const phoneHistory = useMemo(() => (typeof window === "undefined" || !pathname ? null : new PhoneHistory(window)), [pathname]);
-  useEffect(() => {
-    if (!onPhone || !phoneHistory) return;
-    const onPop = () => phoneHistory.onPop();
-    window.addEventListener("popstate", onPop);
-    return () => window.removeEventListener("popstate", onPop);
-  }, [onPhone, phoneHistory]);
+  /** 手机上的返回:每进一层一条历史,弹出层先收(components/phone/history.ts) */
+  const phoneHistory = usePhoneHistory(onPhone);
   const editHref = useCallback((ref?: NodeRef) => `${pathname}${canvasSearch(new URLSearchParams(window.location.search), ref ? { edit: ref } : {})}`, [pathname]);
   const openEditor = useCallback(
     (ref: NodeRef) => {
@@ -994,34 +987,18 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
 
   // ---------- 提示词:AI 写(关掉弹层也继续)、写提示词的模型(整部作品一个)、字数上限 ----------
   const promptWrites = usePromptWrites({ projectId, shotId, readyRevision: s.readyRevision, catchUp: s.catchUp, recordStep: s.recordServerStep, onNotice: genNotice });
-  const textModels = useCreatorTextModels();
-  const [choosingPromptModel, setChoosingPromptModel] = useState(false);
-  const choosePromptModel = useCallback(
-    (modelKey: string | undefined) => {
-      if (!project) return;
-      setChoosingPromptModel(true);
-      saveGenDefaults(projectId, project, (now) => withGenDefault(now, "promptModelKey", modelKey))
-        .then(() => qc.invalidateQueries({ queryKey: [...creatorProjectsQueryRoot, projectId], exact: true }))
-        .catch((err: unknown) => setNotice({ text: err instanceof Error && err.message ? `写提示词的模型没换成：${err.message}` : "写提示词的模型没换成，请重试" }))
-        .finally(() => setChoosingPromptModel(false));
-    },
-    [project, projectId, qc],
-  );
-  const promptEnv = useMemo<PromptEnv>(() => {
-    const models = textModels.data?.items;
-    const chosen = project?.genDefaults?.promptModelKey;
-    return {
+  const textModel = useTextModelPick(projectId, project, genNotice);
+  const promptEnv = useMemo<PromptEnv>(
+    () => ({
       writes: promptWrites,
-      models,
-      workModelKey: chosen && models?.some((m) => m.key === chosen) ? chosen : undefined,
-      choose: choosePromptModel,
-      choosing: choosingPromptModel,
+      textModel,
       videoLimit: (beatId) => {
         const m = genSettings.get(beatId)?.model;
         return m ? { max: m.capabilities.maxPromptChars, model: m.label } : undefined;
       },
-    };
-  }, [textModels.data, project?.genDefaults?.promptModelKey, promptWrites, choosePromptModel, choosingPromptModel, genSettings]);
+    }),
+    [promptWrites, textModel, genSettings],
+  );
   /** 确认框「先去出首帧」:首帧口上有还没出图的 AI 图片节点就打开它,否则新建一个接上 */
   const makeFirst = useCallback(
     (beatId: string, nodeId?: string) => {

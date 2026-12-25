@@ -856,108 +856,11 @@ a.graph-btn {
   }
 }
 
-/* 实体卡编辑面板:AI 立绘预览 */
-.entity-portrait {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.entity-portrait img {
-  width: 100%;
-  border-radius: 10px;
-  border: 1px solid var(--line);
-}
-
 /* 分镜 BGM 试听条 */
 .shot-bgm-preview {
   width: 100%;
   height: 32px;
   margin: 6px 0 4px;
-}
-
-/* 定妆照区(ADR-056):左图右操作,候选两张并排 */
-.entity-anchor {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 10px;
-  margin-bottom: 10px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-md);
-}
-.entity-anchor.focus {
-  border-color: var(--wave);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--wave-glint) 18%, transparent);
-}
-
-.entity-anchor-body {
-  display: flex;
-  gap: 12px;
-  align-items: flex-start;
-}
-
-.entity-anchor-img {
-  width: 96px;
-  height: 128px;
-  flex-shrink: 0;
-  object-fit: cover;
-  border-radius: 8px;
-}
-
-.entity-anchor-img.empty {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--bg-island-2);
-  color: var(--ink-faint);
-  font-size: 13px;
-}
-
-.entity-anchor-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  align-content: flex-start;
-}
-
-.entity-anchor-actions .graph-panel-hint {
-  flex-basis: 100%;
-  margin: 2px 0 0;
-}
-
-.entity-anchor-candidates {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-}
-
-.entity-anchor-candidates figure {
-  margin: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.entity-anchor-candidates img {
-  width: 100%;
-  aspect-ratio: 2 / 3;
-  object-fit: cover;
-  border-radius: 8px;
-}
-
-.entity-anchor-ask {
-  padding: 10px;
-  margin-bottom: 10px;
-  border-radius: var(--r-md);
-  border: 1px solid var(--warning);
-  background: var(--bg-island-2);
-  color: var(--ink);
-  font-size: 13px;
-}
-
-.entity-anchor-ask p {
-  margin: 0 0 8px;
 }
 
 /* 音色选择(ADR-058) */

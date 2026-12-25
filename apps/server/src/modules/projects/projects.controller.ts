@@ -57,15 +57,14 @@ import {
   CodexEntityCreateSchema,
   CodexEntityUpdateSchema,
   CodexSlotSetSchema,
-  CodexAnchorSetSchema,
   type CodexEntityCreateInput,
   type CodexEntityInfo,
   type CodexEntityUpdateInput,
   type CodexSlotSetInput,
-  type CodexAnchorSetInput,
 } from "@actiwave/api";
 import { z } from "zod";
 import { ShotOp } from "@actiwave/canvas-model";
+import { EntityId } from "@actiwave/dsl";
 
 /** 分镜保存的请求体:每个操作按 canvas-model 的 ShotOp 严格校验(契约里只描述外形) */
 const shotOpsBody = z.object({ batchId: z.uuid(), ops: z.array(ShotOp).min(1).max(MAX_SHOT_OPS_PER_BATCH) }).strict();
@@ -196,6 +195,26 @@ export class ProjectsController {
     return this.projects.codexCreate(user, id, input);
   }
 
+  /** 复制一个设定条目(图和设定都带上) */
+  @Post(":id/codex/:slug/copy")
+  codexCopy(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+    @Param("slug", new ZodValidationPipe(EntityId)) slug: string,
+  ): Promise<CodexEntityInfo> {
+    return this.projects.codexCopy(user, id, slug);
+  }
+
+  /** 删除一个设定条目;还有地方用着它时 409 */
+  @Delete(":id/codex/:slug")
+  codexDelete(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+    @Param("slug", new ZodValidationPipe(EntityId)) slug: string,
+  ): Promise<{ ok: true }> {
+    return this.projects.codexDelete(user, id, slug);
+  }
+
   /** 编辑实体卡(名称/profile;slug 是引用锚不可改) */
   @Patch(":id/codex/:slug")
   codexUpdate(
@@ -216,17 +235,6 @@ export class ProjectsController {
     @Body(new ZodValidationPipe(CodexSlotSetSchema)) input: CodexSlotSetInput,
   ): Promise<CodexEntityInfo> {
     return this.projects.codexSetSlot(user, id, slug, input);
-  }
-
-  /** 定妆照赋值(ADR-056;图组文件经 variant 定位,null 清空) */
-  @Put(":id/codex/:slug/anchor")
-  codexSetAnchor(
-    @CurrentUser() user: AuthUser,
-    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
-    @Param("slug") slug: string,
-    @Body(new ZodValidationPipe(CodexAnchorSetSchema)) input: CodexAnchorSetInput,
-  ): Promise<CodexEntityInfo> {
-    return this.projects.codexSetAnchor(user, id, slug, input);
   }
 
   /** 变量引用计数(多段路径;Nest 精确段优先,与 :id 不冲突) */

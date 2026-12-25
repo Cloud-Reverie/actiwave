@@ -1,7 +1,7 @@
 /**
  * AI 写提示词(修订 ADR-026,分镜改版第 2B 期,方案「提示词:来源自动标出,AI 写可选模型」「连带的规则」)。
  *
- * - 视频提示词写到拍上(Beat.videoprompt),画面提示词写到 AI 图片节点上(imageAi.prompt),各用自己的 skill。
+ * - 视频提示词写到拍上(Beat.videoprompt),画面提示词写到 AI 图片节点上(imageAi.prompt),设定图的写到设定条目那一格的出图设置上(visual.gen),各用自己的 skill。
  * - 服务端读这一版的剧本、画布板和设定,写好后直接作为一个操作写入(和网页保存同一个操作服务,在自己的事务里),
  *   连同指纹(sourceHash)。指纹算的是 AI 当时读到的内容,只在这里算;创作者等待时关掉页面,结果也不会丢。
  * - 操作的旧值是开始写时读到的那一版:写的时候这段提示词被别处改了,就是冲突,不写入,把文字交回页面。
@@ -13,13 +13,15 @@
 import { BadRequestException, Body, Controller, HttpCode, Injectable, NotFoundException, Param, Post } from "@nestjs/common";
 import { z } from "zod";
 import { promptWriteInputOf, type OpTarget, type ShotDoc, type ShotOp } from "@actiwave/canvas-model";
-import { EntityCard, PROMPT_TEXT_MAX, type GenPrompt } from "@actiwave/dsl";
-import { PromptWriteInputSchema, readGenDefaults, type PromptWriteInput, type PromptWriteResult } from "@actiwave/api";
+import { EntityCard, EntityId, PROMPT_TEXT_MAX, codexImageSlot, entityFactsLine, withCodexGen, type CodexImagePrompt, type GenPrompt } from "@actiwave/dsl";
+import { CodexPromptWriteSchema, PromptWriteInputSchema, readGenDefaults, type CodexPromptWriteInput, type CodexPromptWriteResult, type PromptWriteInput, type PromptWriteResult } from "@actiwave/api";
 import { CurrentUser, type AuthUser } from "../../common/decorators/current-user.decorator";
 import { ZodValidationPipe } from "../../common/pipes/zod-validation.pipe";
 import { LlmService } from "../llm/llm.service";
 import { LOCAL_TEXT_MODEL } from "../codex-link/local-text";
 import { BoardGenerateService } from "../assets/board-generate";
+import { CodexImagesService } from "../assets/codex-images";
+import { needsAnchor, promptBasis } from "../assets/codex-image-prompt";
 import { ProjectsRepository } from "./projects.repository";
 import { applyShotOps, readShotDoc } from "./shot-ops";
 
@@ -40,6 +42,7 @@ export class PromptWriteService {
     private readonly repo: ProjectsRepository,
     private readonly llm: LlmService,
     private readonly board: BoardGenerateService,
+    private readonly codexImages: CodexImagesService,
   ) {}
 
   async write(user: AuthUser, projectId: string, slug: string, input: PromptWriteInput): Promise<PromptWriteResult> {
@@ -67,32 +70,19 @@ export class PromptWriteService {
     const max = await this.board.promptLimitOf(doc, input.target, work);
     const sentImages = await this.imagesFor(doc, input.target, work, entities);
 
-    if (writing.has(input.writeId)) throw new BadRequestException("这次写提示词已经在进行了");
-    const abort = new AbortController();
-    writing.set(input.writeId, { userId: user.id, projectId, abort });
-    let text: string;
-    try {
-      const { data } = await this.llm.runSkillOnce<string>(
-        skill,
-        {
-          ...(read?.vars ?? { style: row.stylePrompt.trim() }),
-          limit: String(Math.floor(max * 0.9)),
-          draft: input.mode === "polish" ? draft : "",
-          ...(sentImages ? { sentImages } : {}),
-          ...(moment ? { moment } : {}),
-        },
-        { userId: user.id, projectId, signal: abort.signal, ...(modelKey ? { modelKey } : {}) },
-      );
-      text = cleanPromptText(data);
-    } catch (err) {
-      if (abort.signal.aborted) return { status: "cancelled", warnings: [] };
-      throw err;
-    } finally {
-      writing.delete(input.writeId);
-    }
-    if (abort.signal.aborted) return { status: "cancelled", warnings: [] };
+    const text = await this.run(user, projectId, input.writeId, async (signal) => (await this.llm.runSkillOnce<string>(
+      skill,
+      {
+        ...(read?.vars ?? { style: row.stylePrompt.trim() }),
+        limit: String(Math.floor(max * 0.9)),
+        draft: input.mode === "polish" ? draft : "",
+        ...(sentImages ? { sentImages } : {}),
+        ...(moment ? { moment } : {}),
+      },
+      { userId: user.id, projectId, signal, ...(modelKey ? { modelKey } : {}) },
+    )).data);
+    if (text === null) return { status: "cancelled", warnings: [] };
     const warnings = [...(read?.warnings ?? [])];
-    if (!text) throw new BadRequestException("AI 这次没有写出内容,再试一次或者换一个模型");
     if (text.length > max) warnings.push(`AI 写了 ${text.length} 字,超过模型的 ${max} 字上限,生成前要压缩一下`);
 
     const value: GenPrompt = { src: "ai", text, ...(read ? { sourceHash: read.sourceHash } : {}), writtenAt: new Date().toISOString() };
@@ -105,6 +95,73 @@ export class PromptWriteService {
     if (outcome.status === "conflict") return { status: "conflict", text, warnings };
     if (outcome.rule === "target-missing") return { status: "gone", warnings };
     throw new BadRequestException(outcome.message ?? "提示词没能写入");
+  }
+
+  /** 登记、调用、清理:停止了返回 null;没写出内容抛错 */
+  private async run(user: AuthUser, projectId: string, writeId: string, call: (signal: AbortSignal) => Promise<string>): Promise<string | null> {
+    if (writing.has(writeId)) throw new BadRequestException("这次写提示词已经在进行了");
+    const abort = new AbortController();
+    writing.set(writeId, { userId: user.id, projectId, abort });
+    let text: string;
+    try {
+      text = cleanPromptText(await call(abort.signal));
+    } catch (err) {
+      if (abort.signal.aborted) return null;
+      throw err;
+    } finally {
+      writing.delete(writeId);
+    }
+    if (abort.signal.aborted) return null;
+    if (!text) throw new BadRequestException("AI 这次没有写出内容,再试一次或者换一个模型");
+    return text;
+  }
+
+  /**
+   * AI 写设定图的画面提示词(ADR-098):读档案和画风写一段,写好存到这一格的出图设置里,连同档案的指纹(之后档案改了能看出来)。
+   * 等的时候这一格的提示词被改过就是冲突,不写入,把文字交回页面。
+   */
+  async writeCodex(user: AuthUser, projectId: string, slug: string, input: CodexPromptWriteInput): Promise<CodexPromptWriteResult> {
+    const row = await this.repo.findOwned(projectId, user.id);
+    if (!row) throw new NotFoundException("作品不存在(或不属于你)");
+    const read = async (repo: ProjectsRepository) => {
+      const found = await repo.findCodexRow(projectId, slug);
+      if (!found) throw new NotFoundException("实体卡不存在(或不属于你)");
+      return { card: EntityCard.parse(found.doc), revision: found.revision };
+    };
+    const { card } = await read(this.repo);
+    const slot = codexImageSlot(card.type, input.slot);
+    if (!slot) throw new BadRequestException(`「${card.name}」没有「${input.slot}」这张图`);
+    const old = card.visual.gen?.[slot.slot]?.prompt;
+    if (input.mode === "polish" && !old?.text.trim()) throw new BadRequestException("还没有可以润色的内容,先写一段或者让 AI 按档案写");
+    const modelKey = await this.modelFor(undefined, readGenDefaults(row.genDefaults).promptModelKey);
+    const max = await this.codexImages.promptMax(user, card, slot);
+    const basis = promptBasis(await this.codexImages.follow(card, slot, row.stylePrompt));
+    const text = await this.run(user, projectId, input.writeId, async (signal) => (await this.llm.runSkillOnce<string>(
+      "codex.entity.imageprompt",
+      {
+        type: { character: "人物", scene: "场景", item: "物品", custom: "设定" }[card.type],
+        picture: `${slot.label}(${slot.compositionHint})`,
+        name: card.name,
+        appearance: card.visual.prompt,
+        facts: entityFactsLine(card, { visualOnly: true }),
+        profile: card.profile,
+        style: row.stylePrompt,
+        reference: needsAnchor(card.type, slot.slot) ? "定妆照会一起发给出图模型,写明和参考图是同一个人" : "",
+        limit: String(Math.floor(max * 0.9)),
+        draft: input.mode === "polish" ? old!.text : "",
+      },
+      { userId: user.id, projectId, signal, ...(modelKey ? { modelKey } : {}) },
+    )).data);
+    if (text === null) return { status: "cancelled" };
+    return this.repo.transaction(projectId, async (repo): Promise<CodexPromptWriteResult> => {
+      const now = await read(repo);
+      const gen = now.card.visual.gen?.[slot.slot];
+      if ((gen?.prompt?.text ?? "") !== (old?.text ?? "")) return { status: "conflict", text };
+      const prompt: CodexImagePrompt = { src: "ai", text, basis, writtenAt: new Date().toISOString() };
+      const doc: EntityCard = { ...now.card, visual: withCodexGen(now.card.visual, { [slot.slot]: { ...gen, prompt } }) };
+      const saved = await repo.updateCodex(projectId, slug, { name: doc.name, doc }, now.revision);
+      return saved ? { status: "applied", text, revision: saved.revision } : { status: "conflict", text };
+    });
   }
 
   /**
@@ -238,6 +295,18 @@ export class PromptWriteController {
     @Body(new ZodValidationPipe(PromptWriteInputSchema)) body: PromptWriteInput,
   ): Promise<PromptWriteResult> {
     return this.prompts.write(user, id, slug, body);
+  }
+
+  /** AI 写设定图的画面提示词(ADR-098) */
+  @Post(":id/codex/:slug/prompt-write")
+  @HttpCode(200)
+  writeCodex(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+    @Param("slug", new ZodValidationPipe(EntityId)) slug: string,
+    @Body(new ZodValidationPipe(CodexPromptWriteSchema)) body: CodexPromptWriteInput,
+  ): Promise<CodexPromptWriteResult> {
+    return this.prompts.writeCodex(user, id, slug, body);
   }
 
   /** 停止一次 AI 写提示词 */

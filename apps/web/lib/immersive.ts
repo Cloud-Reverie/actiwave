@@ -4,10 +4,15 @@ export function isImmersivePath(pathname: string | null | undefined): boolean {
     pathname ?? "",
   );
 }
+/** 画布页:内容铺满工作区,自己滚动 */
 export function isCanvasPath(pathname: string | null | undefined): boolean {
-  return /^\/create\/projects\/[^/]+(?:\/codex|\/route|\/graph(?:\/shot\/[^/]+)?)?\/?$/.test(
+  return /^\/create\/projects\/[^/]+(?:\/route|\/graph(?:\/shot\/[^/]+)?)?\/?$/.test(
     pathname ?? "",
   );
+}
+/** 带右侧素材栏的页面(ADR-051):剧情、分镜画布和人物与场景 */
+export function hasAssetDock(pathname: string | null | undefined): boolean {
+  return /^\/create\/projects\/[^/]+\/(?:codex|graph(?:\/shot\/[^/]+)?)\/?$/.test(pathname ?? "");
 }
 export function projectIdFromPath(pathname: string): string | null {
   return pathname.match(/^\/create\/projects\/([^/]+)(?:\/|$)/)?.[1] ?? null;

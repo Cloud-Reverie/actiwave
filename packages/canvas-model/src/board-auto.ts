@@ -9,6 +9,7 @@ import {
   REFERENCE_SHOT_SIZES,
   characterRefOf,
   extractMentions,
+  mainCodexSlot,
   type AssetRef,
   type Beat,
   type BoardNode,
@@ -88,4 +89,37 @@ export function removeAutoRefOps(doc: ShotDoc, nodeId: string, codex: readonly C
   if (!auto || node?.kind !== "imageAi") return [];
   const op = setOp(doc, { kind: "node", node: nodeId }, "refsRemoved", [...(node.refsRemoved ?? []), auto.entity]);
   return op ? [op] : [];
+}
+
+/** 照着一个设定条目的图画的拍:slot 是用到的那一格(没指定的算主图) */
+export interface EntityImageUse { slot: string; beatIds: string[] }
+
+/**
+ * 这一镜里哪些拍照着这个设定条目的图画(ADR-098,「用在哪里」):近景类景别的拍自动带上第一个有图的人物,
+ * 加上画布板上手动接到首帧、尾帧、参考图口(和归属于这一拍的 AI 图片节点参考口)的。
+ * 人物自己还没有图时也照算:定好长相之后这些拍就会照着它画。
+ */
+export function entityImageUses(doc: ShotDoc, entity: CardLike, codex: readonly CardLike[]): EntityImageUse[] {
+  const main = mainCodexSlot(entity.type).slot;
+  const bySlot = new Map<string, Set<string>>();
+  const add = (slot: string, beatId: string) => bySlot.set(slot, (bySlot.get(slot) ?? new Set()).add(beatId));
+  const manual = (src: BoardSrc | undefined, beatId: string) => {
+    if (src && "entity" in src && src.entity === entity.id) add(src.slot ?? main, beatId);
+  };
+  if (entity.type === "character") {
+    const removed = new Map<string, boolean>();
+    for (const n of doc.board.nodes) {
+      if (n.kind === "imageAi" && n.owner && (n.refsRemoved?.includes(entity.id) || n.refs?.length)) removed.set(n.owner.beatId, true);
+    }
+    // 自己先当成有图:没定长相的人物排在有图的人物前面时,定好之后轮到的就是他
+    const cards = codex.map((c) => (c.id === entity.id && !characterRefOf(c) ? { ...c, visual: { ...c.visual, anchor: { assetId: "pending" } } } : c));
+    for (const beat of doc.beats) {
+      if (!REFERENCE_SHOT_SIZES.has(beat.shotSize) || removed.get(beat.id)) continue;
+      if (firstCharacterWithRef(beat, cards)?.entity === entity.id) add(main, beat.id);
+    }
+  }
+  for (const b of doc.board.beats) for (const src of [b.first, b.last, ...(b.refs ?? [])]) manual(src, b.beatId);
+  for (const n of doc.board.nodes) if (n.kind === "imageAi" && n.owner) for (const src of n.refs ?? []) manual(src, n.owner.beatId);
+  const order = new Map(doc.beats.map((b, i) => [b.id, i]));
+  return [...bySlot].map(([slot, ids]) => ({ slot, beatIds: [...ids].sort((a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0)) }));
 }

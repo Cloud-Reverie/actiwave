@@ -20,6 +20,7 @@ export * from "./builder";
 export * from "./works";
 export * from "./llm";
 export * from "./assets";
+export * from "./codex-images";
 export * from "./monitor";
 export * from "./role";
 export * from "./user";

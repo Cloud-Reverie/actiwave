@@ -17,20 +17,28 @@ import { connectionsOf, type ConnGroup } from "../connections";
 import { beatPromptProps, beatRows, secs } from "../editor-beat";
 import { NUMBERS, choiceRows, freshOptionId } from "../editor-choice";
 import { useImageAi, useImageFile } from "../editor-image";
-import { FieldIssues, conflictOf, setField, useEditorEnv, type EditorEnv, type LowRow } from "../editor-kit";
-import { TextModelChoice, promptValueText, textModelLine, usePromptField, type PromptEditorProps } from "../editor-prompt";
+import type { LowRow } from "@/components/editor-modal/parts";
+import { FieldIssues, conflictOf, setField, useEditorEnv, type EditorEnv } from "../editor-kit";
+import { TextModelChoice, textModelLine } from "@/components/editor-modal/text-model";
+import { promptValueText, usePromptField, type PromptEditorProps } from "../editor-prompt";
 import { shotRows } from "../editor-shot";
 import { useVideoFile } from "../editor-video";
 import { EffectListEditor } from "../shot-fields";
 import { LINE_VOICE_LABEL, type LineVoiceState } from "../use-voice-jobs";
 import { usePhone } from "./phone-api";
-import { Chip, ConfirmRow, IconButton, LowRows, Opt, OrConflict, PageBody, PhoneConflict, Row, Sect, Sheet, TextButton, TopBar, type ChipTone } from "./phone-kit";
+import { OrConflict, PhoneConflict } from "./phone-conflict";
+import { Chip, ConfirmRow, IconButton, LowRows, Opt, PageBody, Row, Sect, Sheet, TextButton, TopBar, type ChipTone } from "@/components/phone/kit";
 import { PageBanners } from "./phone-list";
 import { AI_NODE_LABEL, STAGE_CHIP, aiNodeTitle, beatStage, portsOfNode, srcKind, srcsOf, swipeStep } from "./phone-model";
 import { AssignSheet, GenSheet, LensSheet, PortSheet, TargetsSheet, type PortTarget } from "./phone-sheets";
 import { TextPage, type TextFieldSpec } from "./phone-text";
 
 const SHOT: OpTarget = { kind: "shot" };
+
+/** 低频设置;页面锁着时点不开 */
+function SettingRows(props: { rows: readonly LowRow[]; bare?: boolean }) {
+  return <LowRows locked={useEditorEnv().lockReason !== null} {...props} />;
+}
 
 /** 画面:有视频点一下就在原处播,没有就是图 */
 export function Cover({ media, alt, className, empty, children }: { media: Pick<BeatMedia, "videoUrl" | "frameUrl"> | undefined; alt: string; className?: string; empty?: ReactNode; children?: ReactNode }) {
@@ -283,12 +291,12 @@ function PromptFoot({ props }: { props: PromptEditorProps }) {
       )}
       <span className="shp-sp" />
       <button type="button" className="shp-link clip" onClick={() => setModels(true)}>
-        {textModelLine(env)}
+        {textModelLine(env.prompt.textModel)}
       </button>
       {models && (
         <Sheet title="写提示词的模型" done onClose={() => setModels(false)}>
           <p className="shp-note tight">整部作品通用，节拍和图片的提示词都用它；按实际用量结算</p>
-          <TextModelChoice />
+          <TextModelChoice pick={env.prompt.textModel} locked={p.locked} />
         </Sheet>
       )}
     </>
@@ -495,9 +503,9 @@ export function BeatPage({ beatId }: { beatId: string }) {
             <Sect title="设置">
               <div className="shp-list">
                 <Row k={lens.label} v={lens.value} tone={lens.conflict ? "conflict" : undefined} disabled={locked} onClick={() => setSheet({ kind: "lens" })} />
-                <LowRows bare rows={row("transition")} />
+                <SettingRows bare rows={row("transition")} />
                 <Row k={lighting.label} v={lighting.value} tone={lighting.conflict ? "conflict" : undefined} disabled={locked} onClick={() => setText("lighting")} />
-                <LowRows bare rows={row("card")} />
+                <SettingRows bare rows={row("card")} />
               </div>
               <OrConflict target={t} field="lighting" label="光影">
                 {null}
@@ -784,7 +792,7 @@ export function ChoicePage({ choiceId }: { choiceId: string }) {
             <Sect title="设置">
               <div className="shp-list">
                 <Row k="弹出时机" v={rows.find((r) => r.key === "anchor")!.value} disabled={locked} onClick={() => setSheet({ kind: "anchor" })} />
-                <LowRows bare rows={rows.filter((r) => r.key !== "anchor")} />
+                <SettingRows bare rows={rows.filter((r) => r.key !== "anchor")} />
               </div>
               <OrConflict target={t} field="anchorBeat" label="弹出时机" format={(v) => `第 ${shot.beats.findIndex((b) => b.id === v) + 1} 拍播完`}>
                 {null}
@@ -1106,9 +1114,9 @@ function ImageAiBody({ nodeId, ai }: { nodeId: string; ai: NonNullable<ReturnTyp
         <PromptSect props={ai.prompt} onEdit={() => setText("prompt")} />
         <Sect title="设置">
           <div className="shp-list">
-            <LowRows bare rows={row("owner")} />
+            <SettingRows bare rows={row("owner")} />
             <Row k={refs.label} v={refs.value} disabled={locked} onClick={() => setSheet({ kind: "port", target: { node: nodeId, port: "refs" } })} />
-            <LowRows bare rows={[...row("count"), ...row("model")]} />
+            <SettingRows bare rows={[...row("count"), ...row("model")]} />
           </div>
         </Sect>
       </PageBody>
@@ -1156,7 +1164,7 @@ export function ImageFilePage({ nodeId }: { nodeId: string }) {
           )}
         </div>
         <Sect title="详情">
-          <LowRows rows={view.rows} />
+          <SettingRows rows={view.rows} />
         </Sect>
         <Sect title="连接">
           <ConnRows groups={groups} titles={{ image: "接到" }} extra={() => ({ v: "还没接到哪里", onClick: locked ? undefined : () => setSheet({ kind: "assign" }) })} />
@@ -1207,7 +1215,7 @@ export function VideoPage({ nodeId }: { nodeId: string }) {
           )}
         </div>
         <Sect title="详情">
-          <LowRows rows={view.rows} />
+          <SettingRows rows={view.rows} />
         </Sect>
       </PageBody>
       {!locked && (
@@ -1262,7 +1270,7 @@ export function ShotPage() {
               </Sect>
             ))}
             <Sect title="设置">
-              <LowRows rows={shotRows(env)} />
+              <SettingRows rows={shotRows(env)} />
             </Sect>
             <Sect title="连接">
               <ConnRows groups={groups} titles={{ in: "入口", out: "去向" }} extra={(g) => ({ v: g.key === "in" ? "没有分镜走到这一镜" : "这一镜之后没有去向" })} />

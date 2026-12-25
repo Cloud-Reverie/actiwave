@@ -21,7 +21,7 @@ const CODEX_DOCS = "https://developers.openai.com/codex/quickstart";
 
 const USES: { group: string; items: string[]; off?: boolean }[] = [
   { group: "文字", items: ["写视频提示词", "写画面提示词", "设定集", "新建向导", "作品翻译"] },
-  { group: "图片", items: ["首帧", "AI 图片节点", "人物与场景图组"] },
+  { group: "图片", items: ["首帧", "AI 图片节点", "人物与场景的图"] },
   { group: "小秘书", items: ["对话", "她发起的文字和图片任务"] },
   { group: "不支持", items: ["视频", "配音"], off: true },
 ];

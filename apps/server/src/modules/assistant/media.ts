@@ -1,10 +1,10 @@
 /**
- * 小秘书的媒体生成(ADR-089、ADR-096):出首帧、生成视频、台词配音、定妆照和图组的确认卡,确认后的受理,和配音的服务端写回。
+ * 小秘书的媒体生成(ADR-089、ADR-096):出首帧、生成视频、台词配音、定妆照和设定图的确认卡,确认后的受理,和配音的服务端写回。
  * - 出卡:逐项预检,和手动批量生成同一个方法(画布板批量的预览;配音的 planVoices),估价按小秘书发起的挑池顺序。
  *   出首帧和视频按库里已保存的分镜算,还在暂存改动里的拍标成生成不了;配音按带着暂存改动的剧本算(先改台词再配音是常见的做法),
  *   这几镜有暂存的改动时卡上提醒先应用。
  *   已经有的、正在生成的不再出(用户点名重出的除外),全片一起提也只算还没有的。
- *   定妆照和图组按库里已保存的设定算,每个条目一项;正在出的、出好还没挑的不重出。
+ *   定妆照和设定图按库里已保存的设定算,每个条目一项;正在出的不重出。
  * - 确认:这几镜在这个对话里还有没应用的改动就不能确认;按最新内容把卡重算一遍,要生成的项、数量和标价有变化就不执行,
  *   请用户让小秘书重出一张。
  * - 受理:画布板批量受理(带回答、来源运行 id,幂等键由运行 id 推出)或逐镜受理配音;受理完动作轮就结束,生成在后台继续。
@@ -27,10 +27,10 @@ import { db } from "../../infra/db/client";
 import { log } from "../../common/log";
 import { AssetsService, VOICE_SKILL } from "../assets/assets.service";
 import { BoardGenerateService } from "../assets/board-generate";
+import { CodexImagesService, codexDrawing } from "../assets/codex-images";
 import { summarizeCosts, type BatchCost } from "../assets/batch-summary";
 import { ProjectsRepository } from "../projects/projects.repository";
 import { beatKey } from "../assets/frame-wall";
-import { IMAGESET_SKILL_OF_TYPE } from "../llm/skills";
 import { applyShotOps, readShotDoc } from "../projects/shot-ops";
 import { stagedOf } from "./changesets";
 
@@ -70,6 +70,7 @@ export class MediaActions {
   constructor(
     private readonly board: BoardGenerateService,
     private readonly assets: AssetsService,
+    private readonly codexImages: CodexImagesService,
   ) {}
 
   // ---------- 出卡 ----------
@@ -102,7 +103,7 @@ export class MediaActions {
     });
   }
 
-  /** codex_generate 的处理函数(ADR-096):定妆照、图组。这几个条目或画风刚改、还没应用时不出卡 */
+  /** codex_generate 的处理函数(ADR-096):定妆照、设定图。这几个条目或画风刚改、还没应用时不出卡 */
   async proposeEntities(owner: { userId: string; projectId: string; runId: string }, project: Project, args: CodexGenerateArgs, staged: StagedForMedia): Promise<{ output: ToolOutput; card: boolean }> {
     let targets: EntityTarget[];
     try {
@@ -260,45 +261,69 @@ export class MediaActions {
     }));
   }
 
-  /** 定妆照、图组:每个条目一项,按库里已保存的设定算还缺哪几张,正在出的、出好还没挑的不重出 */
-  private async planEntities(owner: { userId: string; projectId: string }, media: EntityMediaKind, targets: ReadonlyArray<Pick<EntityTarget, "entityId" | "name" | "named">>): Promise<MediaPlan> {
+  /**
+   * 定妆照、设定图:每个条目一项,按库里已保存的设定算还缺哪几张,正在出的不重出;怎么出、估价走设定图的同一个方法(ADR-098)。
+   * platform = 卡上选了「改用平台模型」;有的会交给我的 Codex 出时,再按平台模型估一次。
+   */
+  private async planEntities(owner: { userId: string; projectId: string; runId: string }, media: EntityMediaKind, targets: ReadonlyArray<Pick<EntityTarget, "entityId" | "name" | "named">>, platform = false): Promise<MediaPlan> {
     const rows = await db.select({ slug: cCodexEntities.slug, doc: cCodexEntities.doc }).from(cCodexEntities)
       .where(and(eq(cCodexEntities.projectId, owner.projectId), inArray(cCodexEntities.slug, targets.map((t) => t.entityId))));
     const cards = new Map(rows.flatMap((r) => {
       const parsed = EntityCard.safeParse(r.doc);
       return parsed.success ? [[r.slug, parsed.data] as const] : [];
     }));
-    const open = (await this.assets.openImagesets(owner.projectId)).filter((o) => o.anchor === (media === "anchor"));
-    const costs: Array<BatchCost | undefined> = [];
+    const drawing = await codexDrawing(db, owner.projectId);
+    const wanted: Array<{ entity: string; slot: string }> = [];
     const items = targets.map((t): MediaItem => {
       const card = cards.get(t.entityId);
       const base = { entityId: t.entityId, ...(t.named ? { named: true } : {}), label: t.name, amount: 0, estimateListMpt: null, estimateMpt: null };
-      const no = (category: "done" | "blocked", message: string): MediaItem => (costs.push(undefined), { ...base, category, message });
-      if (!card) return no("blocked", STAGED);
-      const slots = slotsToDraw(card, media, t.named);
-      if (slots.length === 0) return no("done", media === "anchor" ? "已经有定妆照" : "图组已经齐了");
-      if (!t.named) {
-        const mine = open.filter((o) => o.entitySlug === t.entityId && o.slots.some((s) => slots.includes(s)));
-        if (mine.some((o) => !o.ready)) return no("done", "正在出图");
-        if (mine.length > 0) return no("done", media === "anchor" ? "候选已经出好,等着挑" : "图组已经出好,等着采纳");
-      }
+      if (!card) return { ...base, category: "blocked", message: STAGED };
+      const missing = slotsToDraw(card, media, t.named);
+      if (missing.length === 0) return { ...base, category: "done", message: media === "anchor" ? "已经有定妆照" : "图已经齐了" };
+      const slots = t.named ? missing : missing.filter((slot) => !drawing.get(t.entityId)?.has(slot));
+      if (slots.length === 0) return { ...base, category: "done", message: "正在出图" };
+      for (const slot of slots) wanted.push({ entity: t.entityId, slot });
       const noAnchor = media === "imageset" && card.type === "character" && !card.visual.anchor?.assetId;
-      costs.push({ kind: "image", skill: IMAGESET_SKILL_OF_TYPE[card.type], amount: slots.length, count: slots.length });
       return {
-        ...base, slots, amount: slots.length, category: noAnchor ? "noAnchor" : "go",
+        ...base, slots, category: noAnchor ? "noAnchor" : "go",
         ...(noAnchor ? { message: "还没有定妆照,几张图里可能不像同一个人" } : card.visual.prompt.trim() ? {} : { message: "没写外观描述,按简介和资料画" }),
       };
     });
-    const summary = costs.some(Boolean) ? await summarizeCosts(owner.userId, costs, undefined, "assistant") : null;
-    summary?.items.forEach((s, i) => {
-      if (!costs[i]) return;
-      // 估不出价就是没有可用的出图模型:受理时也会被拒,出卡时直接说明
-      items[i] = s.estimateMpt === null
-        ? { ...items[i]!, category: "blocked", message: "后台还没有可用的出图模型" }
-        : { ...items[i]!, estimateListMpt: s.estimateListMpt, estimateMpt: s.estimateMpt };
+    if (wanted.length === 0) return { items, pool: null, short: false, local: null };
+
+    const preview = async (onPlatform: boolean) => {
+      const res = await this.codexImages.generate(owned(owner.userId), owner.projectId, {
+        idempotencyKey: `assistant-preview-${owner.runId}`.slice(0, 64), items: wanted, preview: true, originRunId: owner.runId, noAnchor: "go", ...(onPlatform ? { platform: true } : {}),
+      });
+      if (res.status !== "summary") throw new Error("预览没有返回汇总");
+      return res;
+    };
+    /** 一个条目的几张合起来:出不了的那几张去掉,估不出价的整项算估不出 */
+    const sumOf = (summary: Awaited<ReturnType<typeof preview>>, entityId: string) => {
+      const mine = summary.items.filter((i) => i.entity === entityId);
+      const ok = mine.filter((i) => !i.problem);
+      const total = (key: "estimateMpt" | "estimateListMpt") => (ok.some((i) => i[key] === null) ? null : ok.reduce((n, i) => n + i[key]!, 0));
+      return { ok, problem: mine.find((i) => i.problem)?.problem, amount: ok.reduce((n, i) => n + i.amount, 0), estimateMpt: total("estimateMpt"), estimateListMpt: total("estimateListMpt"), local: ok.some((i) => i.local) };
+    };
+    const summary = await preview(platform);
+    const alt = summary.local ? await preview(true) : null;
+    const planned = items.map((item): MediaItem => {
+      if (!item.slots) return item;
+      const sum = sumOf(summary, item.entityId!);
+      if (sum.ok.length === 0) {
+        const { slots: _s, ...rest } = item;
+        return { ...rest, category: "blocked", message: sum.problem ?? "这次出不了" };
+      }
+      return {
+        ...item, slots: sum.ok.map((i) => i.slot), amount: sum.amount, estimateMpt: sum.estimateMpt, estimateListMpt: sum.estimateListMpt,
+        ...(sum.local ? { local: true, platformMpt: alt ? sumOf(alt, item.entityId!).estimateMpt : null } : {}),
+      };
     });
-    const first = summary?.pools[0] ?? summary?.options[0];
-    return { items, pool: first ? { name: first.name, balanceMpt: Math.max(0, first.balanceMpt) } : null, short: (summary?.shortMpt ?? 0) > 0, local: null };
+    const poolOf = (s: typeof summary) => { const first = s.pools[0] ?? s.options[0]; return first ? { name: first.name, balanceMpt: Math.max(0, first.balanceMpt) } : null; };
+    return {
+      items: planned, pool: poolOf(summary), short: summary.shortMpt > 0,
+      local: summary.local && alt ? { device: summary.local.device, online: summary.local.online, platformMpt: alt.totalMpt, pool: poolOf(alt), short: alt.shortMpt > 0 } : null,
+    };
   }
 
   private async planVoice(owner: { userId: string; projectId: string; runId: string }, targets: readonly MediaTarget[], saved: Map<string, { title: string | null; doc: ShotDoc }>, staged?: Project): Promise<MediaPlan> {
@@ -369,8 +394,8 @@ export class MediaActions {
       if (staged && (staged.style || proposal.entities?.some((e) => staged.entities.has(e.id)))) {
         throw new ConflictException("这几个条目或画风还有小秘书改了但还没应用的内容:先在改动卡片上应用或放弃,再确认生成");
       }
-      const fresh = await this.planEntities(owner, media, proposal.items.map((i) => ({ entityId: i.entityId!, name: i.label, named: i.named === true })));
-      if (!fresh.items.every((it, i) => sameItem(it, proposal.items[i]!))) throw new ConflictException("设定或图在出卡之后变了,这张卡不能用了:跟小秘书说一声,让她按最新内容重新出一张");
+      const fresh = await this.planEntities({ userId: owner.userId, projectId: owner.projectId, runId: proposedBy }, media, proposal.items.map((i) => ({ entityId: i.entityId!, name: i.label, named: i.named === true })), route === "platform");
+      if (!fresh.items.every((it, i) => (route === "platform" ? samePlatformItem(it, proposal.items[i]!) : sameItem(it, proposal.items[i]!)))) throw new ConflictException("设定或图在出卡之后变了,这张卡不能用了:跟小秘书说一声,让她按最新内容重新出一张");
       return answers;
     }
     if (staged && proposal.shots.some((s) => staged.shots.has(s.id))) throw new ConflictException("这几镜还有小秘书改了但还没应用的内容:先在改动卡片上应用或放弃,再确认生成");
@@ -406,10 +431,12 @@ export class MediaActions {
     const notSent = proposal.items.filter((i) => !POSSIBLE.includes(i.category) && i.category !== "done").length;
     if (isEntityMedia(proposal.media)) {
       const going = candidates.filter((i) => mediaItemGoes(i, answers));
-      const made = going.length === 0 ? [] : await this.assets.generateImagesets(owner, projectId, going.map((i) => ({
-        entitySlug: i.entityId!, ...(proposal.media === "anchor" ? { target: "anchor" as const } : { slots: i.slots! }),
-      })), { originRunId: run.id });
-      return { ...record, answers, assets: made.map((m) => m.id), skipped: notSent + candidates.length - going.length, notices: [] };
+      const made = going.length === 0 ? null : await this.codexImages.generate(owner, projectId, {
+        idempotencyKey: `assistant-${run.id}`, originRunId: run.id, noAnchor: "go", ...(record.route === "platform" ? { platform: true } : {}),
+        items: going.flatMap((i) => i.slots!.map((slot) => ({ entity: i.entityId!, slot }))),
+      });
+      if (made && made.status !== "accepted") throw new Error("这一批没有受理");
+      return { ...record, answers, assets: made?.assetIds ?? [], skipped: notSent + candidates.length - going.length, notices: made?.skipped.map((x) => x.reason) ?? [] };
     }
     if (proposal.media !== "voice") {
       const res = await this.board.batch(owner, projectId, {

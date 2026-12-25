@@ -7,7 +7,7 @@
 | 类型 | 在哪执行 | 怎么返回 | 例子 |
 | --- | --- | --- | --- |
 | 文本（LLM） | server 进程内，`/api/creator/projects/:id/ai/:skill`、新建向导与作品主题接口 | SSE 流式或一次性返回 | 简介扩写、视频提示词、新建向导三段、作品主题 |
-| 图片、视频 | agent worker，经 pg-boss 队列 | 资产状态轮询（任务队列页） | 人物/场景图组、拍首帧、拍视频 |
+| 图片、视频 | agent worker，经 pg-boss 队列 | 资产状态轮询（任务队列页） | 人物、场景、物品的设定图，拍首帧，拍视频 |
 
 文本生成受进程内信号量限制：全站同时最多 4 个，排队超过 30 秒返回 429（`common/generation-stream.ts`）。这是已知瓶颈。
 
@@ -22,7 +22,8 @@ Skill（技能）是一项生成能力的代码定义：技能清单（键、显
 | Skill | 用途 |
 | --- | --- |
 | `codex.entity.{character,scene,item}.profile.expand` | 设定卡简介扩写 |
-| `codex.entity.{character,scene,item}.imageset.generate` | 设定卡图组（人物 5 张、场景 1 张、物品 1 张） |
+| `codex.entity.{character,scene,item}.imageset.generate` | 设定图（人物的定妆照、头像和四个朝向，场景的定场图，物品和其他的本体图，ADR-098） |
+| `codex.entity.imageprompt` | AI 写设定图的画面提示词（`POST /api/creator/projects/:id/codex/:slug/prompt-write`），写好由服务端存到这一格 |
 | `shot.beat.videoprompt` / `shot.beat.imageprompt` | AI 写拍的视频提示词 / AI 图片节点的画面提示词（ADR-080「提示词」）：读本拍、导演意图、上一拍、画风、出场设定（外观和设定分开给），输出正文，可带创作者的草稿做润色、带小秘书转来的写法要求；视频提示词还读这一拍生成时会带哪些图（首帧、尾帧、参考图），参考图使用规则只在带参考图时写（ADR-026 补充 2026-12-23）；服务端写回内容。两个技能共用创作者的模型选择器（自选开关看 `videoprompt`） |
 | `wizard.polish` / `wizard.design` / `wizard.story.shots` / `wizard.story.endings` | 新建向导：润色、世界观定稿、前段剧情、结局 |
 | `work.theme` | 作品主题：读简介、画风、结局与封面/场景图，给 3 套主题候选（`POST /api/creator/projects/:id/ai/theme`，同步调用；三个方向〔正统 / 取色 / 反差〕并行各调一次、各写一套，P-93）。当前的默认模型不收图片；换成多模态模型前先完成 ADR-055 任务化，否则带图调用可能超过 Cloudflare 100 秒上限、计费后丢结果 |
@@ -46,11 +47,15 @@ Skill（技能）是一项生成能力的代码定义：技能清单（键、显
 
 生成图片和视频时，提示词由三部分拼装：项目画风（`style.prompt`）、被 `@` 引用实体的视觉描述与参考图（定妆照/定场图作为 subject reference）、本拍分镜信息。见 ADR-026、ADR-029。
 
-定妆照（ADR-056）：人物卡的 `visual.anchor` 是全片引用这个人物时的唯一参考，独立于图组槽位。来源有三种：
+定妆照（ADR-056）：人物卡的 `visual.anchor` 是全片引用这个人物时的唯一参考，独立于 `visual.slots` 里的头像和四个朝向。首帧与视频引用人物时优先取定妆照，没有时取首个主图槽位（`characterRefOf`）；首帧是否带参考看景别（`frameReferencePlan`，见 P-88）。
 
-- AI 生成：`POST …/assets/imageset` 带 `target: "anchor"`，一次出 `anchor_a`、`anchor_b` 两张腰部以上正面肖像，沿用人物图组的技能。采纳时 `{ variant }` 指定用哪一张，写入 `visual.anchor`，不动槽位。
-- 从资产库选，或把图组的某一张设为定妆照：`PUT …/codex/:slug/anchor`，引用同一资产，不复制文件。
-- 有定妆照时，「生成全套」的每个槽位都以它作主体参考，并要求与参考图是同一个人；首帧与视频引用人物时优先取定妆照，没有时取首个主图槽位，图组文件按槽位定位（`characterRefOf`）。首帧是否带参考看景别（`frameReferencePlan`，见 P-88）。
+设定图（ADR-098）：一个条目能出哪几张图、多大、一轮几张写在 `@actiwave/dsl` 的 `CODEX_IMAGE_SLOTS`，定妆照当成 `anchor` 这一格。
+
+- 出图：`POST …/codex/images`（`{ idempotencyKey, items: [{ entity, slot }], preview? }`）。出一轮、补几个角度、一次给多个人物定长相都走它；`preview` 只返回每格能不能出、约多少点。一张图一个素材，`provenance` 记 `entitySlug`、`slot`、`batchKey`（一批就是一轮）和 `candidate`。
+- 用上：这一格还空着时，先出好的那张在出图成功的事务里写进设定（`pickFirstImage`）；已经有图的不替换。换图、从资产库选、撤销都是 `PUT …/codex/:slug/slots`（`{ baseRevision, slot, assetId, variant? }`），带 `variant` 的是以前的图组里的一张。
+- 出图设置：`visual.gen[格子]` 存提示词、模型、一轮几张。提示词没改过就跟随档案，按后台模板现拼（`codex-image-prompt.ts`）。
+- 其他角度都以定妆照作主体参考，并要求与参考图是同一个人；没有定妆照、或模型不收参考图时不受理。
+- 看图：`GET …/codex/:slug/images` 返回各格的设置、出过的各轮，以及哪些分镜照着它画。
 
 ## 对白配音（ADR-058）
 
@@ -66,9 +71,8 @@ Skill（技能）是一项生成能力的代码定义：技能清单（键、显
 
 - 受理、租约、恢复和费用身份：[protocols/task.md](../protocols/task.md)。
 - 预算预占与结算：[protocols/budget.md](../protocols/budget.md)。默认 **shadow** 模式只记录超额、不拦截；需在 `/admin/llm/usage/fuse`(平台保险丝)显式切到 enforce。点数、套餐与额度池见 ADR-085。
-- 图片 worker 并发：同时处理 `AGENT_IMAGE_TEAM_SIZE` 个图片任务（默认 2），每个图组内并发执行 `AGENT_IMAGE_SLOT_CONCURRENCY` 个槽位（默认 3）。两者相乘约等于同时在途的生图请求数，按渠道配额调整。生产在服务器 `.env` 设置，`docker-compose.prod.yml` 传给 agent；server 也读 `AGENT_IMAGE_TEAM_SIZE`，用来估排队时间。
+- 图片 worker 并发：同时处理 `AGENT_IMAGE_TEAM_SIZE` 个图片任务（默认 2），一张图一个任务，约等于同时在途的生图请求数，按渠道配额调整。`AGENT_IMAGE_SLOT_CONCURRENCY`（默认 3）只管以前一个任务出几张的图组，新的出图不再这样建任务。生产在服务器 `.env` 设置，`docker-compose.prod.yml` 传给 agent；server 也读 `AGENT_IMAGE_TEAM_SIZE`，用来估排队时间。
 - 排队位置与预计时间：任务列表对排队中和生成中的任务给出「前面还有几个」和预计时间（`assets/queue-eta.ts`）。位置按全平台同类任务的创建顺序数；常规耗时取最近 20 个完成任务的生成耗时中位数，从执行的 `started_at`（worker 首次领取，`claimExecution` 写入）算到最后一次执行更新，不含排队。没有历史数据时只给位置。
-- 图组部分采纳：图组有槽位失败时，创作者可以放弃失败槽位，只采纳成功的几张（`POST …/assets/:assetId/adopt-partial`）。被放弃槽位的执行记录保留作费用核对，不再影响整组状态。
 - 预算默认额度（无配置时）：平台每日 50 元、每人每日 5 元（`LLM_PLATFORM_DAILY_MILLI`、`LLM_USER_DAILY_MILLI`，单位毫元）。
 
 ## 已知问题

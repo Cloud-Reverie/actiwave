@@ -7,7 +7,8 @@
  */
 import { useEffect, useMemo, useState } from "react";
 import { videoNodeAsset, wiredVideoBeat, type ShotDoc } from "@actiwave/canvas-model";
-import { Columns, LowList, useEditorEnv, type LowRow } from "./editor-kit";
+import { LowList, type LowRow } from "@/components/editor-modal/parts";
+import { Columns, useEditorEnv } from "./editor-kit";
 
 const sizeText = (bytes: number | null) => (bytes === null ? "—" : bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`);
 

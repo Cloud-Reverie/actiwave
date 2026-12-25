@@ -12,7 +12,8 @@ import { Select } from "@/components/select";
 import { shotOwnUnits } from "@/lib/localization";
 import { ShotEchoPanel } from "./shot-echo-panel";
 import { ENDING_TONE_OPTIONS, EffectListEditor, ShotBgmField } from "./shot-fields";
-import { Columns, Field, LowList, TextBox, TranslationSection, conflictOf, setField, useBuffer, useEditorEnv, type EditorEnv, type LowRow } from "./editor-kit";
+import { LowList, type LowRow } from "@/components/editor-modal/parts";
+import { Columns, Field, TextBox, TranslationSection, conflictOf, setField, useBuffer, useEditorEnv, type EditorEnv } from "./editor-kit";
 
 const SHOT: OpTarget = { kind: "shot" };
 

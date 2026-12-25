@@ -98,7 +98,7 @@ export interface ActionOutcome {
 }
 
 /** 生成的是什么、一项的单位(出卡的话、状态更新都用这份) */
-export const MEDIA_WHAT: Record<MediaKind, string> = { frame: "出首帧", video: "生成视频", voice: "配音", anchor: "出定妆照", imageset: "出图组" };
+export const MEDIA_WHAT: Record<MediaKind, string> = { frame: "出首帧", video: "生成视频", voice: "配音", anchor: "出定妆照", imageset: "出设定图" };
 export const MEDIA_COUNTER: Record<MediaKind, string> = { frame: "拍", video: "拍", voice: "句", anchor: "个人物", imageset: "个条目" };
 /** 单位当名词用:「没有要生成的人物」 */
 export const mediaNoun = (kind: MediaKind): string => MEDIA_COUNTER[kind].replace(/^个/, "");
@@ -171,8 +171,8 @@ function mediaNote(o: ActionOutcome): string {
     frame: "首帧图在分镜页各拍首帧口接的 AI 图片节点上,用哪一张由用户在分镜页挑",
     video: "视频在各拍上:没指定成片的拍会播最新生成的这一段",
     voice: [`写回台词 ${p.written} 句`, p.changed ? `${p.changed} 句生成好时台词已经改了或不在了,没写回(音频留在素材里)` : ""].filter(Boolean).join(";"),
-    anchor: "每个人物两张候选,由用户在人物页的「定妆照」里挑一张,挑好以后再出图组和首帧,人物才像同一个人",
-    imageset: "图组由用户在「任务队列」页采纳,采纳后才写进设定",
+    anchor: "每个人物先出好的那张已经用上,想换由用户在「人物与场景」点图挑别的;有了定妆照再出其他角度和首帧,人物才像同一个人",
+    imageset: "先出好的那张已经用上,想换由用户在「人物与场景」点图挑别的",
   };
   return `${head},已经全部结束:${counts};${where[media]};花了 ${o.spent}。`;
 }
@@ -218,7 +218,7 @@ export const mediaGenerateSpec: ToolSpec<MediaGenerateArgs> = {
   tier: "confirm",
   description:
     "替用户发起生成:给指定的拍、某一章或全片出首帧图(frame)或生成视频(video),给台词配音(voice)。全片用 shots=\"all\",一次提完,不用逐镜读、逐镜提;已经有的不重出。" +
-    "定妆照和设定图组用 codex_generate。模型、分辨率、时长、提示词和接的图都按分镜页上的设置,由服务端组装,你不用也不能指定。" +
+    "定妆照和设定图用 codex_generate。模型、分辨率、时长、提示词和接的图都按分镜页上的设置,由服务端组装,你不用也不能指定。" +
     "要花点数:调用后用户会看到一张确认卡,列出每一拍(或每一句)会不会生成、为什么跳过、预计多少点、扣哪个额度池;" +
     "没接图、接的图用不上、首尾帧和参考图都接了的拍,用户在卡上选怎么办。用户点确认才受理,这一轮到此结束;受理后在后台生成,进度和结果下一轮开头告诉你。" +
     "首帧图出好后由用户在分镜页挑用哪张;视频出好后没指定成片的拍会播最新的一段;配音出好后自动写回台词(台词那时已改的不写)。" +

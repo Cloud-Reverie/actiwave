@@ -234,6 +234,9 @@ describe('计费改造的内容迁移:渠道与模型(ADR-082)、技能设置(AD
         'video.beat': ['doubao-seedance-2-5-260628', 'minimax-hailuo-2-3', 'minimax-h3'],
         'wizard.design': m3, 'wizard.polish': m3, 'wizard.story.endings': m3, 'wizard.story.shots': m3,
         'work.codexLabels': m3, 'work.theme': m3, 'work.translate': m3,
+        // 设定图和写设定图提示词(ADR-098)也有创作者选择器
+        'codex.entity.imageprompt': ['minimax-m3-minimax', 'deepseek-v3-2'], 'codex.entity.character.imageset.generate': ['minimax-h3-image'],
+        'codex.entity.scene.imageset.generate': ['minimax-h3-image'], 'codex.entity.item.imageset.generate': ['minimax-h3-image'],
       });
       const settings = new Map((await pg<{ skill: string; default_model: string | null; creator_choice: boolean; max_tokens: number | null; temperature: number | null;
         user_template: string | null; system_background: string | null; system_output: string | null; example_pos: string | null }[]>`

@@ -4,14 +4,14 @@
  * 手机上的分镜页(方案第 6 期,ADR-080):竖屏是一条竖着的列表,点开是全屏详情,都能改;横屏只看。
  * 逻辑全在 shot-canvas.tsx(保存、撤销、上传、生成),这里只管看哪一页:
  * - 网址里 ?edit= 是节拍、选择、图片、视频、本镜属性 → 全屏详情;是设定、变量、出口 → 半屏盖在原来那一页上;
- * - 没有 ?edit= → 列表。返回怎么走见 phone-history.ts。
+ * - 没有 ?edit= → 列表。返回怎么走见 components/phone/history.ts。
  */
 import { useEffect, useMemo, useRef } from "react";
 import { formatNodeRef, sameNode, type EditorId, type NodeRef } from "@actiwave/canvas-model";
 import { EditorEnvProvider, type EditorEnv } from "../editor-kit";
 import { PhoneApiContext, type PhoneApi } from "./phone-api";
 import { BeatPage, ChoicePage, ImageAiPage, ImageFilePage, ShotPage, VideoPage } from "./phone-detail";
-import { ShpLayers } from "./phone-kit";
+import { ShpLayers, usePhonePage } from "@/components/phone/kit";
 import { PhoneLand } from "./phone-land";
 import { PhoneList } from "./phone-list";
 import { ConfirmSheet, RefSheet } from "./phone-sheets";
@@ -43,11 +43,7 @@ export function PhoneView({ api, env, edit, land }: { api: PhoneApi; env: Editor
   const issues = useMemo(() => (page ? api.allIssues.filter((i) => sameNode(i.node, page.ref)) : []), [api.allIssues, page]);
   const pageEnv = useMemo<EditorEnv>(() => ({ ...env, issues }), [env, issues]);
 
-  // 这一页自己滚,浏览器的地址栏和站点页头不参与
-  useEffect(() => {
-    document.documentElement.classList.add("shp-open");
-    return () => document.documentElement.classList.remove("shp-open");
-  }, []);
+  usePhonePage();
 
   const { notice, upload } = api;
   // 提示盖着页面下半截,自己收起

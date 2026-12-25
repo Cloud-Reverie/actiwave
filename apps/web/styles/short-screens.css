@@ -8,9 +8,6 @@
   .work-head {
     margin-bottom: 8px;
   }
-  .codex-library > .work-head {
-    padding: 8px var(--page-x);
-  }
   .work-head .eyebrow {
     display: none;
   }
@@ -33,25 +30,10 @@
     font-size: 11px;
     white-space: nowrap;
   }
-  .codex-library > .project-tabs {
-    margin: 0 var(--page-x);
-  }
   .project-tabs > .tabs-item {
     height: 30px;
     padding: 0 8px;
     font-size: 11px;
-  }
-  .entity-workspace {
-    padding-bottom: 8px;
-  }
-  .editor-status {
-    padding: 8px var(--page-x);
-    min-height: 36px;
-    font-size: 10px;
-    align-items: center;
-  }
-  .editor-status > span:last-child {
-    display: none;
   }
   .canvas-workspace-bar {
     min-height: 52px;

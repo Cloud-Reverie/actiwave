@@ -226,7 +226,7 @@ export function BackdropSlots({
       {picking && (
         <AssetPickerOverlay
           projectId={projectId}
-          slotName={`画卷背景·${LABEL[picking]}`}
+          title={`选画卷背景 · ${LABEL[picking]}`}
           onClose={() => setPicking(null)}
           onPick={(file) => {
             const o = picking;

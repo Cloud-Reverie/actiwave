@@ -11,7 +11,7 @@ import type { CodexEntityInfo } from "@actiwave/api";
 import { activeMention } from "@/components/mention-field";
 import { entityThumbUrl } from "../board-images";
 import { useBuffer, useEditorEnv } from "../editor-kit";
-import { IconButton, Layer } from "./phone-kit";
+import { IconButton, Layer, useVisibleBox } from "@/components/phone/kit";
 
 export interface TextFieldSpec {
   key: string;
@@ -34,24 +34,6 @@ export interface TextFieldSpec {
   /** 写字框下面的一行(字数、模型) */
   foot?: ReactNode;
   readOnly?: boolean;
-}
-
-/** 键盘弹出时能看见的那一块(iOS 的键盘不缩页面,要自己量) */
-function useVisibleBox(): { top: number; height: number } | null {
-  const [box, setBox] = useState<{ top: number; height: number } | null>(null);
-  useLayoutEffect(() => {
-    const vv = window.visualViewport;
-    if (!vv) return;
-    const measure = () => setBox({ top: Math.round(vv.offsetTop), height: Math.round(vv.height) });
-    measure();
-    vv.addEventListener("resize", measure);
-    vv.addEventListener("scroll", measure);
-    return () => {
-      vv.removeEventListener("resize", measure);
-      vv.removeEventListener("scroll", measure);
-    };
-  }, []);
-  return box;
 }
 
 export function TextPage({ fields, start, where, onClose }: { fields: readonly TextFieldSpec[]; start: string; where: string; onClose: () => void }) {

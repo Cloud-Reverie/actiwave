@@ -14,7 +14,8 @@ import { shownText, unitsUnder } from "@/lib/localization";
 import { ConditionEditor } from "../../condition-editor";
 import { ChoiceIdleEditor } from "./choice-idle-editor";
 import { EffectListEditor } from "./shot-fields";
-import { Columns, Field, LowList, Section, TextBox, TranslationSection, conflictOf, setField, useEditorEnv, type EditorEnv, type LowRow } from "./editor-kit";
+import { LowList, Section, type LowRow } from "@/components/editor-modal/parts";
+import { Columns, Field, TextBox, TranslationSection, conflictOf, setField, useEditorEnv, type EditorEnv } from "./editor-kit";
 
 export const NUMBERS = ["一", "二", "三", "四"];
 

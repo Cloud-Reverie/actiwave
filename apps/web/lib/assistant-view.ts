@@ -1,6 +1,6 @@
 /**
  * 小秘书面板的纯逻辑(ADR-086、ADR-087、ADR-088):界面线索、把消息分成一问一答、实时事件归并、改动卡片的分组和状态、
- * 确认卡(补翻;出首帧、生成视频、配音,ADR-089;批量写提示词、定妆照、图组,ADR-096)的状态、助手正文的轻量排版。不依赖 React,单元测试覆盖。
+ * 确认卡(补翻;出首帧、生成视频、配音,ADR-089;批量写提示词、定妆照、设定图,ADR-096)的状态、助手正文的轻量排版。不依赖 React,单元测试覆盖。
  */
 import { proposalScope } from "@actiwave/api";
 import { wikiByTitle, wikiMeta, type WikiMeta } from "@actiwave/wiki/meta";
@@ -371,9 +371,9 @@ export function promptsResultText(state: AssistantActionState, points: (mpt: num
   }
 }
 
-// ---------- 生成卡(出首帧、生成视频、配音,ADR-089;定妆照、图组,ADR-096) ----------
+// ---------- 生成卡(出首帧、生成视频、配音,ADR-089;定妆照、设定图,ADR-096) ----------
 
-export const MEDIA_TITLE: Record<MediaKind, string> = { frame: "出首帧", video: "生成视频", voice: "配音", anchor: "出定妆照", imageset: "出图组" };
+export const MEDIA_TITLE: Record<MediaKind, string> = { frame: "出首帧", video: "生成视频", voice: "配音", anchor: "出定妆照", imageset: "出设定图" };
 /** 一项的单位 */
 export const MEDIA_UNIT: Record<MediaKind, string> = { frame: "拍", video: "拍", voice: "句", anchor: "个人物", imageset: "个条目" };
 /** 单位当名词用:「没有需要生成的人物」 */
@@ -439,8 +439,8 @@ export function mediaResultText(state: AssistantActionState, media: MediaKind, p
     voice: `已写回台词 ${p.written} 句${p.changed ? `,${p.changed} 句生成好时台词已经改了,没写回(音频在素材库里)` : ""}`,
     frame: "到分镜页各拍的首帧节点上挑用哪张",
     video: "没指定成片的拍会播最新生成的这段",
-    anchor: "到「人物与场景」给每个人物从两张里挑一张",
-    imageset: "到「任务队列」采纳后才写进设定",
+    anchor: "先出好的已经用上，想换到「人物与场景」点图挑",
+    imageset: "先出好的已经用上，想换到「人物与场景」点图挑",
   };
   return `${head},都结束了:出好 ${p.ready} 个${failed}。${tail[media]}。${spent}。`;
 }

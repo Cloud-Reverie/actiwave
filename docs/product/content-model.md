@@ -23,9 +23,9 @@ Project
 | --- | --- |
 | `type` | `character` / `scene` / `item` / `custom` |
 | `profile` | 叙事锚点（人设、性格、口吻），生成剧情时自动注入 |
-| `visual.prompt` + `visual.slots[]` | 视觉锚点；`visual.prompt` 在编辑面板叫「外观描述」，图组生成时填了就只用它（截 500 字），不再带简介，没填才截取简介前 300 字；槽位开放，推荐模板见 `VISUAL_SLOT_TEMPLATES`（人物：`portrait`、`full_front`、`full_back`、`full_left`、`full_right`；场景：`establishing`；物品/自定义：`main`） |
-| `text`、`audio` | 开放的文本设定。其中人物的 `identity` / `age` / `personality` / `quote`（身份、年龄、性格、经典台词）和场景的 `location` / `kind` / `keywords`（位置、类型、设计关键词）是创作端「编辑档案」里的结构化字段（字段表见 `@actiwave/dsl` 的 `ENTITY_FACT_FIELDS`）：AI 写台词、小传、扩写简介时全部参考，生成画面只取身份、年龄、位置、类型、关键词；其他键原样保留。`audio.voice` 为配音音色 id（`minimax:<voice_id>`，ADR-058），环境声仍是占位。旁白音色存在作品上（`narratorVoice`） |
-| `player` | 图鉴资料（ADR-063）：`visible`（缺省进图鉴；`false` 不进图鉴也不高亮）、`announce`（缺省开出场卡与收录提示）、`title` 头衔 ≤ 20 字、`intro` 一句介绍 ≤ 40 字、`bio` 小传 ≤ 600 字、`aliases` 别称至多 5 个（字幕里也算提到）、`related` 相关条目（须是设定集里的其他实体，剧本文件里写名称，改编时重映射）。发布与试玩组装时每个实体都带上补齐缺省的图鉴段（`PlayEntity.player`），发布包有这一段才启用图鉴；收录由已看过的拍推出（在场或在玩家看到的文字里被提到，名字与别称少于 2 个字的不参与文字匹配），不另存进度。创作端在实体卡编辑面板的「图鉴资料」一组里编辑（新建实体后才有），与名称、简介一起保存 |
+| `visual.prompt` + `visual.slots[]` | 视觉锚点；`visual.prompt` 在页面上叫「外观描述」，出设定图时填了就只用它（截 500 字），不再带简介，没填才截取简介前 300 字；人物的定妆照在 `visual.anchor`；`visual.gen` 是各张图的出图设置（提示词、模型、一轮几张，ADR-098），不进发布的源快照；槽位开放，推荐模板见 `VISUAL_SLOT_TEMPLATES`（人物：`portrait`、`full_front`、`full_back`、`full_left`、`full_right`；场景：`establishing`；物品/自定义：`main`） |
+| `text`、`audio` | 开放的文本设定。其中人物的 `identity` / `age` / `personality` / `quote`（身份、年龄、性格、经典台词）和场景的 `location` / `kind` / `keywords`（位置、类型、设计关键词）是「人物与场景」页上的结构化字段（字段表见 `@actiwave/dsl` 的 `ENTITY_FACT_FIELDS`）：AI 写台词、小传、扩写简介时全部参考，生成画面只取身份、年龄、位置、类型、关键词；其他键原样保留。`audio.voice` 为配音音色 id（`minimax:<voice_id>`，ADR-058），环境声仍是占位。旁白音色存在作品上（`narratorVoice`） |
+| `player` | 图鉴资料（ADR-063）：`visible`（缺省进图鉴；`false` 不进图鉴也不高亮）、`announce`（缺省开出场卡与收录提示）、`title` 头衔 ≤ 20 字、`intro` 一句介绍 ≤ 40 字、`bio` 小传 ≤ 600 字、`aliases` 别称至多 5 个（字幕里也算提到）、`related` 相关条目（须是设定集里的其他实体，剧本文件里写名称，改编时重映射）。发布与试玩组装时每个实体都带上补齐缺省的图鉴段（`PlayEntity.player`），发布包有这一段才启用图鉴；收录由已看过的拍推出（在场或在玩家看到的文字里被提到，名字与别称少于 2 个字的不参与文字匹配），不另存进度。创作端在「人物与场景」页的「图鉴」一栏里编辑，改了自动保存 |
 
 注意：早期种子数据里有 `front`、`side`、`expression_*` 等旧槽位名，界面会原样显示英文 key。
 
@@ -51,7 +51,7 @@ Project
 | 层级 | 叙事轴（注入 LLM） | 视觉轴（注入图片/视频生成） |
 | --- | --- | --- |
 | 作品 | `premise`（世界设定、时代、基调、禁忌） | `style.prompt`（画风），可选风格参考图 |
-| 实体卡 | `profile`（人设、性格、口吻） | `visual.prompt` + 槽位参考图 |
+| 实体卡 | `profile`（人设、性格、口吻） | `visual.prompt` + 定妆照、定场图等参考图 |
 | 分镜 / 拍 | `intent`（导演意图） | 拍的景别、运镜、光影、情节描述 |
 
 `text` 里的开放设定默认不注入。
