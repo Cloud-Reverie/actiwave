@@ -79,6 +79,8 @@
 | `Select` | 键盘可操作，菜单经 portal 防裁切，继承明暗表面 |
 | `Modal / SideSheet` | portal、焦点进入与返回、Tab 约束、Esc、背景不可交互；修改关闭需确认 |
 | `DiscardConfirmation` | 站内确认窗口；编辑草稿由真实 dirty 状态登记，刷新另用浏览器离开保护 |
+| `components/editor-modal` | 分镜页的节点弹框和「人物与场景」的图片弹框共用的外壳与控件（左右翻页、候选、提示词、模型与张数、「用在哪里 / 连接」一栏，ADR-098）；要改先看两个页面 |
+| `components/phone` | 手机版编辑页的零件：整屏页、底部面板、一行一项、返回键一次关一层（`usePhoneHistory`）；分镜页和「人物与场景」共用，样式是 `.shp-*` |
 
 按钮使用 `.btn` 与 `primary / secondary / ghost / danger`，画布保留 `.graph-btn` 兼容原有编辑器。主按钮白字蓝底，次按钮采用表面色与描边；不可依赖裸 button 的颜色推断控件重要性。表单 `label` 默认竖排，复选行须显式横排。
 
