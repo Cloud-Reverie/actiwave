@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { ANCHOR_SLOT, CODEX_IMAGE_SLOTS, codexDocForCopy, codexImageOf, codexImageSlot, codexRoundSize, mainCodexSlot, needsLook, withCodexGen, withCodexImage } from "./codex-images";
-import { VISUAL_SLOT_TEMPLATES } from "./types";
+import { VISUAL_SLOT_TEMPLATES, type EntityCard } from "./types";
 
-const visual = (over: object = {}) => ({ prompt: "", slots: [], ...over }) as Parameters<typeof withCodexImage>[0] & { prompt: string };
+const visual = (over: object = {}) => ({ prompt: "", slots: [], ...over }) as EntityCard["visual"];
 
 describe("设定图的格子(ADR-098)", () => {
   it("人物先是定妆照,再是模板里的头像和四个朝向;别的类型只有一张主图", () => {
@@ -38,10 +38,10 @@ describe("设定图的格子(ADR-098)", () => {
   });
 
   it("出图设置按格子改,清空的不留空壳;给别人用的那一份不带", () => {
-    const one = withCodexGen(visual(), { anchor: { count: 3 }, portrait: { modelKey: "m" } }) as { gen?: Record<string, unknown> };
+    const one = withCodexGen(visual(), { anchor: { count: 3 }, portrait: { modelKey: "m" } });
     expect(one.gen).toEqual({ anchor: { count: 3 }, portrait: { modelKey: "m" } });
-    const cleared = withCodexGen(one as never, { anchor: null, portrait: {} });
-    expect("gen" in (cleared as object)).toBe(false);
+    const cleared = withCodexGen(one, { anchor: null, portrait: {} });
+    expect("gen" in cleared).toBe(false);
     const doc = { id: "shen", visual: { ...visual({ prompt: "短发" }), gen: one.gen } };
     expect(codexDocForCopy(doc)).toEqual({ id: "shen", visual: visual({ prompt: "短发" }) });
     expect(doc.visual.gen).toBeDefined();
