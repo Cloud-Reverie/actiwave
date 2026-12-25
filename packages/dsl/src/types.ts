@@ -6,7 +6,7 @@
  * 校验分两层:本文件 schema 只管单体结构;跨引用(边指向、实体类型、变量声明)在 validate.ts。
  */
 import { z } from "zod";
-import { GenPrompt } from "./prompt";
+import { GenPrompt, PROMPT_TEXT_MAX } from "./prompt";
 
 /** 内容格式主版本号。发布 Bundle 必须携带;升级版本 = 运行时按 SUPPORTED_SCHEMA_VERSION 承诺兼容。 */
 export const SCHEMA_VERSION = 1;
@@ -119,6 +119,30 @@ export type VarEffect = z.infer<typeof VarEffect>;
 
 // ---------- 设定集(实体卡) ----------
 
+/**
+ * 设定图的画面提示词(ADR-098):AI 写的或自己写的才存;跟随档案时不存,出图时按档案现拼。
+ * basis = AI 写的时候档案拼出来的那段的指纹(服务端算):对不上了就是「档案已改」。
+ */
+export const CodexImagePrompt = z
+  .object({
+    src: z.enum(["ai", "mine"]),
+    text: z.string().min(1).max(PROMPT_TEXT_MAX),
+    basis: z.string().max(80).optional(),
+    writtenAt: z.string().min(1).max(40),
+  })
+  .strict();
+export type CodexImagePrompt = z.infer<typeof CodexImagePrompt>;
+
+/** 一张设定图怎么出(ADR-098):提示词缺省跟随档案;模型缺省用后台默认的;count = 一轮出几张 */
+export const CodexImageGen = z
+  .object({
+    prompt: CodexImagePrompt.optional(),
+    modelKey: ModelKey.optional(),
+    count: z.number().int().min(1).max(4).optional(),
+  })
+  .strict();
+export type CodexImageGen = z.infer<typeof CodexImageGen>;
+
 /** 视觉锚点槽位:用途标签开放(front/side/expression_angry/night/…),数量不定死 */
 export const VisualSlot = z.object({
   slot: z.string().min(1),
@@ -179,6 +203,8 @@ export const EntityCard = z.object({
     slots: z.array(VisualSlot).default([]),
     /** 定妆照(ADR-056):独立单图,不占槽位;全片引用这个人物时的唯一参考。图组文件经 variant 定位 */
     anchor: AssetRef.optional(),
+    /** 各张图的出图设置(ADR-098),键是格子名(anchor = 定妆照);没改过的不写。不进源快照 */
+    gen: z.record(z.string(), CodexImageGen).optional(),
   }),
   /** 文本设定(人设/氛围/时代…),键开放 */
   text: z.record(z.string(), z.string()).optional(),

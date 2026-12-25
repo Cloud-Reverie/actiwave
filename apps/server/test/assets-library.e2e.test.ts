@@ -7,6 +7,7 @@ import { randomUUID } from "node:crypto";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { createTestApp } from "./app";
 import { truncateUsers, uniqueUsername } from "./helpers";
+import { AssetsService } from "../src/modules/assets/assets.service";
 
 /**
  * 资产库 e2e(ADR-025):上传工作流 / 目录树 / AI 子树只读 / 槽位换图(variant)/
@@ -363,24 +364,26 @@ describe("资产库 e2e(ADR-025)", () => {
     expect((await app.inject({ method: "GET", url })).statusCode).toBe(200);
   });
 
-  // ---------- 采纳自动归类(AI 子树) ----------
+  // ---------- 设定图自动归类(AI 子树) ----------
 
-  it("采纳 ready 图组 → 自动物化 AI/{实体名} 目录;AI 资产与系统目录不可删", async () => {
+  it("设定图归在 AI/{实体名} 目录,用上就进素材库;AI 资产与系统目录不可删", async () => {
     const assetId = randomUUID();
+    const filing = await app.get(AssetsService).entityImageFiling(projectId, entitySlug, "林探长", "头像");
     const tmpDir = join(storageDir, projectId, "tmp", assetId);
     await mkdir(tmpDir, { recursive: true });
     await writeFile(join(tmpDir, "portrait.png"), PNG);
     await pg`
-      INSERT INTO c_assets (id, project_id, kind, storage_key, status, provenance)
-      VALUES (${assetId}::uuid, ${projectId}, 'image', ${`${projectId}/tmp/${assetId}`}, 'ready',
+      INSERT INTO c_assets (id, project_id, kind, storage_key, status, folder_id, display_name, provenance)
+      VALUES (${assetId}::uuid, ${projectId}, 'image', ${`${projectId}/tmp/${assetId}`}, 'ready', ${filing.folderId}, ${filing.displayName},
         ${pg.json({ skill: "test.imageset", entitySlug, items: [{ slot: "portrait", prompt: "p", ext: "png" }] })})`;
 
-    const adopt = await app.inject({
-      method: "POST",
-      url: `/api/creator/projects/${projectId}/assets/${assetId}/adopt`,
+    const pick = await app.inject(await freshEditRequest(app, {
+      method: "PUT",
+      url: `/api/creator/projects/${projectId}/codex/${entitySlug}/slots`,
       headers: { authorization: `Bearer ${token}` },
-    });
-    expect(adopt.statusCode).toBe(200);
+      payload: { slot: "portrait", assetId, variant: "portrait" },
+    }));
+    expect(pick.statusCode).toBe(200);
 
     // AI 子树:根 → 实体目录(显示名=实体当前名)
     const root = await app.inject({
@@ -404,7 +407,7 @@ describe("资产库 e2e(ADR-025)", () => {
       url: `/api/creator/projects/${projectId}/assets/library?folderId=${entityFolder.id}`,
       headers: { authorization: `Bearer ${token}` },
     });
-    expect(entityFiles.json().files.map((f: { path: string }) => f.path)).toEqual([`AI/林探长/头像特写`]);
+    expect(entityFiles.json().files.map((f: { path: string }) => f.path)).toEqual([`AI/林探长/头像`]);
 
     // 只读保护
     const delFolder = await app.inject({

@@ -82,7 +82,7 @@ export function mediaTooMany(kind: "frame" | "video" | "voice", n: number): stri
 
 /** 这一轮暂存的改动里和生成卡有关的:动到哪些分镜、动到哪些分镜的画布板(首尾帧、参考图、生成设置、画布上的节点)、哪些分镜的时长、动没动作品的生成默认、画风、配音音色,动到哪些设定条目 */
 export interface StagedForMedia {
-  /** 改过名字、简介、外观、资料的,和新建的设定条目(定妆照、图组按这些画) */
+  /** 改过名字、简介、外观、资料的,和新建的设定条目(定妆照、设定图按这些画) */
   entities: ReadonlySet<string>;
   /** 改过作品的画风 */
   style: boolean;
@@ -139,7 +139,7 @@ export function mediaSettingsPending(kind: MediaGenerateArgs["kind"], targets: r
     "请用户先在改动卡片上看过并应用,应用之后再说一声,就能按新设置出生成卡。";
 }
 
-/** 定妆照、图组按库里已应用的外观和画风画:这一轮刚改了、还没应用时不出卡,返回要告诉模型的话 */
+/** 定妆照、设定图按库里已应用的外观和画风画:这一轮刚改了、还没应用时不出卡,返回要告诉模型的话 */
 export function entitySettingsPending(targets: ReadonlyArray<{ entityId: string; name: string }>, staged: Pick<StagedForMedia, "entities" | "style">): string | undefined {
   const names = candidates(targets.filter((t) => staged.entities.has(t.entityId)).map((t) => `「${t.name}」`), 8);
   const what = [names ? `${names}的设定` : "", staged.style ? "作品的画风" : ""].filter(Boolean).join("和");

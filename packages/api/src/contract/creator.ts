@@ -4,7 +4,7 @@ import {
   PROJECT_STATUS_VALUES,
   PROJECT_VISIBILITY_VALUES,
 } from "@actiwave/db/enums";
-import { Chapter, ChapterRoute, displayWidth, EntityId, EntityPlayer, Graph, MAX_CHAPTERS, ModelKey, ProjectLanguages, Shot as ShotT, ShotBoard, StorylineBackdrop, VariableDecl, type ChapterRoute as ChapterRouteT, type Graph as GraphT, type VariableDecl as VariableDeclT } from "@actiwave/dsl";
+import { Chapter, ChapterRoute, CodexImageGen, displayWidth, EntityId, EntityPlayer, Graph, MAX_CHAPTERS, ModelKey, ProjectLanguages, Shot as ShotT, ShotBoard, StorylineBackdrop, VariableDecl, type ChapterRoute as ChapterRouteT, type Graph as GraphT, type VariableDecl as VariableDeclT } from "@actiwave/dsl";
 import { CODEX_LABEL_MAX, GALLERY_SPOILER_VALUES, type PlayBundle, type PlayCodexLabels, type PlayGallery } from "@actiwave/runtime-core";
 import { ThemeSpecSchema } from "@actiwave/theme";
 // 只取类型:canvas-model 不进契约的运行时(壳前端经 @actiwave/api/client 打进导出 App,P-94)
@@ -543,7 +543,7 @@ export const CodexEntityInfoSchema = z.object({
   type: z.enum(CODEX_ENTITY_TYPE_VALUES),
   name: z.string(),
   profile: z.string(),
-  /** 外观描述(visual.prompt):图组生成优先用它,不截取简介(整改计划阶段 4);旧响应缺省为空 */
+  /** 外观描述(visual.prompt):出图优先用它,不截取简介(整改计划阶段 4);旧响应缺省为空 */
   visualPrompt: z.string().default(""),
   /** 音色 id(ADR-058);旧数据里的描述文字不算,返回 null */
   voice: z.string().nullable().optional(),
@@ -565,8 +565,8 @@ export const CodexEntityInfoSchema = z.object({
     /** 定妆照(ADR-056):引用这个人物时的唯一参考;未设为 null */
     anchor: z.object({ assetId: z.string(), variant: z.string().nullable(), url: z.string().nullable() }).nullable().optional(),
   }),
-  /** 最近一次定妆照候选还没挑(生成中或已出图未采纳);重新打开编辑面板时据此恢复候选。只在设定集列表里给 */
-  anchorCandidates: z.object({ assetId: z.string(), status: z.string() }).nullable().optional(),
+  /** 正在出图的格子(anchor = 定妆照);只在设定集列表里给 */
+  drawing: z.array(z.string()).optional(),
 });
 export type CodexEntityInfo = z.infer<typeof CodexEntityInfoSchema>;
 
@@ -733,7 +733,7 @@ export const CodexEntityUpdateSchema = z
     baseRevision: BaseRevisionSchema,
     name: z.string().trim().min(1).max(100).optional(),
     profile: z.string().max(20_000).optional(),
-    /** 外观描述(visual.prompt);空串=清除,图组回落到截取简介 */
+    /** 外观描述(visual.prompt);空串=清除,出图回落到截取简介 */
     visualPrompt: z.string().max(2000).optional(),
     /** 人物音色(ADR-058);null=清除 */
     voice: VoiceIdSchema.nullable().optional(),
@@ -741,6 +741,8 @@ export const CodexEntityUpdateSchema = z
     player: EntityPlayer.nullable().optional(),
     /** 结构化设定字段(整段替换本类型的字段,空项去掉、超长截断;其他键保留);null=清除 */
     text: z.record(z.string(), z.string().max(400)).nullable().optional(),
+    /** 出图设置(ADR-098):只给要改的格子(anchor = 定妆照),整格替换;null = 这一格都用默认 */
+    gen: z.record(z.string().min(1).max(32), CodexImageGen.nullable()).optional(),
   })
   .refine((v) => Object.entries(v).some(([k,x]) => k !== "baseRevision" && x !== undefined), {
     message: "至少提供一个要更新的字段",
@@ -903,6 +905,30 @@ export const creatorCodexCreateEndpoint = defineEndpoint({
   extraErrors: { 404: "作品不存在(或不属于你)" },
 });
 
+export const creatorCodexCopyEndpoint = defineEndpoint({
+  method: "POST",
+  path: "/api/creator/projects/{id}/codex/{slug}/copy",
+  summary: "复制一个设定条目:设定、图鉴资料和正在用的图都带上,名字后面加「副本」",
+  tag: "创作端",
+  auth: true,
+  params: { id: z.uuid(), slug: EntityId },
+  response: CodexEntityInfoSchema,
+  successStatus: 201,
+  extraErrors: { 404: "作品或实体卡不存在(或不属于你)" },
+});
+
+export const creatorCodexDeleteEndpoint = defineEndpoint({
+  method: "DELETE",
+  path: "/api/creator/projects/{id}/codex/{slug}",
+  summary: "删除一个设定条目:还有分镜、剧情线或作品设置用着它时不能删;它的图留在素材库里",
+  tag: "创作端",
+  auth: true,
+  params: { id: z.uuid(), slug: EntityId },
+  response: z.object({ ok: z.literal(true) }),
+  successStatus: 200,
+  extraErrors: { 404: "作品或实体卡不存在(或不属于你)", 409: "还有地方用着它" },
+});
+
 export const creatorCodexUpdateEndpoint = defineEndpoint({
   method: "PATCH",
   path: "/api/creator/projects/{id}/codex/{slug}",
@@ -916,9 +942,10 @@ export const creatorCodexUpdateEndpoint = defineEndpoint({
   extraErrors: { 404: "作品或实体卡不存在(或不属于你)" },
 });
 
-/** 槽位图赋值(ADR-025):选图浮层确认后调用。assetId=null 清空槽位。 */
+/** 换一格的图(ADR-025、ADR-098):点候选、从素材库选、上传后调用,当场生效。assetId=null 清空这一格。 */
 export const CodexSlotSetSchema = z.object({
-    baseRevision: BaseRevisionSchema,
+  baseRevision: BaseRevisionSchema,
+  /** 哪一格:anchor = 定妆照(ADR-056),其余是 visual.slots 里的格子 */
   slot: z.string().min(1).max(32),
   /** 目标资产(须 ready+image+本项目);null=清空该槽位 */
   assetId: z.string().uuid().nullable(),
@@ -930,7 +957,7 @@ export type CodexSlotSetInput = z.infer<typeof CodexSlotSetSchema>;
 export const creatorCodexSlotSetEndpoint = defineEndpoint({
   method: "PUT",
   path: "/api/creator/projects/{id}/codex/{slug}/slots",
-  summary: "设置/清空实体卡槽位图(立即落库;跨槽位挂 AI 图组文件经 variant 定位)",
+  summary: "换上或清空一格的图(定妆照、其他角度、定场图…;立即落库,图组里的一张经 variant 定位)",
   tag: "创作端",
   auth: true,
   params: { id: z.uuid(), slug: z.string() },
@@ -938,28 +965,6 @@ export const creatorCodexSlotSetEndpoint = defineEndpoint({
   response: CodexEntityInfoSchema,
   successStatus: 200,
   extraErrors: { 400: "资产不可用(非 ready/非图片/不属于本项目)", 404: "作品或实体卡不存在(或不属于你)" },
-});
-
-/** 定妆照赋值(ADR-056):上传图、图组某一张「设为定妆照」;assetId=null 清空 */
-export const CodexAnchorSetSchema = z.object({
-  baseRevision: BaseRevisionSchema,
-  assetId: z.string().uuid().nullable(),
-  /** 图组来源文件的槽位(单张省略) */
-  variant: z.string().min(1).max(32).optional(),
-});
-export type CodexAnchorSetInput = z.infer<typeof CodexAnchorSetSchema>;
-
-export const creatorCodexAnchorSetEndpoint = defineEndpoint({
-  method: "PUT",
-  path: "/api/creator/projects/{id}/codex/{slug}/anchor",
-  summary: "设置/清空实体卡定妆照(立即落库;图组文件经 variant 定位)",
-  tag: "创作端",
-  auth: true,
-  params: { id: z.uuid(), slug: z.string() },
-  body: CodexAnchorSetSchema,
-  response: CodexEntityInfoSchema,
-  successStatus: 200,
-  extraErrors: { 400: "资产不可用(非 ready/非图片/不属于本项目/图组中没有该文件)", 404: "作品或实体卡不存在(或不属于你)" },
 });
 
 export const creatorVariableUsageEndpoint = defineEndpoint({
@@ -1256,9 +1261,10 @@ export const creatorEndpoints: EndpointDef[] = [
   creatorCodexListEndpoint,
   creatorCodexAppearancesEndpoint,
   creatorCodexCreateEndpoint,
+  creatorCodexCopyEndpoint,
+  creatorCodexDeleteEndpoint,
   creatorCodexUpdateEndpoint,
   creatorCodexSlotSetEndpoint,
-  creatorCodexAnchorSetEndpoint,
   creatorPromptWriteEndpoint,
   creatorPromptWriteCancelEndpoint,
   creatorTextModelsEndpoint,

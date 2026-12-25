@@ -47,7 +47,7 @@ export type TranslateProposal = z.infer<typeof TranslateProposalSchema>;
 
 /** 按拍或台词生成的:frame 出首帧图;video 生成视频;voice 台词配音。出首帧和出视频各自一张卡,不串成一次 */
 export const SHOT_MEDIA_KINDS = ["frame", "video", "voice"] as const;
-/** 按设定条目生成的(ADR-096):anchor 人物的定妆照候选;imageset 图组(人物的头像和四个朝向、场景的定场、物品的本体) */
+/** 按设定条目生成的(ADR-096):anchor 人物的定妆照;imageset 设定图(人物的头像和四个朝向、场景的定场图、物品的本体图) */
 export const ENTITY_MEDIA_KINDS = ["anchor", "imageset"] as const;
 export const MEDIA_KINDS = [...SHOT_MEDIA_KINDS, ...ENTITY_MEDIA_KINDS] as const;
 export type MediaKind = (typeof MEDIA_KINDS)[number];
@@ -56,7 +56,7 @@ export const isEntityMedia = (k: MediaKind): k is EntityMediaKind => (ENTITY_MED
 
 /**
  * 和手动批量生成同一套确认项(方案「生成前的检查」):缺省 noImage、unusable 跳过;prefer 没有缺省,有这一类时必须选。
- * noAnchor:人物还没有定妆照就出图组,缺省跳过(没有参考,几张图里的人不像同一个)
+ * noAnchor:人物还没有定妆照就出其他角度,缺省跳过(没有参考,几张图里的人不像同一个)
  */
 export const MediaAnswersSchema = z.object({
   noImage: z.enum(["skip", "go"]).optional(),
@@ -80,7 +80,7 @@ export const MediaItemSchema = z.object({
   beatId: z.string().optional(),
   /** 配音:台词 id */
   lineId: z.string().optional(),
-  /** 定妆照、图组:哪个设定条目,出哪几个槽位 */
+  /** 定妆照、设定图:哪个设定条目,出哪几个格子 */
   entityId: z.string().optional(),
   slots: z.array(z.string()).optional(),
   /** 用户点名要的(已经有了也重出) */
@@ -91,7 +91,7 @@ export const MediaItemSchema = z.object({
   message: z.string().optional(),
   /** 配音:这句的原文(截短) */
   text: z.string().optional(),
-  /** 出几张图(首帧、定妆照、图组)、几秒(视频)、几个字(配音) */
+  /** 出几张图(首帧、定妆照、设定图)、几秒(视频)、几个字(配音) */
   amount: z.number().int(),
   /** 标价和折后的预估点数(按挑中的额度池);算不出时为 null */
   estimateListMpt: z.number().int().nullable(),
@@ -105,9 +105,9 @@ export type MediaItem = z.infer<typeof MediaItemSchema>;
 export const MediaProposalSchema = z.object({
   kind: z.literal("media_generate"),
   media: z.enum(MEDIA_KINDS),
-  /** 涉及的分镜(卡上的标题;确认时查这几镜有没有没应用的改动);定妆照和图组为空 */
+  /** 涉及的分镜(卡上的标题;确认时查这几镜有没有没应用的改动);定妆照和设定图为空 */
   shots: z.array(z.object({ id: z.string(), title: z.string() })),
-  /** 涉及的设定条目(定妆照、图组;确认时同样查有没有没应用的改动) */
+  /** 涉及的设定条目(定妆照、设定图;确认时同样查有没有没应用的改动) */
   entities: z.array(z.object({ id: z.string(), name: z.string() })).optional(),
   items: z.array(MediaItemSchema),
   /** 卡上先选好的回答(没说的按手动批量生成的缺省;模型可以照用户的话先选好),用户在卡上还能改 */

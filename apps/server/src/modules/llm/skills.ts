@@ -513,7 +513,55 @@ export const SKILLS: Record<string, SkillDef> = {
     },
   },
 
-  // ---------- 设定集图组 skill(imageset):userTemplate 渲染结果 = 每槽位一张图的 prompt ----------
+  "codex.entity.imageprompt": {
+    key: "codex.entity.imageprompt",
+    summary: "设定图的画面提示词:档案 + 画风 → 一张设定图的描述(定妆照、其他角度、定场图、本体图;AI 写、润色)",
+    vars: ["type", "picture", "name", "appearance", "facts", "profile", "style", "reference", "limit", "draft"],
+    systemBackground: "你是互动影游的角色与场景设计师,把设定档案写成出图模型用的画面提示词,画的是一张干净的设定参考图,之后的分镜画面都照着它画。",
+    systemOutput: [
+      "画面提示词——一段连贯的中文画面描述:主体的外形、服装、材质、颜色和状态,再写构图要求里给的景别和朝向,最后带出画风;不用列表,不分段标签。",
+      "人物和物品用纯白色背景,画面里只有主体本身;场景只画环境,不出现任何人物。",
+      "创作者给了草稿时,在草稿的基础上润色:保留它的意图,补齐缺的要素,改正和档案冲突的地方。",
+      "只输出提示词正文,不加标题、解释或 markdown 围栏;总字数不超过给定的上限。",
+    ].join("\n"),
+    systemForbidden: [
+      "不添加档案之外的新事实;档案里没写的外形细节可以按身份和时代合理补一点,不改已经写明的",
+      "身份、经历、人物关系、性格这类画不出来的话不写进提示词",
+      "不用书名号和引号,不写对白",
+      "不用「分层」「上下两部分」「立绘」「设定图」「三视图」「示意图」这类词,它们会把画面引向带标注的图解版式(P-90)",
+    ].join(";\n"),
+    userTemplate: [
+      "条目:{{type}}「{{name}}」",
+      "要画的这张:{{picture}}",
+      "外观描述:{{appearance}}",
+      "资料:{{facts}}",
+      "简介(只用来理解):{{profile}}",
+      "视觉风格:{{style}}",
+      "参考图:{{reference}}",
+      "字数上限:{{limit}} 字",
+      "创作者的草稿:{{draft}}",
+    ].join("\n"),
+    format: "text",
+    maxTokens: 8000,
+    temperature: 0.7,
+    variables(input) {
+      const of = (key: string, empty: string) => String(input[key] ?? "").trim() || empty;
+      return {
+        type: of("type", "设定"),
+        picture: of("picture", "主体本身,居中"),
+        name: of("name", "未命名"),
+        appearance: of("appearance", "(没写,按资料和简介来)"),
+        facts: of("facts", "(没填)"),
+        profile: of("profile", "(没写)"),
+        style: of("style", "(没写)"),
+        reference: of("reference", "没有"),
+        limit: of("limit", "1800"),
+        draft: of("draft", "(没有,直接按档案写)"),
+      };
+    },
+  },
+
+  // ---------- 设定图 skill(imageset):userTemplate 渲染结果 = 一张图的 prompt(ADR-098:一张图一个任务) ----------
   // system 三段全空:图片模型只收 prompt 不发消息组,system 配置不参与生图(admin 编辑器会注明)。
   // 措辞纪律(实测 image-01):背景必须肯定式「纯白色背景」,「纯色」会被画成彩色底;
   // 主体唯一用正面强调(只画人物本身/环境本身/物品本体)+ 关键负面强化(场景「不出现任何人物」,
@@ -523,7 +571,7 @@ export const SKILLS: Record<string, SkillDef> = {
 
   "codex.entity.character.imageset.generate": {
     key: "codex.entity.character.imageset.generate",
-    summary: "设定集人物图组:头像特写 + 全身四朝向(每槽位一张,共 5 张)",
+    summary: "人物的定妆照、头像和四个朝向(跟随档案时的提示词)",
     vars: ["name", "profile", "visualPrompt", "compositionHint", "stylePrompt"],
     systemBackground: "",
     systemOutput: "",
@@ -545,7 +593,7 @@ export const SKILLS: Record<string, SkillDef> = {
   },
   "codex.entity.scene.imageset.generate": {
     key: "codex.entity.scene.imageset.generate",
-    summary: "设定集场景图组:全景定场(1 张;场景本体即内容,不留白底)",
+    summary: "场景的定场图(场景本体即内容,不留白底)",
     vars: ["name", "profile", "visualPrompt", "compositionHint", "stylePrompt"],
     systemBackground: "",
     systemOutput: "",
@@ -567,7 +615,7 @@ export const SKILLS: Record<string, SkillDef> = {
   },
   "codex.entity.item.imageset.generate": {
     key: "codex.entity.item.imageset.generate",
-    summary: "设定集物品图组:本体正面图(1 张;item/custom 共用)",
+    summary: "物品的本体图(item/custom 共用)",
     vars: ["name", "profile", "visualPrompt", "compositionHint", "stylePrompt"],
     systemBackground: "",
     systemOutput: "",
@@ -844,7 +892,7 @@ export const SKILLS: Record<string, SkillDef> = {
   },
 };
 
-/** 实体类型 → imageset skill key(item/custom 共用 item 的) */
+/** 实体类型 → 出设定图的 skill key(item/custom 共用 item 的) */
 export const IMAGESET_SKILL_OF_TYPE: Record<"character" | "scene" | "item" | "custom", string> = {
   character: "codex.entity.character.imageset.generate",
   scene: "codex.entity.scene.imageset.generate",

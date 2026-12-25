@@ -46,7 +46,7 @@ describe("一次给全片出(ADR-096):media_generate 的范围", () => {
   });
 });
 
-describe("codex_generate:定妆照和图组", () => {
+describe("codex_generate:定妆照和设定图", () => {
   const entities = (input: unknown, project = DEMO_PROJECT) => resolveEntityTargets(project, CodexGenerateInput.parse(input));
   const card = (over: Partial<EntityCard["visual"]>, type: EntityCard["type"] = "character") => ({ type, visual: { prompt: "", slots: [], ...over } }) as Pick<EntityCard, "type" | "visual">;
 
@@ -58,17 +58,17 @@ describe("codex_generate:定妆照和图组", () => {
     expect(() => entities({ kind: "anchor", entities: "all", type: "scene" })).toThrow(/定妆照只有人物有/);
   });
 
-  it("图组:全部条目都算,也能只要一类;认不出的条目报错并列出现有的", () => {
+  it("设定图:全部条目都算,也能只要一类;认不出的条目报错并列出现有的", () => {
     expect(entities({ kind: "imageset", entities: "all" })).toHaveLength(DEMO_PROJECT.codex.length);
     expect(entities({ kind: "imageset", entities: "all", type: "scene" }).every((t) => t.type === "scene")).toBe(true);
     expect(() => entities({ kind: "imageset", entities: ["没这个人"] })).toThrow(/没有找到设定条目「没这个人」/);
   });
 
-  it("已经有的不重出:有定妆照就不出候选,图组只补空着的槽位;redo 全部重出", () => {
+  it("已经有的不重出:有定妆照就不出定妆照,设定图只补空着的;redo 全部重出", () => {
     const anchor = { assetId: "a1" } as never;
-    expect(slotsToDraw(card({}), "anchor", false)).toEqual(["anchor_a", "anchor_b"]);
+    expect(slotsToDraw(card({}), "anchor", false)).toEqual(["anchor"]);
     expect(slotsToDraw(card({ anchor }), "anchor", false)).toEqual([]);
-    expect(slotsToDraw(card({ anchor }), "anchor", true)).toEqual(["anchor_a", "anchor_b"]);
+    expect(slotsToDraw(card({ anchor }), "anchor", true)).toEqual(["anchor"]);
     const all = slotsToDraw(card({}), "imageset", false);
     expect(all.length).toBeGreaterThan(1);
     const some = card({ slots: [{ slot: all[0]!, asset: { assetId: "a2" } }] as never });
@@ -88,7 +88,7 @@ describe("codex_generate:定妆照和图组", () => {
     expect(entitySettingsPending(entities({ kind: "anchor", entities: [other.id] }), staged)).toBeUndefined();
   });
 
-  it("没有定妆照的人物出图组:缺省跳过,用户选了才算进合计;两种卡各算各的范围", () => {
+  it("没有定妆照的人物出其他角度:缺省跳过,用户选了才算进合计;两种卡各算各的范围", () => {
     const item = (over: Partial<MediaItem>): MediaItem => ({ entityId: "e", label: "沈砚", category: "go", amount: 5, estimateListMpt: 1000, estimateMpt: 1000, ...over });
     const items = [item({}), item({ entityId: "f", category: "noAnchor" }), item({ entityId: "g", category: "done" })];
     expect(mediaTotals(items, {})).toEqual({ count: 1, amount: 5, estimateMpt: 1000 });
@@ -178,9 +178,9 @@ describe("给模型的结果说明", () => {
     expect(note({ total: 12, done: 4, remaining: 8 }, "cancelled")).toContain("(用户中途停了)");
     expect(note({ decision: "declined" }, "cancelled")).toBe("你上次提的批量写视频提示词,用户点了取消,没有写。");
   });
-  it("定妆照:说清楚由用户挑", () => {
+  it("定妆照:说清楚已经用上,想换去哪里换", () => {
     const p = { ready: 3, failed: 0, pending: 0, written: 0, changed: 0 };
     expect(actionNote({ status: "completed", error: null, spent: "9 点", progress: p, record: { kind: "media_generate", callId: "c", decision: "confirmed", media: "anchor", assets: ["a", "b", "c"] } }))
-      .toContain("由用户在人物页的「定妆照」里挑一张");
+      .toContain("先出好的那张已经用上,想换由用户在「人物与场景」点图挑别的");
   });
 });

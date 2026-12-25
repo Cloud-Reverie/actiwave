@@ -26,14 +26,14 @@ export interface SkillCatalogEntry {
   modality: SkillModality;
   /** 一句话:什么时候调用 */
   summary: string;
-  /** 创作端有这个技能的模型选择器(拍的生成设置、AI 图片节点、写提示词) */
+  /** 创作端有这个技能的模型选择器(拍的生成设置、AI 图片节点、设定图、写提示词) */
   creatorPick?: boolean;
   /**
-   * 创作者的选择来自另一个技能的选择器:写画面提示词和写视频提示词共用作品里同一个「写提示词的模型」。
+   * 创作者的选择来自另一个技能的选择器:写画面提示词、写设定图提示词和写视频提示词共用作品里同一个「写提示词的模型」。
    * 点名的模型在这两个技能任一个的模型顺序里都算合规。
    */
   pickWith?: string;
-  /** 后台可改提示词(文本技能和设定集图组) */
+  /** 后台可改提示词(文本技能和设定图) */
   prompt?: boolean;
   /** 还没有调用入口(小秘书上线前) */
   pending?: string;
@@ -45,6 +45,8 @@ export const SKILL_CATALOG: readonly SkillCatalogEntry[] = [
     summary: "在分镜的拍上点「写提示词」时调用：按分镜信息、画风和 @ 到的设定写发给视频模型的提示词" },
   { key: "shot.beat.imageprompt", label: "写画面提示词", category: "text", modality: "chat", prompt: true, creatorPick: true, pickWith: "shot.beat.videoprompt",
     summary: "在 AI 图片节点上点「写提示词」时调用：写一张定格画面的描述（首帧、尾帧）" },
+  { key: "codex.entity.imageprompt", label: "写设定图提示词", category: "text", modality: "chat", prompt: true, creatorPick: true, pickWith: "shot.beat.videoprompt",
+    summary: "在「人物与场景」的图片弹框里点「AI 写」时调用：按档案和画风写一张设定图的画面描述（定妆照、其他角度、定场图、本体图）" },
   { key: "codex.entity.character.profile.expand", label: "扩写人物简介", category: "text", modality: "chat", prompt: true,
     summary: "设定集人物卡：扩写简介（性格、口吻、外观要点）" },
   { key: "codex.entity.scene.profile.expand", label: "扩写场景简介", category: "text", modality: "chat", prompt: true,
@@ -76,12 +78,12 @@ export const SKILL_CATALOG: readonly SkillCatalogEntry[] = [
   // ---------- 图片 ----------
   { key: "shot.beat.frame", label: "AI 图片节点", category: "image", modality: "image", creatorPick: true,
     summary: "分镜里的 AI 图片节点出图（首帧、尾帧）" },
-  { key: "codex.entity.character.imageset.generate", label: "人物图组", category: "image", modality: "image", prompt: true,
-    summary: "设定集人物图组：头像特写与全身四朝向" },
-  { key: "codex.entity.scene.imageset.generate", label: "场景图组", category: "image", modality: "image", prompt: true,
-    summary: "设定集场景图组：全景定场" },
-  { key: "codex.entity.item.imageset.generate", label: "物品图组", category: "image", modality: "image", prompt: true,
-    summary: "设定集物品图组：本体正面图" },
+  { key: "codex.entity.character.imageset.generate", label: "人物图", category: "image", modality: "image", prompt: true, creatorPick: true,
+    summary: "人物的定妆照、头像和四个朝向" },
+  { key: "codex.entity.scene.imageset.generate", label: "场景图", category: "image", modality: "image", prompt: true, creatorPick: true,
+    summary: "场景的定场图" },
+  { key: "codex.entity.item.imageset.generate", label: "物品图", category: "image", modality: "image", prompt: true, creatorPick: true,
+    summary: "物品和自定义条目的本体图" },
   { key: "storyline.backdrop", label: "剧情线背景", category: "image", modality: "image",
     summary: "剧情线长卷的背景图" },
   // ---------- 视频 ----------

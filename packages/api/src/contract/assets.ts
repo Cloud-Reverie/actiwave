@@ -44,14 +44,14 @@ export const AssetTaskSchema = z.object({
   projectTitle: z.string(),
   /** provenance.entitySlug 对应的实体卡名;实体已删时回退显示 slug */
   entityName: z.string().nullable(),
+  /** 设定图是哪个条目的(ADR-098):在「人物与场景」里挑,不在任务队列里采纳 */
+  entitySlug: z.string().nullable().optional(),
   /** 拍级溯源(ADR-027 首帧/视频任务):provenance.shotId/beatId 原样透传 */
   shotId: z.string().nullable(),
   beatId: z.string().nullable(),
   /** 视频任务秒数 */
   durationSec: z.number().nullable(),
   slot: z.string().nullable(),
-  /** 生成目标:anchor=定妆照候选(ADR-056),采纳时挑其中一张;其余为空 */
-  target: z.string().nullable().optional(),
   prompt: z.string().nullable(),
   skill: z.string().nullable(),
   /** 生成模型(agent 完成时写入 provenance) */
@@ -111,25 +111,6 @@ export const TaskQueueItemSchema = z.object({
   exportJob: ExportQueueItemSchema.nullable(),
 });
 export type TaskQueueItem = z.infer<typeof TaskQueueItemSchema>;
-
-export const assetImagesetEndpoint = defineEndpoint({
-  method: "POST",
-  path: "/api/creator/projects/{id}/assets/imageset",
-  summary: "生成设定集图组(一个任务:人物=头像+四朝向 5 张一套,场景=定场,物品=本体;整组 ready/采纳)",
-  tag: "创作端",
-  auth: true,
-  params: { id: z.uuid() },
-  body: z.object({
-    entitySlug: z.string().min(1).max(64),
-    /** 指定槽位子集(单槽位重生成);缺省=该类型全套槽位 */
-    slots: z.array(z.string().min(1).max(32)).min(1).max(10).optional(),
-    /** anchor=生成定妆照候选(ADR-056,一次 2 张,只限人物);采纳时挑一张写入 visual.anchor */
-    target: z.literal("anchor").optional(),
-  }),
-  response: z.object({ id: z.string().uuid(), slots: z.array(z.string()) }),
-  successStatus: 201,
-  extraErrors: { 404: "作品或实体卡不存在" },
-});
 
 export const assetTaskListEndpoint = defineEndpoint({
   method: "GET",
@@ -274,9 +255,6 @@ export const assetGetEndpoint = defineEndpoint({
     extraErrors: { 404: "资产不存在(或不属于你)" },
 });
 
-export const AssetAdoptSchema = z.object({ variant: z.string().min(1).max(32).optional() }).optional();
-export type AssetAdoptInput = z.infer<typeof AssetAdoptSchema>;
-
 export const assetAdoptEndpoint = defineEndpoint({
     method: "POST",
     path: "/api/creator/projects/{id}/assets/{assetId}/adopt",
@@ -284,24 +262,9 @@ export const assetAdoptEndpoint = defineEndpoint({
     tag: "创作端",
     auth: true,
     params: { id: z.uuid(), assetId: z.uuid() },
-    /** 定妆照候选(provenance.target=anchor)采纳哪一张;缺省取第一张 */
-    body: AssetAdoptSchema,
     response: z.object({ ok: z.boolean(), url: z.string() }),
     successStatus: 200,
     extraErrors: { 404: "资产不存在或尚未生成完成" },
-});
-
-/** 图组部分采纳(整改计划 2.1):放弃失败槽位,只采纳成功的几张;失败槽位的费用核对不受影响 */
-export const assetAdoptPartialEndpoint = defineEndpoint({
-  method: "POST",
-  path: "/api/creator/projects/{id}/assets/{assetId}/adopt-partial",
-  summary: "图组部分采纳:放弃失败槽位,成功的图回填到实体卡",
-  tag: "创作端",
-  auth: true,
-  params: { id: z.uuid(), assetId: z.uuid() },
-  response: z.object({ ok: z.boolean(), url: z.string(), dropped: z.array(z.string()) }),
-  successStatus: 200,
-  extraErrors: { 400: "不是失败的图组或没有成功的槽位", 409: "还有槽位在生成" },
 });
 
 export const assetRetryEndpoint = defineEndpoint({
@@ -362,6 +325,9 @@ export const videoModelsEndpoint = defineEndpoint({
   successStatus: 200,
 });
 
+export const ImageModelsQuerySchema = z.object({ type: z.enum(["character", "scene", "item", "custom"]).optional() });
+export type ImageModelsQuery = z.infer<typeof ImageModelsQuerySchema>;
+
 /** AI 图片节点可选的出图模型:开放给创作者、渠道协议能出图的;shot.beat.frame 路由指向的是缺省 */
 export const ImageModelOptionSchema = z.object({
   /** 模型标识(AI 图片节点里存它,ADR-082) */
@@ -389,9 +355,11 @@ export type ImageModelOption = z.infer<typeof ImageModelOptionSchema>;
 export const imageModelsEndpoint = defineEndpoint({
   method: "GET",
   path: "/api/creator/image-models",
-  summary: "AI 图片节点可选的出图模型(启用中、渠道能出图、配了每张单价)",
+  summary: "可选的出图模型(启用中、渠道能出图、配了每张单价):缺省给 AI 图片节点,type 给设定图",
   tag: "创作端",
   auth: true,
+  /** 给哪类设定条目的图选(人物、场景、物品、其他各有自己的技能,ADR-098);不给 = AI 图片节点 */
+  query: ImageModelsQuerySchema,
   response: z.object({ items: z.array(ImageModelOptionSchema) }),
   successStatus: 200,
 });
@@ -873,7 +841,6 @@ export const assetEndpoints = [
   imageModelsEndpoint,
   assetGetEndpoint,
   assetAdoptEndpoint,
-  assetAdoptPartialEndpoint,
   assetRetryEndpoint,
   voiceBatchEndpoint,
   echoVoiceBatchEndpoint,
@@ -882,7 +849,6 @@ export const assetEndpoints = [
   chapterBackdropGenerateEndpoint,
   routeMapGenerateEndpoint,
   voicePreviewEndpoint,
-  assetImagesetEndpoint,
   assetTaskListEndpoint,
   assetBeatListEndpoint,
   frameWallEndpoint,

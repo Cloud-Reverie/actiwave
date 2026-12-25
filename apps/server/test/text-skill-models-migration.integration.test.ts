@@ -46,7 +46,8 @@ describe('0060 文本技能的默认模型', () => {
   it('迁移里写的技能名单就是代码清单里的文本技能(小秘书的两个除外:它接不了 MiniMax)', async () => {
     const sql = await readFile(join(MIGRATIONS, `${TAG}.sql`), 'utf8');
     const listed = [...sql.matchAll(/'([a-z][A-Za-z.]+\.[A-Za-z.]+)'/g)].map((m) => m[1]!).filter((k) => SKILL_CATALOG.some((s) => s.key === k));
-    const text = SKILL_CATALOG.filter((s) => s.modality === 'chat' && s.category !== 'assistant').map((s) => s.key);
+    // 之后才有的技能不在这条迁移里:「写设定图提示词」由 0062 照「写画面提示词」配
+    const text = SKILL_CATALOG.filter((s) => s.modality === 'chat' && s.category !== 'assistant' && s.key !== 'codex.entity.imageprompt').map((s) => s.key);
     expect([...new Set(listed)].sort()).toEqual([...text].sort());
     expect(text).toHaveLength(16);
   });

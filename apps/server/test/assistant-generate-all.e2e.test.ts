@@ -9,6 +9,7 @@ import { AssistantEventSchema, AssistantRunSchema, AssistantThreadDetailSchema, 
 import { createStorage } from "@actiwave/storage";
 import { createTestApp } from "./app";
 import { truncateUsers } from "./helpers";
+import { finishImage } from "./finish-image";
 import { UsersRepository } from "../src/modules/users/users.repository";
 import { CasbinService } from "../src/common/casbin/casbin.service";
 import { AssistantRunner } from "../src/modules/assistant/runner";
@@ -19,7 +20,7 @@ import { joinPlan, resetControl } from "./credit-fixtures";
 
 /**
  * 小秘书一次给全片生成(ADR-096):media_generate 的 shots="all" 跳过已经有的、正在出的;codex_generate 给所有人物出定妆照、
- * 给设定出图组,出好没挑的、正在出的不重出,没有定妆照的人物先跳过,额度不够整批不受理;
+ * 给设定出其他角度和定场图,先出好的自动用上,已经有的、正在出的不重出,没有定妆照的人物先跳过,额度不够整批不受理;
  * prompts_write 确认后几拍一起写,写好的放进改动卡片,应用后落库,停下来再提只写剩下的。
  * 小秘书的模型换成按脚本回答的假模型,写提示词的渠道换成 mock;图片、视频的任务不跑 agent,测试里直接把任务标成生成好。
  */
@@ -118,10 +119,11 @@ const confirm = (threadId: string, callId: string, payload?: Record<string, unkn
   api("POST", `creator/assistant/threads/${threadId}/actions/${encodeURIComponent(callId)}/confirm`, creator, payload);
 const lastUserText = (call: ScriptedCall) => JSON.stringify([...call.messages].reverse().find((m) => m.role === "user")?.content ?? "");
 
-/** 模拟 agent 生成好:临时文件放进存储,任务标成 ready;画布板上的图没挑过时先出好的直接用上(ADR-094) */
+/** 模拟 agent 生成好(设定图走真的完成,见 finish-image.ts):临时文件放进存储,任务标成 ready;画布板上的图没挑过时先出好的直接用上(ADR-094) */
 async function finish(assetIds: string[]) {
   for (const id of assetIds) {
     const [row] = await db.select().from(cAssets).where(eq(cAssets.id, id));
+    if ((row!.provenance as { entitySlug?: string }).entitySlug) { await finishImage(db, storage, id); continue; }
     const ext = row!.kind === "audio" ? "mp3" : row!.kind === "video" ? "mp4" : "png";
     const key = `${row!.projectId}/tmp/${id}.${ext}`;
     await storage.put(key, new Uint8Array([1, 2, 3, 4]));
@@ -231,8 +233,8 @@ describe("一次给全片出首帧、视频(ADR-096)", () => {
   });
 });
 
-describe("定妆照和图组(codex_generate,ADR-096)", () => {
-  it("定妆照:所有人物一张卡,每人两张;确认后任务记在这一轮名下;出好没挑的不重出,挑好的不再出", async () => {
+describe("定妆照和设定图(codex_generate,ADR-096、ADR-098)", () => {
+  it("定妆照:所有人物一张卡,每人两张;确认后任务记在这一轮名下;先出好的自动用上,已经有的不重出", async () => {
     const { projectId, threadId } = await fresh();
     script = calling([{ name: "codex_generate", args: { kind: "anchor", entities: "all" } }]);
     await turn(threadId, "给所有人物出定妆照");
@@ -245,8 +247,9 @@ describe("定妆照和图组(codex_generate,ADR-096)", () => {
 
     const runId = await run(threadId, callId);
     const made = await assetsOf(projectId);
-    expect(made).toHaveLength(2);
-    expect(made.every((a) => (a.provenance as { target?: string; originRunId?: string }).target === "anchor" && (a.provenance as { originRunId?: string }).originRunId === runId)).toBe(true);
+    // 一张图一个任务:两个人物各两张
+    expect(made).toHaveLength(4);
+    expect(made.every((a) => (a.provenance as { slot?: string }).slot === "anchor" && (a.provenance as { originRunId?: string }).originRunId === runId)).toBe(true);
     const ledger = await db.select().from(cAiLedger).where(eq(cAiLedger.originRef, runId));
     expect(ledger).toHaveLength(4);
     expect(ledger.every((l) => l.origin === "assistant")).toBe(true);
@@ -254,35 +257,45 @@ describe("定妆照和图组(codex_generate,ADR-096)", () => {
 
     await turn(threadId, "再出一遍");
     expect(toolText(calls.at(-1)!)).toContain("2 个人物正在出图");
-    await finish(made.map((a) => a.id));
-    await turn(threadId, "现在呢");
-    expect(toolText(calls.at(-1)!)).toContain("候选已经出好,等着挑");
-    expect(lastUserText(calls.at(-1)!)).toContain("由用户在人物页的「定妆照」里挑一张");
-
-    // 老周挑好了;小满点名重出
     const zhou = await cardOf(projectId, "老周");
-    await db.update(cCodexEntities).set({ doc: sql`jsonb_set(${cCodexEntities.doc}, '{visual,anchor}', ${JSON.stringify({ assetId: made[0]!.id, variant: "anchor_a" })}::jsonb)` }).where(eq(cCodexEntities.id, zhou.id));
+    const ofZhou = (a: { provenance: unknown }) => (a.provenance as { entitySlug: string }).entitySlug === zhou.slug;
+    await finish(made.filter(ofZhou).map((a) => a.id));
+    expect((await cardOf(projectId, "老周")).doc).toMatchObject({ visual: { anchor: { assetId: expect.any(String) } } });
     await turn(threadId, "还差谁");
     expect(toolText(calls.at(-1)!)).toContain("1 个人物已经有定妆照");
+    await finish(made.filter((a) => !ofZhou(a)).map((a) => a.id));
+    await turn(threadId, "现在呢");
+    expect(toolText(calls.at(-1)!)).toContain("2 个人物已经有定妆照");
+    // 全部出好时告诉小秘书去哪里换
+    expect(JSON.stringify(calls.map((c) => c.messages))).toContain("想换由用户在「人物与场景」点图挑别的");
+
+    // 点名重出:再出一轮,现在用的不换
     script = calling([{ name: "codex_generate", args: { kind: "anchor", entities: ["小满"], redo: true } }]);
     await turn(threadId, "小满重出一次");
-    expect((await lastCard(threadId)).action.items.map((i) => [i.label, i.category])).toEqual([["小满", "go"]]);
+    const redo = await lastCard(threadId);
+    expect(redo.action.items.map((i) => [i.label, i.category])).toEqual([["小满", "go"]]);
+    const using = (await cardOf(projectId, "小满")).doc as { visual: { anchor: { assetId: string } } };
+    await run(threadId, redo.callId);
+    await finish((await assetsOf(projectId)).filter((a) => a.status !== "ready").map((a) => a.id));
+    expect((await cardOf(projectId, "小满")).doc).toMatchObject({ visual: { anchor: using.visual.anchor } });
   });
 
-  it("图组:没有定妆照的人物缺省跳过,卡上选了直接出才出;场景照出;出卡后设定变了不能确认", async () => {
+  it("设定图:没有定妆照的人物缺省跳过,卡上选了直接出才出;场景照出;出卡后设定变了不能确认", async () => {
     const { projectId, threadId } = await fresh();
     script = calling([{ name: "codex_generate", args: { kind: "imageset", entities: "all" } }]);
     await turn(threadId, "设定图都出了");
     const { callId, action } = await lastCard(threadId);
-    expect(Object.fromEntries(action.items.map((i) => [i.label, [i.category, i.slots!.length]]))).toEqual({ 老周: ["noAnchor", 5], 小满: ["noAnchor", 5], 灯塔: ["go", 1] });
+    expect(Object.fromEntries(action.items.map((i) => [i.label, [i.category, i.slots!.length, i.amount]]))).toEqual({ 老周: ["noAnchor", 5, 5], 小满: ["noAnchor", 5, 5], 灯塔: ["go", 1, 2] });
     expect(action.count).toBe(1);
 
     const r = await confirm(threadId, callId, { answers: { noAnchor: "go" } });
     expect(r.statusCode, r.body).toBe(201);
     await events(r.json().id);
     const made = await assetsOf(projectId);
-    expect(made).toHaveLength(3);
-    expect((await detail(threadId)).actions.at(-1)).toMatchObject({ media: "imageset", total: 3, remaining: 0 });
+    // 两个人物各五个角度各一张,场景两张定场图
+    expect(made).toHaveLength(12);
+    expect(made.every((a) => !(a.provenance as { referenceAssetId?: string }).referenceAssetId)).toBe(true);
+    expect((await detail(threadId)).actions.at(-1)).toMatchObject({ media: "imageset", total: 12, remaining: 0 });
 
     const other = await fresh();
     await turn(other.threadId, "设定图都出了");
@@ -303,7 +316,7 @@ describe("定妆照和图组(codex_generate,ADR-096)", () => {
       const { threadId } = await fresh();
       script = calling([{ name: "codex_generate", args: { kind: "imageset", type: "scene", entities: "all" } }]);
       await turn(threadId, "场景的设定图都出了");
-      expect(toolText(calls.at(-1)!)).toContain("后台还没有可用的出图模型");
+      expect(toolText(calls.at(-1)!)).toContain("后台还没有给「场景图」配置出图模型");
       expect((await detail(threadId)).messages.flatMap((m) => m.tools).every((t) => !t.action)).toBe(true);
     } finally {
       await restore();

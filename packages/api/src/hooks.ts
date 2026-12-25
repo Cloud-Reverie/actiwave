@@ -5,6 +5,7 @@ import {
   useMutation,
   useQuery,
   useQueryClient,
+  type QueryClient,
 } from "@tanstack/react-query";
 import type { StorylineBackdrop } from "@actiwave/dsl";
 import { ASSISTANT_OUTSIDE } from "./contract/assistant";
@@ -24,7 +25,9 @@ import type {
   CodexEntityCreateInput,
   CodexEntityUpdateInput,
   CodexSlotSetInput,
-  CodexAnchorSetInput,
+  CodexEntityInfo,
+  CodexGenerateInput,
+  ImageModelsQuery,
   AssetFolderCreateInput,
   BoardBatchInput,
   AiChannelCreateInput,
@@ -560,12 +563,13 @@ export function useCreatorCodexAppearances(id: string) {
   });
 }
 
-/** 设定集实体卡列表(设定集画布;同款关聚焦防覆盖)。 */
+/** 设定条目列表(关掉聚焦刷新,免得盖住正在改的字);有图在出的时候每 4 秒刷新一次。 */
 export function useCreatorCodex(id: string) {
   return useQuery({
     ...creatorProjectQueries.codex(id),
     enabled: id.length > 0,
     refetchOnWindowFocus: false,
+    refetchInterval: (query) => ((query.state.data?.entities ?? []).some((e) => e.drawing?.length) ? 4000 : false),
   });
 }
 
@@ -582,57 +586,110 @@ export function useCreatorTasks(limit = 50) {
   });
 }
 
-/** 生成设定集图组(按实体类型展开槽位子任务);成功后刷新任务队列。 */
-export function useCreatorImageset() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id, ...input }: { id: string; entitySlug: string; slots?: string[]; target?: "anchor" }) =>
-      api.creatorImageset(id, input),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["creator", "tasks"] }),
-  });
+/** 设定条目变了:列表、各张图的数据和「做到哪儿了」(侧栏的几比几)一起刷新 */
+function refreshCodex(qc: QueryClient, projectId: string) {
+  void qc.invalidateQueries({ queryKey: creatorProjectQueries.progress(projectId).queryKey });
+  return qc.invalidateQueries({ queryKey: creatorProjectQueries.codex(projectId).queryKey });
 }
 
-/** 新建实体卡;成功后刷新列表。 */
+/** 新建一个设定条目。 */
 export function useCreatorCodexCreate() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, ...input }: { id: string } & CodexEntityCreateInput) =>
-      api.creatorCodexCreate(id, input),
-    onSuccess: (_d, v) =>
-      qc.invalidateQueries({ queryKey: [...creatorProjectsQueryRoot, v.id, "codex"] }),
+    mutationFn: ({ id, ...input }: { id: string } & CodexEntityCreateInput) => api.creatorCodexCreate(id, input),
+    onSuccess: (_d, v) => refreshCodex(qc, v.id),
   });
 }
 
-/** 编辑实体卡(名称/profile);成功后刷新列表。 */
-export function useCreatorCodexUpdate() {
+/** 复制一个设定条目(图和设定都带上)。 */
+export function useCreatorCodexCopy() {
   const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, slug }: { id: string; slug: string }) => api.creatorCodexCopy(id, slug),
+    onSuccess: (_d, v) => refreshCodex(qc, v.id),
+  });
+}
+
+/** 删除一个设定条目;还有地方用着它时报错并说明在哪。 */
+export function useCreatorCodexDelete() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, slug }: { id: string; slug: string }) => api.creatorCodexDelete(id, slug),
+    onSuccess: (_d, v) => refreshCodex(qc, v.id),
+  });
+}
+
+/** 保存、换图之后先把返回的那一条放进列表(版本号马上是新的,接着改不会冲突),再在后台刷新 */
+function useCodexSaved() {
+  const qc = useQueryClient();
+  return (projectId: string, entity: CodexEntityInfo) => {
+    qc.setQueryData<{ entities: CodexEntityInfo[] }>(creatorProjectQueries.codex(projectId).queryKey, (old) => old && ({
+      ...old, entities: old.entities.map((e) => (e.slug === entity.slug && e.revision <= entity.revision ? { ...entity, drawing: e.drawing } : e)),
+    }));
+    return refreshCodex(qc, projectId);
+  };
+}
+
+/** 改一个设定条目(只传要改的字段;出图设置也走这里)。 */
+export function useCreatorCodexUpdate() {
+  const saved = useCodexSaved();
   return useMutation({
     mutationFn: ({ id, slug, ...input }: { id: string; slug: string } & CodexEntityUpdateInput) =>
       api.creatorCodexUpdate(id, slug, input),
-    onSuccess: (_d, v) =>
-      qc.invalidateQueries({ queryKey: [...creatorProjectsQueryRoot, v.id, "codex"] }),
+    onSuccess: (entity, v) => { void saved(v.id, entity); },
   });
 }
 
-/** 槽位图赋值(选图浮层确认后);成功后刷新设定集(卡面槽位条随之更新)。 */
+/** 换一格的图(定妆照、其他角度、定场图…),当场生效。 */
 export function useCreatorCodexSetSlot() {
-  const qc = useQueryClient();
+  const saved = useCodexSaved();
   return useMutation({
     mutationFn: ({ id, slug, ...input }: { id: string; slug: string } & CodexSlotSetInput) =>
       api.creatorCodexSetSlot(id, slug, input),
-    onSuccess: (_d, v) =>
-      qc.invalidateQueries({ queryKey: [...creatorProjectsQueryRoot, v.id, "codex"] }),
+    onSuccess: (entity, v) => { void saved(v.id, entity); },
   });
 }
 
-/** 定妆照赋值(ADR-056);成功后刷新设定集 */
-export function useCreatorCodexSetAnchor() {
+/** 一个设定条目的各张图(ADR-098):出图设置、各轮候选、哪些分镜照着它画;有候选在出图时每 4 秒刷新 */
+export function useCreatorCodexImages(projectId: string, slug: string, enabled = true) {
+  return useQuery({
+    queryKey: [...creatorProjectsQueryRoot, projectId, "codex", slug, "images"],
+    queryFn: () => api.creatorCodexImages(projectId, slug),
+    enabled: enabled && slug.length > 0,
+    refetchOnWindowFocus: false,
+    refetchInterval: (query) => {
+      const slots = query.state.data?.slots ?? [];
+      return slots.some((s) => s.rounds.some((r) => r.candidates.some((c) => c.status === "pending" || c.status === "generating"))) ? 4000 : false;
+    },
+  });
+}
+
+/** 给设定条目出图:preview 只给汇总;受理后刷新设定集和任务队列 */
+export function useCreatorCodexGenerate(projectId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, slug, ...input }: { id: string; slug: string } & CodexAnchorSetInput) =>
-      api.creatorCodexSetAnchor(id, slug, input),
-    onSuccess: (_d, v) =>
-      qc.invalidateQueries({ queryKey: [...creatorProjectsQueryRoot, v.id, "codex"] }),
+    mutationFn: (input: CodexGenerateInput) => api.creatorCodexGenerate(projectId, input),
+    onSuccess: (res) => {
+      if (res.status !== "accepted") return;
+      void refreshCodex(qc, projectId);
+      void qc.invalidateQueries({ queryKey: ["creator", "tasks"] });
+      void qc.invalidateQueries({ queryKey: ["creator", "credits"] });
+    },
+  });
+}
+
+/** 出这几张约多少点、哪几张现在出不了(按各格自己的出图设置;存了新设置会跟着重算) */
+export function useCreatorCodexEstimate(projectId: string, items: CodexGenerateInput["items"], opts: Pick<CodexGenerateInput, "modelKey" | "count" | "poolTypeId"> = {}, enabled = true) {
+  return useQuery({
+    queryKey: [...creatorProjectQueries.codex(projectId).queryKey, "estimate", items, opts],
+    queryFn: async () => {
+      const res = await api.creatorCodexGenerate(projectId, { idempotencyKey: "estimate", items, preview: true, ...opts });
+      if (res.status !== "summary") throw new Error("没有拿到汇总");
+      return res;
+    },
+    enabled: enabled && items.length > 0,
+    placeholderData: keepPreviousData,
+    refetchOnWindowFocus: false,
   });
 }
 
@@ -883,8 +940,9 @@ export function useAdminAiUpdateSkill() {
 
 /** 生成区可选的视频模型(ADR-078);模型配置很少变,缓存 5 分钟 */
 export function useCreatorVideoModels() { return useQuery({ queryKey: ['creator', 'video-models'], queryFn: () => api.creatorVideoModels(), staleTime: 5 * 60_000 }); }
+/** 可选的出图模型:缺省给 AI 图片节点;type 给某类设定条目的图(ADR-098) */
+export function useCreatorImageModels(type?: ImageModelsQuery["type"], enabled = true) { return useQuery({ queryKey: ['creator', 'image-models', type ?? 'node'], queryFn: () => api.creatorImageModels(type), staleTime: 5 * 60_000, enabled }); }
 /** 写提示词可选的文本模型(第 2B 期) */
-export function useCreatorImageModels() { return useQuery({ queryKey: ['creator', 'image-models'], queryFn: () => api.creatorImageModels(), staleTime: 5 * 60_000 }); }
 export function useCreatorTextModels() { return useQuery({ queryKey: ['creator', 'text-models'], queryFn: () => api.creatorTextModels(), staleTime: 5 * 60_000 }); }
 // ---------- 接入我的 Codex(ADR-092) ----------
 const codexLinkStatusKey = ['creator', 'codex-link', 'status'] as const;

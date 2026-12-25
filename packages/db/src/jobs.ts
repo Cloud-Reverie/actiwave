@@ -4,7 +4,7 @@ import { uuidv7 } from 'uuidv7';
 import { registerBlob, bindAssetFile } from './files';
 import { BudgetError, generationCost, markReservation, recordCost, reserveGeneration, settle, type GenerationKind } from './budget';
 import type { ActiwaveDb } from './client';
-import { cAiLedger, cAssets, cExportJobs, cGenerationExecutions, cProjects, cShots } from './schema';
+import { cAiLedger, cAssets, cCodexEntities, cExportJobs, cGenerationExecutions, cProjects, cShots } from './schema';
 
 export type JobTransaction = Parameters<Parameters<ActiwaveDb['transaction']>[0]>[0];
 export type GenerationExecution = typeof cGenerationExecutions.$inferSelect;
@@ -133,29 +133,52 @@ export async function syncGenerationAsset(tx: JobTransaction, assetId: string): 
   }).where(eq(cAssets.id, assetId));
 }
 
-/** 画布板上 AI 图片节点出的图:溯源里记着分镜和节点 */
-async function nodeOfImage(tx: JobTransaction, assetId: string): Promise<{ projectId: string; shotId: string; nodeId: string } | null> {
+/** 单张图出好之后可能要自动用上的地方:画布板上的 AI 图片节点,或设定条目的一格图(定妆照、其他角度、定场图…) */
+type ImageHome =
+  | { projectId: string; shotId: string; nodeId: string }
+  | { projectId: string; entitySlug: string; slot: string };
+
+async function homeOfImage(tx: JobTransaction, assetId: string): Promise<ImageHome | null> {
   const [asset] = await tx.select({ kind: cAssets.kind, projectId: cAssets.projectId, provenance: cAssets.provenance }).from(cAssets).where(eq(cAssets.id, assetId));
-  const p = (asset?.provenance ?? {}) as { shotId?: unknown; nodeId?: unknown };
-  return asset?.kind === 'image' && typeof p.shotId === 'string' && typeof p.nodeId === 'string' ? { projectId: asset.projectId, shotId: p.shotId, nodeId: p.nodeId } : null;
+  if (asset?.kind !== 'image') return null;
+  const p = (asset.provenance ?? {}) as { shotId?: unknown; nodeId?: unknown; entitySlug?: unknown; slot?: unknown };
+  if (typeof p.shotId === 'string' && typeof p.nodeId === 'string') return { projectId: asset.projectId, shotId: p.shotId, nodeId: p.nodeId };
+  if (typeof p.entitySlug === 'string' && typeof p.slot === 'string') return { projectId: asset.projectId, entitySlug: p.entitySlug, slot: p.slot };
+  return null;
 }
 
 /**
- * AI 图片节点还没挑过图时,先出好的那张直接用上(ADR-094):首帧、出视频、播放不等作者点一下;挑过的不动,重新出图也不替换。
- * 调用方已经锁住作品行(和分镜保存同一个顺序:作品 → 分镜 → 资产)。只补一个空着的字段,不留恢复点,也不动 updated_at:
+ * 还没挑过图的地方,先出好的那张直接用上(ADR-094、ADR-098):首帧、出视频、播放不等作者点一下;挑过的不动,重新出图也不替换。
+ * 调用方已经锁住作品行(和保存同一个顺序:作品 → 分镜或设定 → 资产)。只补一个空着的字段,不留恢复点,也不动 updated_at:
  * 恢复点按「人隔了多久没改」来留,平台自己写的这一下不算。
  */
-async function pickFirstImage(tx: JobTransaction, node: { projectId: string; shotId: string; nodeId: string }, assetId: string): Promise<void> {
-  const where = and(eq(cShots.projectId, node.projectId), eq(cShots.slug, node.shotId));
-  const [shot] = await tx.select({ board: cShots.board }).from(cShots).where(where).for('update');
-  const board = shot?.board as { nodes?: Array<Record<string, unknown>> } | undefined;
-  const target = board?.nodes?.find((n) => n.id === node.nodeId);
-  if (!board || !target || target.kind !== 'imageAi' || target.picked) return;
-  const nodes = board.nodes!.map((n) => (n === target ? { ...n, picked: { assetId } } : n));
-  await tx.update(cShots).set({ board: { ...board, nodes }, revision: sql`${cShots.revision} + 1` }).where(where);
+async function pickFirstImage(tx: JobTransaction, home: ImageHome, assetId: string): Promise<void> {
+  if ('nodeId' in home) {
+    const where = and(eq(cShots.projectId, home.projectId), eq(cShots.slug, home.shotId));
+    const [shot] = await tx.select({ board: cShots.board }).from(cShots).where(where).for('update');
+    const board = shot?.board as { nodes?: Array<Record<string, unknown>> } | undefined;
+    const target = board?.nodes?.find((n) => n.id === home.nodeId);
+    if (!board || !target || target.kind !== 'imageAi' || target.picked) return;
+    const nodes = board.nodes!.map((n) => (n === target ? { ...n, picked: { assetId } } : n));
+    await tx.update(cShots).set({ board: { ...board, nodes }, revision: sql`${cShots.revision} + 1` }).where(where);
+    return;
+  }
+  const where = and(eq(cCodexEntities.projectId, home.projectId), eq(cCodexEntities.slug, home.entitySlug));
+  const [row] = await tx.select({ doc: cCodexEntities.doc }).from(cCodexEntities).where(where).for('update');
+  const doc = row?.doc as { visual?: { anchor?: { assetId?: string }; slots?: Array<{ slot: string; asset?: { assetId?: string } }> } } | undefined;
+  if (!doc?.visual) return;
+  // 定妆照在 visual.anchor,其余在 visual.slots(读写规则和 dsl 的 codexImageOf / withCodexImage 一致,db 包不依赖 dsl)
+  const { anchor, slots = [] } = doc.visual;
+  const main = home.slot === 'anchor';
+  if (main ? anchor?.assetId : slots.some((s) => s.slot === home.slot && s.asset?.assetId)) return;
+  const visual = main ? { ...doc.visual, anchor: { assetId } }
+    : { ...doc.visual, slots: [...slots.filter((s) => s.slot !== home.slot), { slot: home.slot, asset: { assetId } }] };
+  await tx.update(cCodexEntities).set({ doc: { ...doc, visual }, revision: sql`${cCodexEntities.revision} + 1` }).where(where);
+  // 设定的图要进素材库、能随作品发布,用上就算采纳(目录和名字受理时已经定好)
+  await tx.update(cAssets).set({ adopted: true }).where(eq(cAssets.id, assetId));
 }
 
-/** 结果与资产投影共用事务,所有路径遵循 asset→execution 的锁顺序(要写分镜的先锁作品)。 */
+/** 结果与资产投影共用事务,所有路径遵循 asset→execution 的锁顺序(要写分镜或设定的先锁作品)。 */
 export async function updateExecution(db: ActiwaveDb, id: string, token: string,
   fields: Partial<typeof cGenerationExecutions.$inferInsert>,
   /**
@@ -166,8 +189,8 @@ export async function updateExecution(db: ActiwaveDb, id: string, token: string,
   return db.transaction(async tx => {
     const [run] = await tx.select().from(cGenerationExecutions).where(eq(cGenerationExecutions.id, id));
     if (!run) return null;
-    const node = fields.status === 'succeeded' && run.assetId ? await nodeOfImage(tx, run.assetId) : null;
-    if (node) await tx.select({ id: cProjects.id }).from(cProjects).where(eq(cProjects.id, node.projectId)).for('update');
+    const home = fields.status === 'succeeded' && run.assetId ? await homeOfImage(tx, run.assetId) : null;
+    if (home) await tx.select({ id: cProjects.id }).from(cProjects).where(eq(cProjects.id, home.projectId)).for('update');
     const asset = run.assetId ? (await tx.select({ kind: cAssets.kind }).from(cAssets).where(eq(cAssets.id, run.assetId)).for('update'))[0] : null;
     const [updated] = await tx.update(cGenerationExecutions).set({ ...fields, updatedAt: new Date() })
       .where(and(eq(cGenerationExecutions.id, id), eq(cGenerationExecutions.leaseToken, token),
@@ -203,7 +226,7 @@ export async function updateExecution(db: ActiwaveDb, id: string, token: string,
       await bindAssetFile(tx, updated.assetId, updated.slot, blob.id);
     }
     if (updated?.assetId) await syncGenerationAsset(tx, updated.assetId);
-    if (node && updated?.assetId && updated.result?.storageKey) await pickFirstImage(tx, node, updated.assetId);
+    if (home && updated?.assetId && updated.result?.storageKey) await pickFirstImage(tx, home, updated.assetId);
     return updated ?? null;
   });
 }

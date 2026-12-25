@@ -435,6 +435,13 @@
       "when": 1798113133404,
       "tag": "0061_chapter_route",
       "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1798170342613,
+      "tag": "0062_codex_images",
+      "breakpoints": true
     }
   ]
 }

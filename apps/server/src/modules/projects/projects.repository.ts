@@ -1,8 +1,9 @@
 import { normalizeTheme } from "@actiwave/theme";
 import { normalizeCodexLabels, normalizeGallery } from "@actiwave/runtime-core";
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "../../infra/db/client";
 import {
+  cAssetFolders,
   cCodexEntities,
   cLocalizations,
   cProjectHistory,
@@ -627,7 +628,8 @@ export class ProjectsRepository {
       .select({ slug: cCodexEntities.slug, type: cCodexEntities.type, name: cCodexEntities.name, doc: cCodexEntities.doc, revision: cCodexEntities.revision })
       .from(cCodexEntities)
       .where(eq(cCodexEntities.projectId, projectId))
-      .orderBy(cCodexEntities.createdAt);
+      // 新建作品时一次建好的几个时间相同,再按标识排,改过之后顺序也不变
+      .orderBy(cCodexEntities.createdAt, sql`length(${cCodexEntities.slug})`, cCodexEntities.slug);
     return rows;
   }
 
@@ -666,7 +668,17 @@ export class ProjectsRepository {
     return res[0];
   }
 
-  /** 删实体卡(只有小秘书撤销「新建条目」时用;调用方已核对内容没被改过) */
+  /** 条目要删了:它在素材库里的目录改用它的名字(同名的目录已经有了就带上标识) */
+  async nameEntityFolder(projectId: string, slug: string, name: string): Promise<void> {
+    const [folder] = await this.conn.select({ id: cAssetFolders.id, parentId: cAssetFolders.parentId }).from(cAssetFolders)
+      .where(and(eq(cAssetFolders.projectId, projectId), eq(cAssetFolders.kind, "system"), eq(cAssetFolders.entitySlug, slug)));
+    if (!folder) return;
+    const [taken] = await this.conn.select({ id: cAssetFolders.id }).from(cAssetFolders)
+      .where(and(eq(cAssetFolders.projectId, projectId), folder.parentId ? eq(cAssetFolders.parentId, folder.parentId) : isNull(cAssetFolders.parentId), eq(cAssetFolders.name, name)));
+    await this.conn.update(cAssetFolders).set({ name: taken ? `${name} ${slug}` : name, updatedAt: new Date() }).where(eq(cAssetFolders.id, folder.id));
+  }
+
+  /** 删实体卡(调用方已核对没有地方用着它,或者小秘书撤销「新建条目」时内容没被改过) */
   async deleteCodex(projectId: string, slug: string): Promise<boolean> {
     const rows = await this.conn
       .delete(cCodexEntities)

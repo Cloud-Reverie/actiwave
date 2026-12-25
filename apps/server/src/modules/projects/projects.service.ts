@@ -33,6 +33,7 @@ import {
   blankGraph, chapterCoverageIssues, describeIssue, graphSaveIssues, playProblems, problemText, routePictures, routeProblems, storyShotOrder, validateChapters, validateProject, validateRoute, validateVariables,
   MAIN_IMAGE_SLOT_ORDER, ProjectSelection as ProjectSelectionT, boardImageRefs, wiredBoardOf, type AssetRef, type Beat, type ChapterRoute, type PlayProblem,
   CONTENT_LANGS, LANG_NAMES, langFallbacks, readLanguages, type LocalizableWork,
+  ANCHOR_SLOT, codexDocForCopy, codexImageSlot, withCodexGen, withCodexImage,
 } from "@actiwave/dsl";
 import { l10nLangsToLoad, type L10nRow, type L10nState } from "@actiwave/assistant";
 import { analyzePaths, normalizeCodexLabels, normalizeGallery, playEntityPlayer, routePlayProblems, type PlayBundle, type PlayChapter, type PlayEntity, type PlayIdle, type PlayIdleClip, type PlayShot, type PlayStoryline, type PlayVoice, type SelectCandidateView } from "@actiwave/runtime-core";
@@ -41,7 +42,7 @@ import { bundleBeat } from "./bundle-beat";
 import { parseVoiceRef } from "@actiwave/generation";
 import type { BeatMedia, PlayerAsset } from "@actiwave/api";
 import type {
-  CodexEntityCreateInput, CodexEntityInfo, CodexEntityUpdateInput, CodexSlotSetInput, CodexAnchorSetInput, ShotDetail,
+  CodexEntityCreateInput, CodexEntityInfo, CodexEntityUpdateInput, CodexSlotSetInput, ShotDetail,
   StorylinesView, StorylineSummary, ProjectSelection,
 } from "@actiwave/api";
 import type { JobTransaction } from "@actiwave/db/jobs";
@@ -64,6 +65,7 @@ import { latestByBeat } from "../assets/frame-wall";
 import { applyShotOps, batchElsewhere, readShotContent, readShotDoc } from "./shot-ops";
 import { firstImageOf, firstPortOf, jsonEqual, splitShotDoc, type OpOutcome, type ShotDoc } from "@actiwave/canvas-model";
 import { imageStorageKey, imageUsable } from "../assets/usable-image";
+import { codexDrawing } from "../assets/codex-images";
 import type { RestorePointDetail, RestorePointList, RestorePointReason, ShotOpsInput, ShotOpsResult, ShotRestoreResult } from "@actiwave/api";
 import type { AuthUser } from "../../common/decorators/current-user.decorator";
 
@@ -443,21 +445,8 @@ export class ProjectsService {
     if (!row) throw new NotFoundException("作品不存在(或不属于你)");
     const rows = await this.repo.listCodex(id);
     const urlOf = await this.buildUrlOf(id, rows);
-    // 定妆照候选待挑(ADR-056):每个人物取最近一次定妆照任务,没被采纳(且没失败)的带回去,面板重开时能接着挑
-    const anchorTasks = await this.repo.conn
-      .select({ id: cAssets.id, status: cAssets.status, adopted: cAssets.adopted, provenance: cAssets.provenance })
-      .from(cAssets)
-      .where(and(eq(cAssets.projectId, id), sql`${cAssets.provenance} @> '{"target":"anchor"}'::jsonb`))
-      .orderBy(desc(cAssets.createdAt));
-    const pendingAnchor = new Map<string, { assetId: string; status: string }>();
-    const seen = new Set<string>();
-    for (const t of anchorTasks) {
-      const slug = (t.provenance as { entitySlug?: string } | null)?.entitySlug;
-      if (!slug || seen.has(slug)) continue;
-      seen.add(slug);
-      if (!t.adopted && t.status !== "failed") pendingAnchor.set(slug, { assetId: t.id, status: t.status });
-    }
-    return { entities: rows.map((r) => ({ ...this.toCodexInfo(r, urlOf), anchorCandidates: pendingAnchor.get(r.slug) ?? null })) };
+    const drawing = await codexDrawing(this.repo.conn, id);
+    return { entities: rows.map((r) => ({ ...this.toCodexInfo(r, urlOf), drawing: [...(drawing.get(r.slug) ?? [])] })) };
   }
 
   /**
@@ -507,16 +496,22 @@ export class ProjectsService {
     return { shots, lines: lineRows.map((l) => ({ slug: l.storylineSlug, title: l.title })) };
   }
 
-  /** 新建实体卡:slug 服务端生成(用户名常为中文,slug 是分镜/beat 的引用锚,不暴露编辑) */
-  async codexCreate(user: AuthUser, id: string, input: CodexEntityCreateInput): Promise<CodexEntityInfo> {
-    if (!this.repo.inTransaction) return this.repo.transaction(id, repo => new ProjectsService(repo, this.llm).codexCreate(user, id, input));
-    const row = await this.repo.findOwned(id, user.id);
-    if (!row) throw new NotFoundException("作品不存在(或不属于你)");
+  /** 引用标识服务端生成(名字常为中文;分镜里的引用按它定位,不给改) */
+  private async newEntitySlug(id: string): Promise<string> {
     const existing = new Set((await this.repo.listCodex(id)).map((r) => r.slug));
     let slug = "";
     do {
       slug = `ent_${Math.random().toString(36).slice(2, 10)}`;
     } while (existing.has(slug));
+    return slug;
+  }
+
+  /** 新建设定条目 */
+  async codexCreate(user: AuthUser, id: string, input: CodexEntityCreateInput): Promise<CodexEntityInfo> {
+    if (!this.repo.inTransaction) return this.repo.transaction(id, repo => new ProjectsService(repo, this.llm).codexCreate(user, id, input));
+    const row = await this.repo.findOwned(id, user.id);
+    if (!row) throw new NotFoundException("作品不存在(或不属于你)");
+    const slug = await this.newEntitySlug(id);
     const card = {
       id: slug,
       type: input.type,
@@ -526,6 +521,55 @@ export class ProjectsService {
     };
     await this.repo.createCodex(id, { slug, type: input.type, name: input.name, doc: card });
     return this.toCodexInfo({ slug, type: input.type, name: input.name, doc: card });
+  }
+
+  /** 复制一个设定条目(ADR-098):设定、图鉴资料、出图设置和正在用的图都带上;出过的历史轮次留在原来那一条 */
+  async codexCopy(user: AuthUser, id: string, slug: string): Promise<CodexEntityInfo> {
+    if (!this.repo.inTransaction) return this.repo.transaction(id, repo => new ProjectsService(repo, this.llm).codexCopy(user, id, slug));
+    const { card } = await this.ownedCard(user, id, slug);
+    const suffix = " 副本";
+    const copy: EntityCard = { ...card, id: await this.newEntitySlug(id), name: `${[...card.name].slice(0, 100 - suffix.length).join("")}${suffix}` };
+    await this.repo.createCodex(id, { slug: copy.id, type: copy.type, name: copy.name, doc: copy });
+    return this.toCodexInfo({ slug: copy.id, type: copy.type, name: copy.name, doc: copy }, await this.buildUrlOf(id, [{ doc: copy }]));
+  }
+
+  /**
+   * 删除一个设定条目(ADR-098):还有分镜、剧情线或作品设置用着它就不删,说清楚在哪;别的条目「相关条目」里的它一起去掉。
+   * 出过的图留在素材库,目录换成它的名字(实体没了以后按标识认不出是谁)。
+   */
+  async codexDelete(user: AuthUser, id: string, slug: string): Promise<{ ok: true }> {
+    if (!this.repo.inTransaction) return this.repo.transaction(id, repo => new ProjectsService(repo, this.llm).codexDelete(user, id, slug));
+    const { card, project } = await this.ownedCard(user, id, slug);
+    const holds = (doc: unknown) => JSON.stringify(doc ?? null).includes(`"${slug}"`);
+    const { shots } = await this.codexAppearances(user, id);
+    const named = new Map(shots.map((s) => [s.slug, s]));
+    const used = (await this.repo.listShotRows(id)).filter((r) => named.get(r.id)?.entities.includes(slug) || holds(r.doc) || holds(r.board));
+    if (used.length > 0) {
+      const titles = used.slice(0, 3).map((r) => `「${named.get(r.id)?.title ?? r.title ?? r.id}」`).join("、");
+      throw new ConflictException(`${card.name}还在 ${used.length} 个分镜里（${titles}${used.length > 3 ? "等" : ""}），先把那里的它去掉，再来删`);
+    }
+    const line = (await this.repo.listStorylineRows(id)).find((l) => holds(l.doc) || holds(l.route));
+    if (line) throw new ConflictException(`剧情线「${line.title}」还用着${card.name}，先在那里换掉，再来删`);
+    if (holds([project.selection, project.variables, project.chapters, project.gallery])) throw new ConflictException(`${card.name}还是这部作品的主角人选，或者有数值记在它身上，先在剧情里换掉，再来删`);
+    for (const other of await this.repo.listCodex(id)) {
+      const parsed = EntityCard.safeParse(other.doc);
+      if (!parsed.success || !parsed.data.player?.related?.includes(slug)) continue;
+      const { related, ...rest } = parsed.data.player;
+      const player = cleanEntityPlayer({ ...rest, related: related.filter((r) => r !== slug) });
+      const { player: _old, ...doc } = parsed.data;
+      if (!(await this.repo.updateCodex(id, other.slug, { name: other.name, doc: player ? { ...doc, player } : doc }, other.revision))) throw new ConflictException("设定刚刚改过，再试一次");
+    }
+    await this.repo.nameEntityFolder(id, slug, card.name);
+    await this.repo.deleteCodex(id, slug);
+    return { ok: true };
+  }
+
+  private async ownedCard(user: AuthUser, id: string, slug: string) {
+    const project = await this.repo.findOwned(id, user.id);
+    if (!project) throw new NotFoundException("作品不存在(或不属于你)");
+    const row = await this.repo.findCodexRow(id, slug);
+    if (!row) throw new NotFoundException("实体卡不存在(或不属于你)");
+    return { project, card: EntityCard.parse(row.doc) };
   }
 
   async codexUpdate(user: AuthUser, id: string, slug: string, input: CodexEntityUpdateInput): Promise<CodexEntityInfo> {
@@ -557,15 +601,20 @@ export class ProjectsService {
       if (text) card.text = text;
       else delete card.text;
     }
+    if (input.gen !== undefined) {
+      const bad = Object.keys(input.gen).find((slot) => !codexImageSlot(card.type, slot));
+      if (bad) throw new BadRequestException(`「${card.name}」没有「${bad}」这张图`);
+      card.visual = withCodexGen(card.visual, input.gen);
+    }
     const ok = await this.repo.updateCodex(id, slug, { name: card.name, doc: card }, input.baseRevision);
     if (!ok) this.editConflict(existing.revision);
-    return this.toCodexInfo({ slug, type: card.type, name: card.name, doc: card, revision: ok.revision });
+    return this.toCodexInfo({ slug, type: card.type, name: card.name, doc: card, revision: ok.revision }, await this.buildUrlOf(id, [{ doc: card }]));
   }
 
   /**
-   * 槽位图赋值(ADR-025 选图浮层确认后调用,立即落库):
-   * 校验资产(ready+image+本项目)→ 写 visual.slots(图组显式写 AssetRef.variant 定位来源文件槽位,
-   * 跨实体/跨槽位挂图解析不悬空);assetId=null 清空该槽位。
+   * 换一格的图(ADR-025、ADR-098):点候选、从素材库选、上传后调用,当场生效。anchor = 定妆照,其余是 visual.slots 里的格子。
+   * 校验素材(出好的图、属于本作品),图组里的一张写成带 variant 的引用;assetId=null 清空这一格。
+   * 用上的图要能随作品发布、进素材库,没采纳过的一起记成已采纳。
    */
   async codexSetSlot(user: AuthUser, id: string, slug: string, input: CodexSlotSetInput): Promise<CodexEntityInfo> {
     if (!this.repo.inTransaction) return this.repo.transaction(id, repo => new ProjectsService(repo, this.llm).codexSetSlot(user, id, slug, input));
@@ -574,25 +623,23 @@ export class ProjectsService {
     const existing = await this.repo.findCodexRow(id, slug);
     if (!existing) throw new NotFoundException("实体卡不存在(或不属于你)");
     const card = EntityCard.parse(existing.doc);
-
-    const urlOf = new Map<string, Map<string | null, string>>();
+    if (!codexImageSlot(card.type, input.slot)) throw new BadRequestException(`「${card.name}」没有「${input.slot}」这张图`);
+    let ref: AssetRef | null = null;
     if (input.assetId) {
-      const { ref, url } = await this.resolveCardImage(id, input.assetId, input.variant ?? input.slot);
-      card.visual.slots = [...card.visual.slots.filter((s) => s.slot !== input.slot), { slot: input.slot, asset: ref }];
-      urlOf.set(ref.assetId, new Map([[ref.variant ?? null, url]]));
-    } else {
-      card.visual.slots = card.visual.slots.filter((s) => s.slot !== input.slot);
+      ref = await this.resolveCardImage(id, input.assetId, input.variant ?? (input.slot === ANCHOR_SLOT ? undefined : input.slot));
+      await this.repo.conn.update(cAssets).set({ adopted: true, updatedAt: new Date() }).where(and(eq(cAssets.id, ref.assetId), eq(cAssets.adopted, false)));
     }
+    card.visual = withCodexImage(card.visual, input.slot, ref);
     const ok = await this.repo.updateCodex(id, slug, { name: card.name, doc: card }, input.baseRevision);
     if (!ok) this.editConflict(existing.revision);
-    return this.toCodexInfo({ slug, type: card.type, name: card.name, doc: card, revision: ok.revision }, urlOf);
+    return this.toCodexInfo({ slug, type: card.type, name: card.name, doc: card, revision: ok.revision }, await this.buildUrlOf(id, [{ doc: card }]));
   }
 
   /**
-   * 实体卡挂图的资产校验(槽位与定妆照共用):ready + image + 本项目。
+   * 实体卡挂图的资产校验:ready + image + 本项目。
    * 图组资产按 sourceSlot 定位文件(必须真实存在且已生成),写成带 variant 的 AssetRef;单张资产不带 variant。
    */
-  private async resolveCardImage(projectId: string, assetId: string, sourceSlot: string | undefined): Promise<{ ref: AssetRef; url: string }> {
+  private async resolveCardImage(projectId: string, assetId: string, sourceSlot: string | undefined): Promise<AssetRef> {
     let asset = (
       await this.repo.conn.select().from(cAssets).where(and(eq(cAssets.id, assetId), eq(cAssets.projectId, projectId))).limit(1)
     )[0];
@@ -604,32 +651,9 @@ export class ProjectsService {
     if (Array.isArray(items) && items.length > 0) {
       const hit = items.find((it) => it?.slot === sourceSlot && it.ext);
       if (!sourceSlot || !hit?.ext) throw new BadRequestException("图组资产中不存在该文件槽位");
-      return { ref: { assetId, variant: sourceSlot }, url: storage.publicUrl(hit.storageKey ?? `${asset.storageKey}/${sourceSlot}.${hit.ext}`) };
+      return { assetId, variant: sourceSlot };
     }
-    return { ref: { assetId }, url: storage.publicUrl(asset.storageKey) };
-  }
-
-  /** 定妆照赋值(ADR-056):上传图、或图组的某一张「设为定妆照」(引用同一资产,不复制文件);assetId=null 清空 */
-  async codexSetAnchor(user: AuthUser, id: string, slug: string, input: CodexAnchorSetInput): Promise<CodexEntityInfo> {
-    if (!this.repo.inTransaction) return this.repo.transaction(id, repo => new ProjectsService(repo, this.llm).codexSetAnchor(user, id, slug, input));
-    const row = await this.repo.findOwned(id, user.id);
-    if (!row) throw new NotFoundException("作品不存在(或不属于你)");
-    const existing = await this.repo.findCodexRow(id, slug);
-    if (!existing) throw new NotFoundException("实体卡不存在(或不属于你)");
-    const card = EntityCard.parse(existing.doc);
-    const urlOf = new Map<string, Map<string | null, string>>();
-    if (input.assetId) {
-      const { ref, url } = await this.resolveCardImage(id, input.assetId, input.variant);
-      card.visual.anchor = ref;
-      urlOf.set(ref.assetId, new Map([[ref.variant ?? null, url]]));
-    } else {
-      delete card.visual.anchor;
-    }
-    // 卡面槽位的 URL 也要带回,前端用返回值整卡刷新
-    for (const [k, v] of await this.buildUrlOf(id, [{ doc: card }])) if (!urlOf.has(k)) urlOf.set(k, v);
-    const ok = await this.repo.updateCodex(id, slug, { name: card.name, doc: card }, input.baseRevision);
-    if (!ok) this.editConflict(existing.revision);
-    return this.toCodexInfo({ slug, type: card.type, name: card.name, doc: card, revision: ok.revision }, urlOf);
+    return { assetId };
   }
 
   /**
@@ -1778,7 +1802,7 @@ export class ProjectsService {
         ...(owned.theme ? { theme: normalizeTheme(owned.theme) } : {}), ...withCodexLabels(owned.codexLabels), ...(chapters ? { chapters } : {}),
         ...(owned.languages ? { languages: readLanguages(owned.languages) } : {}) },
       ...(snapshotLocalizations.length ? { localizations: snapshotLocalizations } : {}),
-      codex, shots: shotRows.map(s => ({ slug: s.id, title: s.title, revision: s.revision, doc: this.readShot(s.id, s.doc), board: snapshotBoards.get(s.id)! })),
+      codex: codex.map(c => ({ ...c, doc: codexDocForCopy(c.doc) })), shots: shotRows.map(s => ({ slug: s.id, title: s.title, revision: s.revision, doc: this.readShot(s.id, s.doc), board: snapshotBoards.get(s.id)! })),
       storylines: lines.map(l => ({ slug: l.storylineSlug, title: l.title, doc: l.doc, version: l.version, ...(l.backdrop ? { backdrop: l.backdrop } : {}), ...(routes.get(l.storylineSlug) ? { route: routes.get(l.storylineSlug) } : {}) })),
       assets: allAssets.filter(a => selectedRefs.some(f => f.assetId === a.id)).map(a => {
         const p = (a.provenance ?? {}) as Record<string, unknown>, group = Array.isArray(p.items) ? p.items as Array<Record<string, unknown>> : [];

@@ -26,7 +26,7 @@ import { SKILL_CATALOG, skillLabel, skillOf } from "@actiwave/db/skills";
 import { log } from "../../common/log";
 import { db } from "../../infra/db/client";
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
-import { SKILLS, buildMessages, type SkillDef } from "./skills";
+import { IMAGESET_SKILL_OF_TYPE, SKILLS, buildMessages, type SkillDef } from "./skills";
 import { QuotaService, type CallOwner, type MeteredRoute } from "./quota.service";
 import { decryptApiKey, modelKnown } from "./ai-config.service";
 import { contextLimitsOf, type ContextLimits } from "./context-window";
@@ -35,7 +35,7 @@ import { CodexLinkService, type LocalRoute } from "../codex-link/codex-link.serv
 import { CREATOR_LOCAL, LOCAL_IMAGE_MODEL, LOCAL_TEXT_MODEL } from "../codex-link/local-text";
 import { LOCAL_IMAGE_REFS } from "../codex-link/local-image";
 import { generationSlots } from "../../common/generation-stream";
-import type { AiSkillInfo, AiSkillUpdateInput, CodexLinkFallback, ImageModelOption, TextModelOption, VideoModelOption } from "@actiwave/api";
+import type { AiSkillInfo, AiSkillUpdateInput, CodexLinkFallback, ImageModelOption, ImageModelsQuery, TextModelOption, VideoModelOption } from "@actiwave/api";
 
 /** 写一次提示词的常见用量(估价用,没有实测):输入约 2500 token,输出约 1500 token */
 export const PROMPT_WRITE_INPUT_TOKENS = 2500;
@@ -289,11 +289,12 @@ export class LlmService {
     return { items };
   }
 
-  /** AI 图片节点可选的出图模型:能力表认识的;「AI 图片节点」技能的默认模型标为缺省 */
-  async listImageModels(userId?: string): Promise<{ items: ImageModelOption[] }> {
+  /** 可选的出图模型:能力表认识的;技能的默认模型标为缺省。type = 给哪类设定条目的图选(ADR-098),不给 = AI 图片节点 */
+  async listImageModels(userId?: string, type?: ImageModelsQuery["type"]): Promise<{ items: ImageModelOption[] }> {
+    const skill = type ? IMAGESET_SKILL_OF_TYPE[type] : "shot.beat.frame";
     const items: ImageModelOption[] = [];
     // 「我的 Codex（本机）」排最前(ADR-092 第三期),规则和写提示词的一样;defaultOn 时节点选「默认」也走它
-    const local = userId ? await this.codexLink.imageOption(userId, "shot.beat.frame") : null;
+    const local = userId ? await this.codexLink.imageOption(userId, skill) : null;
     if (local) {
       items.push({
         key: LOCAL_IMAGE_MODEL, label: "我的 Codex（本机）", note: null, isDefault: false, perImageListMpt: 0, perImageMpt: 0, subjectRefs: LOCAL_IMAGE_REFS,
@@ -301,7 +302,7 @@ export class LlmService {
       });
     }
     const control = await readControl(db);
-    for (const { model, channel, isDefault, offline } of await this.creatorModels("image", "shot.beat.frame")) {
+    for (const { model, channel, isDefault, offline } of await this.creatorModels("image", skill)) {
       const caps = imageCapabilitiesOf(channel.protocol, model.upstream);
       if (!caps) continue;
       items.push({
