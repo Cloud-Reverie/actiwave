@@ -4,7 +4,7 @@ import {
   sizeKey,
   viewKey,
 } from "./collection-preferences";
-import { isCanvasPath, isImmersivePath, projectIdFromPath } from "./immersive";
+import { hasAssetDock, isCanvasPath, isImmersivePath, projectIdFromPath } from "./immersive";
 const storage = (values: Record<string, string>) => ({
   getItem: (key: string) => values[key] ?? null,
 });
@@ -72,11 +72,12 @@ describe("surface routing", () => {
     ])
       expect(isImmersivePath(path)).toBe(false);
   });
-  it("overview and publish are pages, all editors stay canvas workspaces", () => {
-    for (const suffix of ["", "/codex", "/graph", "/route", "/graph/shot/s1"])
+  it("画布页铺满工作区;概览、人物与场景、发布是普通页面", () => {
+    for (const suffix of ["", "/graph", "/route", "/graph/shot/s1"])
       expect(isCanvasPath(`/create/projects/abc${suffix}`)).toBe(true);
     for (const suffix of [
       "/overview",
+      "/codex",
       "/publish",
       "/play",
       "/graph/shot/s1/other",
@@ -84,5 +85,9 @@ describe("surface routing", () => {
       expect(isCanvasPath(`/create/projects/abc${suffix}`)).toBe(false);
     expect(projectIdFromPath("/create/projects/abc/overview")).toBe("abc");
     expect(projectIdFromPath("/create/new")).toBeNull();
+  });
+  it("素材栏在剧情、分镜画布和人物与场景", () => {
+    for (const suffix of ["/codex", "/graph", "/graph/shot/s1"]) expect(hasAssetDock(`/create/projects/abc${suffix}`)).toBe(true);
+    for (const suffix of ["", "/route", "/frames", "/overview"]) expect(hasAssetDock(`/create/projects/abc${suffix}`)).toBe(false);
   });
 });

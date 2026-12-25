@@ -35,7 +35,8 @@ import { entityRefView, usePortal, variableRefView } from "../editor-readonly";
 import { capabilityWarnings } from "../gen-settings";
 import { SavePanel } from "../restore-panel";
 import { usePhone } from "./phone-api";
-import { Chip, IconButton, Opt, OrConflict, Pick, Row, Sheet, TextButton, Thumb } from "./phone-kit";
+import { OrConflict } from "./phone-conflict";
+import { Chip, IconButton, Opt, Pick, Row, Sheet, TextButton, Thumb } from "@/components/phone/kit";
 import { aiNodeTitle, srcsOf } from "./phone-model";
 
 /** 接到哪个口:画面口,或者这一拍直接播的「成片」 */

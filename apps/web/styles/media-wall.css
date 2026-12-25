@@ -431,6 +431,7 @@
   overflow-y: auto;
 }
 .app-modal:has(> .app-modal-body > .batch-confirm) .app-modal-head h4 {
+  margin: 0;
   font-size: 17px;
 }
 .batch-confirm {

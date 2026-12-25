@@ -367,12 +367,6 @@
 }
 
 /* ======================= 点选放置与资产抽屉(阶段 2) ======================= */
-.asset-drop-armed {
-  outline: 2px dashed var(--wave);
-  outline-offset: 2px;
-  background-color: color-mix(in srgb, var(--wave) 7%, transparent);
-  cursor: copy;
-}
 .asset-file-card.selected {
   border-color: var(--wave);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--wave) 25%, transparent);
@@ -525,8 +519,6 @@
     bottom: calc(70px + env(safe-area-inset-bottom));
   }
 }
-
-/* 设定集编辑面板「AI 扩写简介」与槽位区的上下排已改为不分屏宽(controls.css .entity-slot-section) */
 
 /* 手机竖屏:确认框与选图浮层改为底部抽屉,单手可达 */
 @media (max-width: 760px) {

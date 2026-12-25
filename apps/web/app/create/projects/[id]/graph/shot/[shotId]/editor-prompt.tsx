@@ -8,12 +8,12 @@
  *   左边是写提示词的模型摘要,点开选模型(整部作品一个,存在作品生成默认里)。
  * - 右下角是发出去的字数和模型上限,超出变红;@ 在发送时换成名字加外貌摘要,所以按换完的算。
  */
-import { useEffect, useRef, useState } from "react";
 import { PROMPT_TEXT_MAX, type GenPrompt } from "@actiwave/dsl";
 import { PROMPT_SOURCE_LABELS, setOp, type OpTarget, type PromptSourceKind, type ResolvedPrompt } from "@actiwave/canvas-model";
 import type { PromptWriteTarget } from "@actiwave/api";
-import { textModelSummary, TextModelCards } from "@/components/gen-model-picker";
-import { Section, TextBox, conflictOf, ConflictBox, targetKey, useEditorEnv, type EditorEnv } from "./editor-kit";
+import { Section } from "@/components/editor-modal/parts";
+import { TextModelPill } from "@/components/editor-modal/text-model";
+import { TextBox, conflictOf, ConflictBox, targetKey, useEditorEnv } from "./editor-kit";
 
 export interface PromptEditorProps {
   title: string;
@@ -118,7 +118,7 @@ export function PromptEditor(props: PromptEditorProps) {
           {over && `，超过 ${props.limit!.model} 的上限，先压缩一下`}
         </span>
         <span className="shc-foot-spacer" />
-        <TextModelPill />
+        <TextModelPill pick={env.prompt.textModel} locked={locked} />
         {writing ? (
           <button type="button" className="btn btn-secondary btn-sm" onClick={() => env.prompt.writes.stop(props.writeTarget)}>
             停止
@@ -136,98 +136,5 @@ export function PromptEditor(props: PromptEditorProps) {
         )}
       </div>
     </Section>
-  );
-}
-
-/** 写提示词的模型,一行:名字 · 每次大约多少点 */
-export function textModelLine(env: EditorEnv): string {
-  const { models, workModelKey } = env.prompt;
-  const current = (workModelKey ? models?.find((m) => m.key === workModelKey) : undefined) ?? models?.find((m) => m.isDefault);
-  return !current ? "后台默认的模型" : textModelSummary(current);
-}
-
-/** 选写提示词的模型(整部作品一个) */
-export function TextModelChoice() {
-  const env = useEditorEnv();
-  const { models, workModelKey } = env.prompt;
-  const locked = env.lockReason !== null || env.prompt.choosing;
-  return (
-    <>
-      {models === undefined ? (
-        <p className="shc-gen-line">模型列表暂时读不到。</p>
-      ) : (
-        <>
-          <TextModelCards name="shc-text-model" models={models} selected={workModelKey} disabled={locked} onPick={env.prompt.choose} />
-          {models.length === 0 && <p className="shc-gen-line">后台还没有开放可选的模型，先用后台默认的。</p>}
-        </>
-      )}
-      <p className="shc-gen-line">每次的价钱是按常见用量估的，没有实测。</p>
-    </>
-  );
-}
-
-/** 「MiniMax-M4 · 约 ¥0.05」:写提示词的模型摘要,点开选模型 */
-function TextModelPill() {
-  const env = useEditorEnv();
-  const [open, setOpen] = useState(false);
-  const box = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const [place, setPlace] = useState<{ right: number; top?: number; bottom?: number; maxHeight: number } | null>(null);
-  useEffect(() => {
-    if (!open) return;
-    const measure = () => {
-      const r = trigger.current?.getBoundingClientRect();
-      if (!r) return;
-      const below = window.innerHeight - r.bottom;
-      const right = Math.max(8, window.innerWidth - r.right);
-      // 下面放得下就往下开,否则往上
-      setPlace(below >= 320 || below >= r.top ? { right, top: r.bottom + 6, maxHeight: Math.max(200, below - 16) } : { right, bottom: window.innerHeight - r.top + 6, maxHeight: Math.max(200, r.top - 16) });
-    };
-    measure();
-    const onDown = (e: MouseEvent) => {
-      if (box.current && !box.current.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener("mousedown", onDown);
-    window.addEventListener("resize", measure);
-    return () => {
-      document.removeEventListener("mousedown", onDown);
-      window.removeEventListener("resize", measure);
-    };
-  }, [open]);
-
-  const summary = textModelLine(env);
-
-  return (
-    <div
-      className="shc-gen"
-      ref={box}
-      onKeyDown={(e) => {
-        if (e.key === "Escape" && open) {
-          e.preventDefault();
-          e.stopPropagation();
-          setOpen(false);
-        }
-      }}
-    >
-      <button ref={trigger} type="button" className="shc-gen-summary" aria-expanded={open} aria-haspopup="dialog" title="写提示词的模型" onClick={() => setOpen((o) => !o)}>
-        {summary}
-      </button>
-      {open && place && (
-        <div className="shc-gen-pop" role="dialog" aria-label="写提示词的模型" data-shc-popover style={place}>
-          <header className="shc-gen-head">
-            <div>
-              <h4>写提示词的模型</h4>
-              <p>整部作品通用，节拍和图片的提示词都用它；按实际用量结算</p>
-            </div>
-          </header>
-          <TextModelChoice />
-          <footer className="shc-gen-foot">
-            <button type="button" className="btn btn-primary btn-sm" onClick={() => setOpen(false)}>
-              完成
-            </button>
-          </footer>
-        </div>
-      )}
-    </div>
   );
 }

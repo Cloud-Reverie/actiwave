@@ -162,39 +162,55 @@ test("shared collection: real filter, mode/size persistence, independent scroll 
   await expect(page.locator(".content-card")).toHaveCount(2);
 });
 
-test("entity editing: keyboard, nested confirmation, focus return, persistence and two-session conflict", async ({
+test("cast page: edits save themselves, a two-session conflict asks which one to keep", async ({
+  page,
+}) => {
+  const saved = async () =>
+    (await api("GET", `/creator/projects/${project}/codex`)).entities.find((x: any) => x.slug === entity);
+  await goto(page, `/create/projects/${project}/codex`);
+  const card = page.locator(".cast-card");
+  const name = card.getByRole("textbox", { name: "人物的名字" });
+  await name.fill("林舟·草稿");
+  await expect(card.locator(".cast-save")).toHaveText("已保存");
+  expect((await saved()).name).toBe("林舟·草稿");
+  await expect(page.locator('.cast-roster [aria-current="true"]')).toContainText("林舟·草稿");
+  // 空名字不存,离开输入框退回原来的
+  await name.fill("");
+  await expect(card).toContainText("名字不能空着");
+  await name.press("Tab");
+  await expect(name).toHaveValue("林舟·草稿");
+  // 别处改了同一项:两个都留着让人选;别的项照常存
+  await api("PATCH", `/creator/projects/${project}/codex/${entity}`, {
+    baseRevision: (await saved()).revision,
+    name: "另一会话已保存",
+  });
+  await name.fill("本地改的名字");
+  await card.getByRole("textbox", { name: "身份" }).fill("守灯人");
+  const clash = card.getByRole("alert").filter({ hasText: "在别处也改了" });
+  await expect(clash).toContainText("本地改的名字");
+  await expect(clash).toContainText("另一会话已保存");
+  await clash.getByRole("button", { name: "用这个" }).first().click();
+  await expect(card.locator(".cast-save")).toHaveText("已保存");
+  expect(await saved()).toMatchObject({ name: "本地改的名字", text: { identity: "守灯人" } });
+});
+
+test("cast page: the image opens in the shared modal, arrows step through the angles, Back closes it", async ({
   page,
 }) => {
   await goto(page, `/create/projects/${project}/codex`);
-  await page.getByRole("button", { name: "编辑档案", exact: true }).click();
-  const sheet = page.getByRole("dialog");
-  await expect(sheet).toBeVisible();
-  const name = sheet.getByPlaceholder("资产名称");
-  await name.fill("林舟·草稿");
-  await page.keyboard.press("Escape");
-  await expect(
-    page.getByRole("dialog", { name: "放弃未保存的修改？" }),
-  ).toBeVisible();
-  await page.getByRole("button", { name: "继续编辑", exact: true }).click();
-  await expect(name).toHaveValue("林舟·草稿");
-  await sheet.getByRole("button", { name: "保存", exact: true }).click();
-  await expect(sheet).toHaveCount(0);
-  await expect(page.locator(".entity-details h2")).toHaveText("林舟·草稿");
-  await page.getByRole("button", { name: "编辑档案", exact: true }).click();
-  await sheet.getByPlaceholder("资产名称").fill("本地未保存");
-  const latest = (
-    await api("GET", `/creator/projects/${project}/codex`)
-  ).entities.find((x: any) => x.slug === entity);
-  await api("PATCH", `/creator/projects/${project}/codex/${entity}`, {
-    baseRevision: latest.revision,
-    name: "另一会话已保存",
-  });
-  await sheet.getByRole("button", { name: "保存", exact: true }).click();
-  await expect(sheet.locator(".form-error")).toContainText("其他会话");
-  await expect(sheet.getByPlaceholder("资产名称")).toHaveValue("本地未保存");
-  await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: "放弃修改", exact: true }).click();
-  await expect(sheet).toHaveCount(0);
+  await page.locator(".cast-hero").getByRole("button", { name: "改提示词" }).click();
+  const modal = page.getByRole("dialog");
+  await expect(modal).toContainText("定妆照");
+  await expect(modal).toContainText("1 / 6");
+  await expect(modal.getByRole("textbox", { name: "画面提示词" })).not.toHaveValue("");
+  await modal.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(modal).toContainText("2 / 6");
+  // 没定长相前,其他角度不能出
+  await expect(modal.getByRole("button", { name: /^生成一轮/ })).toBeDisabled();
+  await page.goBack();
+  await expect(modal).toHaveCount(0);
+  await expect(page).toHaveURL(new RegExp(`/projects/${project}/codex`));
 });
 
 test("shot canvas: edit a beat in the modal, autosave, undo and redo", async ({
@@ -285,7 +301,7 @@ test("mobile drawer and portal: trapped focus, background inert, select keyboard
   ).toBe(true);
 });
 
-test("browser Back preserves dirty edits and header menu closes on Escape", async ({
+test("leaving the cast page saves what was just typed, and the header menu closes on Escape", async ({
   page,
 }) => {
   await goto(page, `/create/projects/${project}/overview`);
@@ -293,20 +309,12 @@ test("browser Back preserves dirty edits and header menu closes on Escape", asyn
     .locator(".admin-sidebar")
     .getByRole("link", { name: /^人物与场景/ })
     .click();
-  await page.getByRole("button", { name: "编辑档案", exact: true }).click();
-  await page.getByPlaceholder("资产名称").fill("尚未保存的历史返回测试");
-  const current = page.url();
-  await page.evaluate(() => history.back());
-  await expect(
-    page.getByRole("dialog", { name: "放弃未保存的修改？" }),
-  ).toBeVisible();
-  await page.getByRole("button", { name: "继续编辑", exact: true }).click();
-  expect(page.url()).toBe(current);
-  await expect(page.getByPlaceholder("资产名称")).toHaveValue(
-    "尚未保存的历史返回测试",
-  );
-  await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: "放弃修改", exact: true }).click();
+  await page.locator(".cast-card").getByRole("textbox", { name: "性格" }).fill("还没停手就离开了");
+  await page.goBack();
+  await expect(page).toHaveURL(/overview/);
+  await expect
+    .poll(async () => (await api("GET", `/creator/projects/${project}/codex`)).entities.find((x: any) => x.slug === entity).text?.personality)
+    .toBe("还没停手就离开了");
   await page.locator(".user-trigger").click();
   await expect(page.locator(".user-dropdown")).toBeVisible();
   await page.keyboard.press("Escape");
@@ -872,7 +880,7 @@ test("small screens: story list, long-press menu and touch node bar", async ({
   await context.close();
 });
 
-test("small screens: tap-to-place an image onto an entity slot asks for confirmation", async ({
+test("small screens: tap-to-place an image onto a character, then undo", async ({
   browser,
   baseURL,
 }) => {
@@ -891,24 +899,54 @@ test("small screens: tap-to-place an image onto an entity slot asks for confirma
     },
   });
   expect(upload.ok(), await upload.text()).toBeTruthy();
+  // 平板:资产栏是抽屉,拿起一张图再点要放的地方;手机上从图片页里选
+  const context = await phoneContext(browser, baseURL, { width: 1000, height: 760 });
+  const page = await context.newPage();
+  await goto(page, `/create/projects/${project}/codex`);
+  await expect(page.locator(".cast-card")).toBeVisible();
+  await page.locator(".asset-dock-tab").click();
+  await page.locator(".asset-dock .asset-file-card").filter({ hasText: "tap-place" }).click();
+  // 拿起后抽屉收起,放置条提示,能放的地方亮起来
+  await expect(page.locator(".asset-dock")).toHaveCount(0);
+  await expect(page.locator(".asset-place-bar")).toContainText("tap-place");
+  const hero = page.locator(".cast-hero.armed");
+  await expect(hero).toBeVisible();
+  await hero.tap();
+  await expect(page.locator(".cast-hero-image img")).toBeVisible();
+  await expect(page.locator(".asset-place-bar")).toHaveCount(0);
+  const toast = page.locator(".cast-toast");
+  await expect(toast).toContainText("定妆照换成了「tap-place");
+  await toast.getByRole("button", { name: "撤销" }).click();
+  await expect(page.locator(".cast-hero-image")).toHaveCount(0);
+  await context.close();
+});
+
+test("small screens: the cast page on a phone edits in a sheet, Back closes one layer at a time", async ({
+  browser,
+  baseURL,
+}) => {
   const context = await phoneContext(browser, baseURL);
   const page = await context.newPage();
   await goto(page, `/create/projects/${project}/codex`);
-  // 设定集只有档案视图(ADR-071)
-  await expect(page.locator(".codex-library")).toBeVisible();
-  await page.getByRole("button", { name: "编辑档案" }).first().click();
-  await page.locator(".asset-dock-tab").click();
-  await page.locator(".asset-dock .asset-file-card").filter({ hasText: "tap-place" }).click();
-  // 拿起后抽屉收起,放置条提示,槽位高亮
-  await expect(page.locator(".asset-dock")).toHaveCount(0);
-  await expect(page.locator(".asset-place-bar")).toContainText("tap-place");
-  const slot = page.locator(".asset-drop-armed").first();
-  await expect(slot).toBeVisible();
-  await slot.tap();
-  const dialog = page.getByRole("dialog").filter({ hasText: "tap-place" });
-  await expect(dialog).toBeVisible();
-  await dialog.getByRole("button", { name: "取消", exact: true }).click();
-  await expect(page.locator(".asset-place-bar")).toHaveCount(0);
+  await expect(page.locator(".cast-phone")).toBeVisible();
+  await expect(page.locator(".project-tabbar")).toBeVisible();
+  await page.locator(".cast-phone-rows .shp-li").filter({ hasText: "台词" }).tap();
+  const sheet = page.getByRole("dialog");
+  await sheet.getByRole("textbox", { name: "经典台词" }).fill("灯还亮着。");
+  await sheet.getByRole("button", { name: "完成" }).tap();
+  await expect(sheet).toHaveCount(0);
+  await expect(page.locator(".cast-phone-rows")).toContainText("灯还亮着。");
+  await expect(page.locator(".shp-top .cast-save")).toHaveText("已保存");
+  await page.locator(".cast-hero").getByRole("button", { name: "改提示词" }).tap();
+  await expect(page.locator(".cast-phone-head")).toContainText("1 / 6");
+  await page.getByRole("button", { name: "改画面提示词" }).tap();
+  await expect(sheet).toBeVisible();
+  await page.goBack();
+  await expect(sheet).toHaveCount(0);
+  await expect(page.locator(".cast-phone-head")).toBeVisible();
+  await page.goBack();
+  await expect(page.locator(".cast-phone-head")).toHaveCount(0);
+  await expect(page.locator(".cast-phone-rows")).toBeVisible();
   await context.close();
 });
 

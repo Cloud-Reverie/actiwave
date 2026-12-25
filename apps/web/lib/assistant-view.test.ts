@@ -495,10 +495,10 @@ describe("第三期:生成卡(ADR-089)", () => {
     expect(mediaScopeText({ media: "video", shots: [{ id: "a", title: "点灯" }, { id: "b", title: "天亮" }] })).toBe("2 镜");
     expect(mediaScopeText({ media: "anchor", shots: [], entities: [{ id: "a", name: "老周" }, { id: "b", name: "小满" }] })).toBe("2 个人物");
   });
-  it("定妆照、图组受理后说清楚去哪里挑(ADR-096)", () => {
+  it("定妆照、设定图受理后说清楚去哪里换(ADR-098)", () => {
     const done = { ready: 2, failed: 0, pending: 0, written: 0, changed: 0 };
     expect(mediaResultText(state({ media: "anchor", remaining: 1, progress: done }), "anchor", pts))
-      .toBe("受理了 2 个任务,跳过 1 个人物,都结束了:出好 2 个。到「人物与场景」给每个人物从两张里挑一张。目前记在这次名下 4 点。");
+      .toBe("受理了 2 个任务,跳过 1 个人物,都结束了:出好 2 个。先出好的已经用上，想换到「人物与场景」点图挑。目前记在这次名下 4 点。");
     expect(mediaResultText(state({ media: "imageset", total: 0, progress: null, spentMpt: 0 }), "imageset", pts)).toBe("按你选的,这次没有要生成的条目(都跳过了),没扣点数。");
   });
   it("进度那一行:生成卡算确认卡,没出卡的算读;改画布板算改", () => {

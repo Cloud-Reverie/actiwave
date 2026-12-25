@@ -10,8 +10,9 @@
  */
 import { useCallback, useMemo, useRef, useState } from "react";
 import { api } from "@actiwave/api/client";
-import type { PromptWriteTarget, TextModelOption } from "@actiwave/api";
+import type { PromptWriteTarget } from "@actiwave/api";
 import type { ShotOp } from "@actiwave/canvas-model";
+import type { TextModelPick } from "@/components/editor-modal/text-model";
 
 export type PromptWriteMode = "write" | "polish";
 
@@ -30,13 +31,7 @@ export interface PromptWrites {
 /** 弹层里提示词编辑器要的:AI 写的状态和入口、写提示词的模型(整部作品一个)、字数上限 */
 export interface PromptEnv {
   writes: PromptWrites;
-  /** 后台开放给创作者选的文本模型;undefined = 还没读到或读不到 */
-  models: readonly TextModelOption[] | undefined;
-  /** 作品选的写提示词模型(模型标识;不在列表里了算没选,已下线的照样列出,显示灰色) */
-  workModelKey: string | undefined;
-  /** 改作品选的写提示词模型;undefined = 跟后台默认 */
-  choose: (modelKey: string | undefined) => void;
-  choosing: boolean;
+  textModel: TextModelPick;
   /** 拍的视频提示词字数上限:这一拍会用的视频模型的;模型还没读到时 undefined */
   videoLimit: (beatId: string) => { max: number; model: string } | undefined;
 }

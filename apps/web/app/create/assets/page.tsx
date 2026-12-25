@@ -70,7 +70,7 @@ function ProjectPicker({ onPick }: { onPick: (p: ProjectSummary) => void }) {
       banner={
         <p className="admin-page-hint">
           素材按作品分开存放。点一部作品，进去管理它的图片、视频和音频；AI
-          生成的图在「任务队列」里采纳后，会自动归到作品的 AI 目录。
+          生成的图会自动归到作品的 AI 目录。
         </p>
       }
       renderCard={(p) => (
@@ -310,7 +310,7 @@ function LibraryBrowser({
                 : `「${confirmDelete.path}」？`}
               {confirmDelete.kind === "file" && (
                 <span className="hint">
-                  被实体卡槽位引用时会删除失败并提示引用位置。
+                  还在用着的删不掉，会告诉你用在哪里。
                 </span>
               )}
             </p>

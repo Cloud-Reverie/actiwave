@@ -13,6 +13,12 @@ import { Select } from "@/components/select";
 
 const optionOf = (v: VoiceOption) => ({ value: `minimax:${v.id}`, label: `${v.group} · ${v.label}${v.name ? `(${v.name})` : ""}` });
 
+/** 一个音色写成一行字;没设置、不认的旧描述为空 */
+export function voiceLabel(value: string | null | undefined): string {
+  const voice = parseVoiceRef(value) ? MINIMAX_VOICES.find((v) => `minimax:${v.id}` === value) : undefined;
+  return voice ? optionOf(voice).label : value ? "其他音色" : "";
+}
+
 /** 这种语言的音色选项;当前值是别的语言的音色时也列上,免得显示成「未设置」 */
 function voiceOptions(lang: string, current: string) {
   const own = voicesForLang(lang);

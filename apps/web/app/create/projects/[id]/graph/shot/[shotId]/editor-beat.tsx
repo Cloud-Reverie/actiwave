@@ -14,7 +14,8 @@ import { beatVideoPromptOf, deleteOp, insertOp, moveToIndexOp, promptStaleSource
 import { Select } from "@/components/select";
 import { unitsUnder } from "@/lib/localization";
 import { BEAT_STATUS_LABEL, type BeatMedia } from "./beat-media";
-import { Columns, ConflictBox, Field, FieldIssues, LowList, Section, TextBox, TranslationSection, conflictOf, setField, useEditorEnv, type EditorEnv, type LowRow } from "./editor-kit";
+import { LowList, Section, type LowRow } from "@/components/editor-modal/parts";
+import { Columns, ConflictBox, Field, FieldIssues, TextBox, TranslationSection, conflictOf, setField, useEditorEnv, type EditorEnv } from "./editor-kit";
 import { PromptEditor, type PromptEditorProps } from "./editor-prompt";
 import { LINE_VOICE_LABEL } from "./use-voice-jobs";
 import { Tabs } from "@/components/tabs";

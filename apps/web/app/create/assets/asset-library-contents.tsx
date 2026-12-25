@@ -118,7 +118,7 @@ export function AssetLibraryContents({
         q
           ? "当前目录没有匹配文件。"
           : inAi
-            ? "生成结果采纳后，会归入这里。"
+            ? "AI 出好的图和视频会自动归到这里。"
             : "目录还是空的。上传图片，或新建目录整理素材。"
       }
       pager={

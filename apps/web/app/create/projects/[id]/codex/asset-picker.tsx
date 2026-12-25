@@ -9,16 +9,14 @@ import { useCreatorAssetFiles } from "@actiwave/api/react";
 import type { AssetFile } from "@actiwave/api";
 
 /**
- * 选图浮层(ADR-025):实体卡槽位换图用,居中大浮层,4 列卡片网格。
- * 数据 = 全项目可引用图片(上传 + AI 生成已采纳,卡片带库内路径);
- * 选中后由调用方弹确认框,本组件只负责「选」。
- * 可直接上传(按钮或拖入,存到项目资产库根目录):新传的排在最前;只传一张时直接进入确认。
+ * 从资产库选一张(ADR-025):设定图、分镜画布、画卷背景都用它,居中大浮层,4 列卡片网格。
+ * 数据 = 全项目可引用图片(上传 + AI 生成,卡片带库内路径);点一张就交给调用方换上。
+ * 可直接上传(按钮或拖入,存到项目资产库根目录):新传的排在最前;只传一张时直接用它。
  * 经 Overlay 挂到 body:调用方常在侧边面板里,面板滑入动画的 transform 会让 fixed 遮罩只占面板宽度(P-76)。
  * kind = video 时选视频(分镜画布的指定成片,第 2B 期):列全项目可引用视频,上传只收 MP4(H.264,80MB 以内)。
  */
 export function AssetPickerOverlay({
   projectId,
-  slotName,
   title,
   hint,
   kind = "image",
@@ -26,10 +24,8 @@ export function AssetPickerOverlay({
   onPick,
 }: {
   projectId: string;
-  /** 正在换图的目标槽位(标题展示) */
-  slotName?: string;
-  /** 不是换槽位图时的标题和说明(分镜画布从素材库选图) */
-  title?: string;
+  /** 给谁选:「换一张定妆照」 */
+  title: string;
   hint?: string;
   kind?: "image" | "video";
   onClose: () => void;
@@ -67,7 +63,7 @@ export function AssetPickerOverlay({
         >
           <div className="app-modal-head">
             <h4>
-              {title ?? `选择${noun} · 槽位「${slotName ?? ""}」`}
+              {title}
               <span className="hint" style={{ marginLeft: 8, fontWeight: 400 }}>
                 上传与 AI 生成，共 {files.length} {video ? "段" : "张"}
               </span>
@@ -87,7 +83,7 @@ export function AssetPickerOverlay({
           <p className="asset-picker-hint">
             {uploader.dragging
               ? "松开即可上传到资产库"
-              : (hint ?? `选中后需确认才会切换槽位图。也可以把${noun}直接拖进来上传。`)}
+              : (hint ?? `点一${video ? "段" : "张"}就用它。也可以把${noun}直接拖进来上传。`)}
           </p>
           {uploader.error && <p className="form-error">{uploader.error}</p>}
           <div className="asset-picker-scroll">
@@ -108,8 +104,7 @@ export function AssetPickerOverlay({
               <p className="hint">还没有可选视频：点右上角「上传视频」或把 MP4 拖进来；AI 生成的视频出好后也会出现在这里。</p>
             ) : (
               <p className="hint">
-                还没有可选图片：点右上角「上传图片」或把图片拖进来，也可以在任务队列采纳
-                AI 生成图。
+                还没有可选图片：点右上角「上传图片」或把图片拖进来；AI 生成的图出好后也会出现在这里。
               </p>
             )}
           </div>

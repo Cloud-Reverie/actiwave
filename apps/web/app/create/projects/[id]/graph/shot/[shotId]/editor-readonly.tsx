@@ -8,7 +8,8 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "@actiwave/api/client";
 import { MAIN_IMAGE_SLOT_ORDER, displayVar, varKeyOf } from "@actiwave/dsl";
 import { codexTypeLabel } from "../../../codex/codex-parts";
-import { Columns, LowList, useEditorEnv, type EditorEnv, type LowRow } from "./editor-kit";
+import { LowList, type LowRow } from "@/components/editor-modal/parts";
+import { Columns, useEditorEnv, type EditorEnv } from "./editor-kit";
 import { shotQueryKey } from "./use-shot-session";
 
 /** 出口、入口那一镜的内容(弹层和手机版共用) */

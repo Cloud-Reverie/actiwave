@@ -1,0 +1,377 @@
+/*
+ * 「人物与场景」手机版(ADR-098,app/create/projects/[id]/codex/codex-phone.tsx、codex-phone-image.tsx):
+ * 页头、列表行、底部弹出是 shot-phone.css 的 .shp-*,这里只有这一页自己的:头像一排、一行一项的文字、图片页。
+ */
+html.shp-open .project-tabbar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 46;
+}
+/* 弹出层、图片页盖住底部标签栏 */
+html:has(.cast-phone.full, .cast-phone .shp-layers > *) .project-tabbar {
+  visibility: hidden;
+}
+.cast-phone:not(.full) .shp-pages {
+  padding-bottom: calc(59px + env(safe-area-inset-bottom));
+}
+.cast-phone .shp-top .cast-save {
+  flex: none;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.cast-phone .shp-top .asst-entry {
+  flex: none;
+  width: 40px;
+  height: 44px;
+}
+.cast-phone .shp-toast {
+  bottom: calc(72px + env(safe-area-inset-bottom));
+}
+.cast-phone.full .shp-toast {
+  bottom: calc(88px + env(safe-area-inset-bottom));
+}
+.cast-phone-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 14px 16px 24px;
+}
+.cast-phone-body > * {
+  flex: none;
+}
+.cast-phone-body > .tabs {
+  align-self: flex-start;
+  max-width: 100%;
+}
+
+/* ---------- 一排头像 ---------- */
+.cast-avatars {
+  display: flex;
+  gap: 8px;
+  margin: 0 -16px;
+  padding: 2px 12px;
+  overflow: auto hidden;
+  overscroll-behavior-x: contain;
+  scroll-padding: 0 16px;
+  scrollbar-width: none;
+}
+.cast-avatars::-webkit-scrollbar {
+  display: none;
+}
+.cast-avatars > button {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: 66px;
+  padding: 2px 0 0;
+  border: 0;
+  background: transparent;
+  color: var(--shp-dim);
+  font-size: 13px;
+}
+.cast-avatars > button > span:last-child {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cast-avatar {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  margin: 2px;
+  border-radius: 50%;
+  object-fit: cover;
+  object-position: 50% 20%;
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+}
+.cast-avatar.none {
+  border: 1px dashed color-mix(in srgb, var(--warning) 60%, transparent);
+  background: color-mix(in srgb, var(--warning) 14%, var(--bg-island));
+  color: var(--shp-warn);
+  font-weight: 700;
+}
+.cast-avatars > .busy .cast-avatar {
+  animation: cast-breathe 1.6s ease-in-out infinite;
+}
+@keyframes cast-breathe {
+  50% {
+    opacity: 0.5;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cast-avatars > .busy .cast-avatar {
+    animation: none;
+  }
+}
+.cast-avatars > .add .cast-avatar {
+  border: 1px dashed var(--line-strong);
+  background: var(--bg-island);
+}
+.cast-avatars > [aria-pressed="true"] {
+  color: var(--shp-link);
+  font-weight: 700;
+}
+.cast-avatars > [aria-pressed="true"] .cast-avatar {
+  outline-color: var(--action);
+}
+.shp .cast-phone-batch {
+  min-height: 44px;
+  border: 1px solid color-mix(in srgb, var(--action) 40%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--action) 8%, var(--bg-island));
+  color: var(--shp-link);
+  font-size: 14px;
+  font-weight: 600;
+}
+.cast-phone-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 48px 16px;
+  color: var(--shp-dim);
+  text-align: center;
+  text-wrap: balance;
+}
+.cast-phone-empty h2 {
+  color: var(--ink);
+  font-size: 17px;
+}
+
+/* ---------- 图 ---------- */
+.cast-phone .cast-hero {
+  aspect-ratio: 16 / 17 !important;
+}
+.cast-phone .cast-media:not(:has(.cast-angles)) .cast-hero {
+  aspect-ratio: 4 / 3 !important;
+}
+.cast-phone .cast-media:not(:has(.cast-angles)) .cast-hero:has(.cast-hero-empty) {
+  aspect-ratio: 6 / 5 !important;
+}
+.cast-phone .cast-hero-image img {
+  object-position: 50% 15%;
+}
+.cast-phone .cast-hero-swap {
+  height: 36px;
+}
+.cast-phone .cast-link {
+  min-height: 44px;
+  margin: -12px 0;
+  font-size: 14px;
+}
+.cast-phone .cast-hero-empty .btn-primary {
+  min-height: 44px;
+  color: var(--on-wave);
+  font-weight: 700;
+}
+.cast-phone .cast-hero-links {
+  margin-top: 8px;
+}
+
+/* ---------- 一行一项 ---------- */
+.cast-phone-rows .shp-li {
+  align-items: flex-start;
+  gap: 8px;
+  padding: 12px;
+}
+.cast-phone-rows .shp-li .k {
+  width: 60px;
+  line-height: 23px;
+}
+.cast-phone-rows .shp-li .v {
+  overflow: visible;
+  text-align: left;
+  white-space: normal;
+}
+.cast-phone-rows .shp-li .v > span {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
+}
+.cast-phone-rows .strong {
+  font-weight: 700;
+}
+.cast-phone-rows .none {
+  color: var(--shp-dim);
+}
+.cast-phone-rows .shp-chev,
+.cast-phone-rows .shp-dot {
+  align-self: center;
+}
+.cast-phone-tr {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.cast-phone-tr h2 {
+  font-size: 14px;
+}
+
+/* ---------- 弹出里 ---------- */
+.cast-phone .shp-sheet-head h2 {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.cast-phone .shp-sheet-head .cast-link {
+  margin: 0;
+}
+.cast-phone .shp-sheet-body input[type="text"],
+.cast-phone .shp-sheet-body textarea,
+.cast-phone-find {
+  width: 100%;
+  margin: 0;
+  /* 小于 16px 时 iOS 聚焦会放大整页 */
+  font-size: 16px !important;
+}
+.cast-phone .shp-sheet-body input[type="text"],
+.cast-phone-find {
+  min-height: 46px;
+}
+.cast-phone .shp-sheet-body textarea {
+  max-height: 46dvh;
+  overflow-y: auto;
+}
+.cast-phone .shp-sheet .cast-field {
+  gap: 6px;
+}
+.cast-phone .shp-sheet .cast-pair {
+  grid-template-columns: minmax(0, 1fr);
+}
+.cast-phone .shp-list.menu .cast-face {
+  flex: none;
+}
+.shp-list.menu a.shp-li {
+  color: inherit;
+  text-decoration: none;
+}
+.shp-list.menu a.shp-li .k {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cast-phone-count {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.cast-phone-count > :first-child {
+  margin-right: auto;
+}
+
+/* ---------- 图片页 ---------- */
+.cast-phone-head {
+  flex: none;
+  padding: calc(8px + env(safe-area-inset-top)) 4px 10px 16px;
+  background: var(--shp-card);
+  border-bottom: 1px solid var(--shp-line);
+}
+.cast-phone-head > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.cast-phone-head h1 {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 17px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cast-phone-head p {
+  color: var(--shp-dim);
+  font-size: 13px;
+}
+.cast-kind {
+  flex: none;
+  padding: 2px 9px;
+  border-radius: var(--r-pill);
+  background: color-mix(in srgb, var(--action) 14%, transparent);
+  color: var(--shp-link);
+  font-size: 12px;
+  font-weight: 600;
+}
+.cast-phone-step {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  margin-right: -6px;
+  color: var(--shp-dim);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.cast-phone-step .shp-ib {
+  width: 36px;
+}
+.cast-phone-body.image .shc-preview-media,
+.cast-phone-body.image .shc-preview-empty {
+  width: 100%;
+  max-height: 54dvh;
+  border-radius: 14px;
+}
+.cast-phone-rounds {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 106px;
+  align-items: end;
+  gap: 12px;
+}
+.cast-phone-rounds.none {
+  grid-template-columns: minmax(0, 1fr);
+}
+.cast-phone-rounds > div:first-child:not(.cast-own) {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.cast-phone-rounds:not(.none) .cast-own {
+  grid-template-columns: minmax(0, 1fr);
+}
+.cast-phone .cast-own .btn {
+  min-height: 40px;
+  font-size: 14px;
+}
+.cast-phone .shc-candidates {
+  grid-template-columns: repeat(auto-fill, 72px);
+}
+.cast-phone-prompt {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.cast-phone-prompt > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.cast-phone-prompt h2 {
+  font-size: 15px;
+  font-weight: 700;
+}
+.cast-phone-prompt .shp-link {
+  margin: -8px 0 -8px auto;
+}
+.cast-phone-foot {
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.cast-phone-foot > p {
+  flex-basis: 100%;
+}
+.cast-phone .shc-conflict-pair {
+  grid-template-columns: minmax(0, 1fr);
+}
+.cast-phone .shc-conn-row {
+  min-height: 44px;
+  font-size: 14px;
+}

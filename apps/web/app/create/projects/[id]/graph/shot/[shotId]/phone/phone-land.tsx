@@ -11,7 +11,7 @@ import { secs } from "../editor-beat";
 import { useEditorEnv } from "../editor-kit";
 import { usePhone } from "./phone-api";
 import { Cover } from "./phone-detail";
-import { IconButton, withMentions } from "./phone-kit";
+import { IconButton, withMentions } from "@/components/phone/kit";
 import { STAGE_CHIP, beatStage } from "./phone-model";
 
 export function PhoneLand({ current }: { current: NodeRef | undefined }) {

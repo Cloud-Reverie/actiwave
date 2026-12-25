@@ -42,7 +42,7 @@ const STOP_LABEL: Record<string, string> = {
 };
 export const stopLabel = (reason: string | null) => (reason ? STOP_LABEL[reason] ?? reason : null);
 
-const MEDIA_LABEL = { frame: "首帧", video: "视频", voice: "配音", anchor: "定妆照", imageset: "图组" } as const;
+const MEDIA_LABEL = { frame: "首帧", video: "视频", voice: "配音", anchor: "定妆照", imageset: "设定图" } as const;
 
 /** 这一轮做的是什么:用户说的话;确认卡执行的一轮写卡的种类;接着跑的一轮写「接着跑」 */
 export function askOf(r: Pick<AssistantAuditRun, "ask" | "action">): { text: string; dim: boolean } {

@@ -28,7 +28,7 @@ export function AssetFileCard({
     <button
       type="button"
       className={`asset-file-card pickable${fresh ? " fresh" : ""}${selected ? " selected" : ""}`}
-      title={draggable ? `${file.path}（拖到槽位或分镜画面上，或点选后再点目标）` : file.path}
+      title={draggable ? `${file.path}（拖到人物、场景的图或分镜画面上，也可以先点它，再点要放的地方）` : file.path}
       aria-pressed={selected === undefined ? undefined : selected}
       draggable={draggable}
       onDragStart={draggable ? (e) => startAssetDrag(e, file) : undefined}

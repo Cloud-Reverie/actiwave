@@ -416,21 +416,7 @@ function TaskDetail({ task }: { task: AssetTask }) {
   const [retrying, setRetrying] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  /** 定妆照候选(ADR-056):挑其中一张写入人物的定妆照 */
-  const adoptAnchor = async (variant: string) => {
-    setAdopting(true);
-    setActionError(null);
-    try {
-      await api.creatorAdoptAsset(task.projectId, task.id, { variant });
-      setAdopted(true);
-      await qc.invalidateQueries({ queryKey: ["creator"] });
-    } catch (err) {
-      setActionError(err instanceof Error ? err.message : "采纳失败");
-    } finally {
-      setAdopting(false);
-    }
-  };
-
+  /** 画卷背景、选路页地图存进素材库;早先没自动用上的视频换上去。设定的图不在这里挑(ADR-098) */
   const adopt = async () => {
     setAdopting(true);
     setActionError(null);
@@ -461,30 +447,25 @@ function TaskDetail({ task }: { task: AssetTask }) {
   };
 
   const failedSlots = task.items?.filter((it) => it.error) ?? [];
-  const okSlots = task.items?.filter((it) => !it.error && it.url) ?? [];
-
-  /** 部分采纳:放弃失败槽位,成功的几张直接挂卡(失败槽位的费用核对不受影响) */
-  const adoptPartial = async () => {
-    setAdopting(true);
-    setActionError(null);
-    try {
-      await api.creatorAdoptPartial(task.projectId, task.id);
-      setAdopted(true);
-      await qc.invalidateQueries({ queryKey: ["creator", "tasks"] });
-    } catch (err) {
-      setActionError(err instanceof Error ? err.message : "采纳失败");
-    } finally {
-      setAdopting(false);
-    }
-  };
+  /** 设定的图:去「人物与场景」里看、换 */
+  const codexHref = task.entitySlug
+    ? `/create/projects/${task.projectId}/codex?${new URLSearchParams({ entity: task.entitySlug, ...(task.slot && task.kind === "image" ? { image: task.slot } : {}) })}`
+    : null;
+  const codexLink = codexHref && (
+    <Link href={codexHref} className="task-adopt-btn">
+      去「人物与场景」里看这张图
+    </Link>
+  );
 
   const rows: [string, ReactNode][] = [
     ["项目", task.projectTitle],
     [
-      "卡片 · 槽位",
+      "用在哪里",
       task.entityName
         ? `${task.entityName}${task.slot ? ` · ${slotLabel(task.slot)}` : ""}`
-        : "自由生成（未挂卡片）",
+        : task.beatId
+          ? "分镜里的一拍"
+          : "没有挂在设定上",
     ],
     ["类型", KIND_LABEL[task.kind]],
     ["skill", task.skill ?? "—"],
@@ -533,36 +514,10 @@ function TaskDetail({ task }: { task: AssetTask }) {
                     )}
                   </a>
                   <figcaption>{slotLabel(it.slot)}</figcaption>
-                  {task.target === "anchor" && task.entityName && (
-                    <button
-                      type="button"
-                      className="task-adopt-btn"
-                      disabled={adopting}
-                      title="设为这个人物的定妆照；之后也可以改选另一张"
-                      onClick={() => void adoptAnchor(it.slot)}
-                    >
-                      设为定妆照
-                    </button>
-                  )}
                 </figure>
               ))}
             </div>
-            {task.entityName && task.target !== "anchor" && (
-              <button
-                type="button"
-                className="task-adopt-btn"
-                disabled={adopting || adopted}
-                onClick={adopt}
-              >
-                {adopted
-                  ? "已整组采纳挂卡 ✓"
-                  : adopting
-                    ? "采纳中…"
-                    : task.items.length > 1
-                      ? `整组采纳（${task.items.length} 张）挂到「${task.entityName}」`
-                      : `采纳并挂到「${task.entityName}」${task.slot ? ` · ${slotLabel(task.slot)}` : ""}`}
-              </button>
-            )}
+            {codexLink}
           </>
         ) : task.status === "ready" && task.url ? (
           <>
@@ -587,18 +542,7 @@ function TaskDetail({ task }: { task: AssetTask }) {
               </a>
             )}
             {task.entityName ? (
-              <button
-                type="button"
-                className="task-adopt-btn"
-                disabled={adopting || adopted}
-                onClick={adopt}
-              >
-                {adopted
-                  ? "已采纳挂卡 ✓"
-                  : adopting
-                    ? "采纳中…"
-                    : `采纳并挂到「${task.entityName}」${task.slot ? ` · ${slotLabel(task.slot)}` : ""}`}
-              </button>
+              codexLink
             ) : task.kind === "video" && adopted ? null : (
               // 没有实体可挂:图存进素材库的 AI 目录,别处也能选;视频出好就自动用上(ADR-094),只有早先没用上的那几段还有按钮
               <button
@@ -624,33 +568,6 @@ function TaskDetail({ task }: { task: AssetTask }) {
                   </li>
                 ))}
               </ul>
-            )}
-            {okSlots.length > 0 && task.entityName && (
-              <>
-                <div className="task-items">
-                  {okSlots.map((it) => (
-                    <figure key={it.slot} className="task-item">
-                      <a href={it.url ?? undefined} target="_blank" rel="noreferrer" className="task-output">
-                        {/* eslint-disable-next-line @next/next/no-img-element -- 本地存储直出,非 next/image 托管 */}
-                        <img src={it.url!} alt={it.prompt.slice(0, 30)} />
-                      </a>
-                      <figcaption>{slotLabel(it.slot)}</figcaption>
-                    </figure>
-                  ))}
-                </div>
-                <button
-                  type="button"
-                  className="task-adopt-btn"
-                  disabled={adopting || adopted}
-                  onClick={adoptPartial}
-                >
-                  {adopted
-                    ? "已采纳成功的图 ✓"
-                    : adopting
-                      ? "采纳中…"
-                      : `只采纳成功的 ${okSlots.length} 张，挂到「${task.entityName}」（放弃失败的 ${failedSlots.length} 张）`}
-                </button>
-              </>
             )}
             <button
               type="button"
@@ -686,11 +603,10 @@ function TaskDetail({ task }: { task: AssetTask }) {
                 : `agent 生成中…${queueText(task) ? `（${queueText(task)}）` : ""}`}
           </p>
         )}
-        {task.target === "anchor" && adopted && <p className="hint">已设为「{task.entityName}」的定妆照，可以随时改选另一张。</p>}
         {actionError && <p className="form-error">{actionError}</p>}
         {(task.status === "ready" || task.status === "failed") && task.kind !== "audio" && (
           <p className="hint task-term">
-            {task.kind === "video" ? TERMS.video : task.kind === "image" && task.beatId ? TERMS.frame : task.items && task.items.length > 1 ? `${TERMS.adopt} ${TERMS.slot}` : TERMS.adopt}
+            {task.kind === "video" ? TERMS.video : task.beatId ? TERMS.frame : task.entityName ? TERMS.look : TERMS.save}
           </p>
         )}
       </section>

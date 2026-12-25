@@ -16,7 +16,7 @@ import { secs } from "../editor-beat";
 import { useEditorEnv } from "../editor-kit";
 import { AddSheet, AssignSheet, LangSheet, MoreSheet, PortSheet, RestoreSheet, type PortTarget } from "./phone-sheets";
 import { usePhone } from "./phone-api";
-import { Chip, IconButton, PageBody, Row, Thumb, TopBar, withMentions } from "./phone-kit";
+import { Chip, IconButton, PageBody, Row, Thumb, TopBar, withMentions } from "@/components/phone/kit";
 import { STAGE_CHIP, beatStage, dropIndex, srcsOf } from "./phone-model";
 
 type ListSheet = { kind: "more" } | { kind: "add" } | { kind: "restore" } | { kind: "lang" } | { kind: "port"; target: PortTarget } | { kind: "assign"; ref: NodeRef };

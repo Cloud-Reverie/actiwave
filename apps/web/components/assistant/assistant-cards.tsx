@@ -9,7 +9,7 @@
  * - 第二期(ADR-088):删除类的项在卡片里单独标出;「直接应用」自动写入的卡片标「已直接应用」,照样能撤销;
  *   确认卡(批量补翻)写明条数、预估点数、扣哪个额度池和余额,点确认才执行,执行中显示进度,结束后显示结果。
  * - 第三期(ADR-089):生成卡(出首帧、生成视频、配音)逐项列出会不会生成,要选的几类在卡上选,受理后显示生成进度。
- * - 批量生成(ADR-096):生成卡多了定妆照和图组,已经有的、正在出的合成一句;批量写视频提示词的卡,写好的放进改动卡片。
+ * - 批量生成(ADR-096):生成卡多了定妆照和设定图,已经有的、正在出的合成一句;批量写视频提示词的卡,写好的放进改动卡片。
  * 操作按钮的底栏贴在面板底部(卡片比面板高时也看得到)。
  */
 import Link from "next/link";
@@ -600,7 +600,7 @@ interface ActionCardProps {
   running: boolean;
 }
 
-/** 确认卡:补翻(ADR-088)、生成(出首帧、生成视频、配音,ADR-089;定妆照、图组,ADR-096)或批量写提示词(ADR-096) */
+/** 确认卡:补翻(ADR-088)、生成(出首帧、生成视频、配音,ADR-089;定妆照、设定图,ADR-096)或批量写提示词(ADR-096) */
 export function ActionCard(props: ActionCardProps) {
   const p = props.card.proposal;
   switch (p.kind) {
@@ -913,14 +913,14 @@ const MEDIA_ASKS: Record<MediaAskKind, { question: (n: number) => string; option
   prefer: { question: (n) => `${n} 拍同时接了首尾帧和参考图，本次使用哪一种？`, options: [["frames", "使用首尾帧"], ["refs", "使用参考图"]] },
   unusable: { question: (n) => `${n} 拍接了当前模型无法使用的图片：`, options: [["skip", "暂时跳过这几拍"], ["drop", "不使用该图片，照常生成"]] },
   noImage: { question: (n) => `${n} 拍未接任何图片：`, options: [["skip", "暂时跳过这几拍"], ["go", "仅按提示词生成"]] },
-  noAnchor: { question: (n) => `${n} 个人物还没有定妆照，几张图中的样貌可能不一致：`, options: [["skip", "暂时跳过，先选定妆照"], ["go", "不等定妆照，直接生成"]] },
+  noAnchor: { question: (n) => `${n} 个人物还没有定妆照，几张图中的样貌可能不一致：`, options: [["skip", "暂时跳过，先出定妆照"], ["go", "不等定妆照，直接生成"]] },
 };
 const MEDIA_LEAD: Record<MediaKind, string> = {
   frame: "按分镜页的设置为这些拍生成首帧图，完成后在分镜页各拍的首帧节点中选择使用哪一张。",
   video: "按分镜页设置的模型、分辨率和所接图片生成视频；未指定成片的拍将播放最新生成的视频。",
   voice: "按设定中的音色为这些台词配音，完成后自动写回台词（期间被修改的台词不写回）。",
-  anchor: "按外观描述和作品画风，为每个人物生成两张定妆照候选，完成后由你在「人物与场景」中选定一张。",
-  imageset: "按外观描述和作品画风补齐设定图组；人物的图组以定妆照为参考。完成后在「任务队列」中采纳，采纳后才写入设定。",
+  anchor: "按外观描述和作品画风，为每个人物生成定妆照。先完成的一张自动使用，不满意可以在「人物与场景」中点图更换。",
+  imageset: "按外观描述和作品画风补齐设定图；人物的其他角度以定妆照为参考。完成后自动使用，不满意可以在「人物与场景」中点图更换。",
 };
 /** 卡上先列几项,多了收起来 */
 const MEDIA_ROWS = 6;
@@ -952,8 +952,8 @@ function MediaActionCard({ card, p, state, latest, threadId, projectId, running 
   /** 生成之后去哪里看、去哪里挑 */
   const base = `/create/projects/${projectId}`;
   const where =
-    p.media === "anchor" ? { href: `${base}/codex?type=character`, label: "去选定妆照" }
-    : p.media === "imageset" ? { href: "/create/tasks", label: "去任务队列采纳" }
+    p.media === "anchor" ? { href: `${base}/codex?type=character`, label: "在人物与场景中查看" }
+    : p.media === "imageset" ? { href: `${base}/codex`, label: "在人物与场景中查看" }
     : p.shots.length === 1 ? { href: `${base}/graph/shot/${encodeURIComponent(p.shots[0]!.id)}`, label: "在分镜页查看" }
     : p.media === "voice" ? null
     : { href: `${base}/frames`, label: "在画面与视频中查看" };

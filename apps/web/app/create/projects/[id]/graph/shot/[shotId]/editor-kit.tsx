@@ -5,7 +5,7 @@
  * - 改动不经过「确定」:每次输入就是一个带旧值的操作,停手约 1 秒自动保存;连续打字并成撤销的一步。
  * - 输入框先在本地记着打到一半的字:不合规(例如台词清空)时不发,在字段下面说明,离开输入框时退回到已存的值。
  * - 字段下方就地显示待处理问题;同一字段在别处也被改了时,并排显示两个值让创作者选(单字段冲突)。
- * - 低频设置是一张列表,一行一项,点开就地修改,一次只展开一项。
+ * - 外壳、低频设置列表和「人物与场景」共用(components/editor-modal)。
  */
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import type { CodexEntityInfo, LocalizationUnitView, ProjectDetail } from "@actiwave/api";
@@ -23,6 +23,7 @@ import {
   type ShotOp,
 } from "@actiwave/canvas-model";
 import { DeskStatus, TranslationRows } from "@/components/edit-language";
+import { ConflictChoice, Section } from "@/components/editor-modal/parts";
 import { MentionInput, MentionTextarea } from "@/components/mention-field";
 import { langName } from "@/lib/localization";
 import type { TranslationDesk } from "@/lib/translation-desk";
@@ -207,28 +208,7 @@ export function showValue(v: unknown): string {
 export function ConflictBox({ conflict, label, format = showValue }: { conflict: SessionConflict; label: string; format?: (v: unknown) => string }) {
   const env = useEditorEnv();
   const mine = conflict.op.op === "set" ? conflict.op.value : undefined;
-  return (
-    <div className="shc-conflict" role="alert">
-      <span className="shc-conflict-tag">「{label}」在别处也改了</span>
-      <p className="shc-conflict-note">另一个标签页或 AI 小秘书改了同一处。别的字段已经自动合并，只有这一处要你选。</p>
-      <div className="shc-conflict-pair">
-        <div>
-          <span className="shc-conflict-who">你这里的</span>
-          <p className="shc-conflict-value">{format(mine)}</p>
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => env.keepMine(conflict.id)}>
-            用这个
-          </button>
-        </div>
-        <div>
-          <span className="shc-conflict-who">别处改成的</span>
-          <p className="shc-conflict-value">{format(conflict.current)}</p>
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => env.dismiss(conflict.id)}>
-            用这个
-          </button>
-        </div>
-      </div>
-    </div>
-  );
+  return <ConflictChoice label={label} mine={format(mine)} theirs={format(conflict.current)} onMine={() => env.keepMine(conflict.id)} onTheirs={() => env.dismiss(conflict.id)} />;
 }
 
 /** 这个字段的待处理问题(台词的问题带台词 id) */
@@ -277,66 +257,6 @@ export function Field({
       <FieldIssues field={field} line={line} />
       {conflict && <ConflictBox conflict={conflict} label={label} format={format} />}
     </div>
-  );
-}
-
-export interface LowRow {
-  key: string;
-  label: string;
-  value: ReactNode;
-  /** 点开后的编辑;缺省 = 只读,不带箭头、点不开 */
-  editor?: ReactNode;
-  /** 有待处理问题 */
-  issue?: boolean;
-  /** 有冲突 */
-  conflict?: boolean;
-}
-
-/** 低频设置:一行一项,点开就地修改,一次只展开一项 */
-export function LowList({ rows, title = "设置" }: { rows: readonly LowRow[]; title?: string }) {
-  const [open, setOpen] = useState<string | null>(null);
-  return (
-    <section className="shc-sec">
-      <h4 className="shc-sec-title">{title}</h4>
-      <ul className="shc-low">
-        {rows.map((r) => {
-          const expanded = open === r.key && r.editor !== undefined;
-          return (
-            <li key={r.key} className={expanded ? "open" : undefined}>
-              {r.editor !== undefined ? (
-                <button type="button" className="shc-low-row" aria-expanded={expanded} onClick={() => setOpen(expanded ? null : r.key)}>
-                  <span className="shc-low-label">{r.label}</span>
-                  <span className="shc-low-value">{r.value}</span>
-                  {(r.issue || r.conflict) && <span className={`shc-low-dot${r.conflict ? " conflict" : ""}`} aria-label={r.conflict ? "有冲突" : "有待处理问题"} />}
-                  <span className="shc-low-chev" aria-hidden>
-                    ›
-                  </span>
-                </button>
-              ) : (
-                <div className="shc-low-row static">
-                  <span className="shc-low-label">{r.label}</span>
-                  <span className="shc-low-value">{r.value}</span>
-                </div>
-              )}
-              {expanded && <div className="shc-low-editor">{r.editor}</div>}
-            </li>
-          );
-        })}
-      </ul>
-    </section>
-  );
-}
-
-/** 中栏的一块 */
-export function Section({ title, aside, children, className }: { title: string; aside?: ReactNode; children: ReactNode; className?: string }) {
-  return (
-    <section className={`shc-sec${className ? ` ${className}` : ""}`}>
-      <div className="shc-sec-head">
-        <h4 className="shc-sec-title">{title}</h4>
-        {aside}
-      </div>
-      {children}
-    </section>
   );
 }
 

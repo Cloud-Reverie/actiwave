@@ -4,7 +4,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef, type ReactNode } from "react";
 import { useCoarsePointer } from "@/lib/form-factor";
 import { useLongPressContextMenu } from "@/lib/long-press";
-import { isCanvasPath, isImmersivePath, projectIdFromPath } from "@/lib/immersive";
+import { hasAssetDock, isCanvasPath, isImmersivePath, projectIdFromPath } from "@/lib/immersive";
 import { AssetDock } from "./asset-dock";
 import { SurfaceProvider } from "./surface";
 import { CreateSidebar } from "@/components/create-sidebar";
@@ -20,7 +20,7 @@ export function CreateShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const mainRef = useRef<HTMLDivElement>(null);
   const coarse = useCoarsePointer();
-  // 触屏长按 = 右键:设定集 / 作品结构 / 剧情画布的右键菜单统一由这里接上(ADR-052)
+  // 触屏长按 = 右键:作品结构 / 剧情画布的右键菜单统一由这里接上(ADR-052)
   const canvasRoute = isCanvasPath(pathname) && !isImmersivePath(pathname);
   useLongPressContextMenu(mainRef, coarse && canvasRoute);
   const workTheme = useWorkTheme(pathname);
@@ -36,8 +36,7 @@ export function CreateShell({ children }: { children: ReactNode }) {
   // 作品页跟主题明暗（ADR-053 修订）：深色主题的作品页用夜色表面
   const surface = workTheme.dark ? "player" : "workbench";
   // 编辑器路由带右侧资产栏(ADR-051);概览页(/create/projects/{id})不带
-  const dockProject =
-    isCanvasPath(pathname) && /\/(codex|graph)(\/|$)/.test(pathname) ? projectIdFromPath(pathname) : null;
+  const dockProject = hasAssetDock(pathname) ? projectIdFromPath(pathname) : null;
   const projectId = projectIdFromPath(pathname);
   const tabProject =
     projectId && projectId !== "new" && !/\/graph\/shot\//.test(pathname) ? projectId : null;
