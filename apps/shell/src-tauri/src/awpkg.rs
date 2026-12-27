@@ -1,4 +1,7 @@
 //! .awpkg v1 读取与 `awpkg` 协议响应(含 HTTP Range)。
+//!
+//! 内容包有两种存放方式:磁盘上的目录(电脑端单作品、移动端作品库下载的作品),
+//! 或安卓单作品安装包里的 assets/content/(ADR-099,直接从安装包里读,不解压到磁盘)。
 
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
@@ -28,9 +31,53 @@ pub struct Manifest {
     pub files: Vec<ManifestFile>,
 }
 
-pub fn read_manifest(dir: &Path) -> Result<Manifest, String> {
-    let text = std::fs::read_to_string(dir.join("manifest.json")).map_err(|e| e.to_string())?;
-    serde_json::from_str(&text).map_err(|e| e.to_string())
+/// 一部作品的内容包(含 manifest.json / bundle.json / data/)放在哪
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Content {
+    Dir(PathBuf),
+    /// 安卓安装包里的 assets/content/
+    #[cfg(target_os = "android")]
+    Apk,
+}
+
+/// 内容包里的一个文件:从 file 的 start 处开始的 len 字节(安装包里的文件是整个 APK 的一段)
+pub struct Entry {
+    file: File,
+    start: u64,
+    len: u64,
+}
+
+impl Content {
+    pub fn open(&self, rel: &Path) -> std::io::Result<Entry> {
+        match self {
+            Content::Dir(dir) => {
+                let file = File::open(dir.join(rel))?;
+                let len = file.metadata()?.len();
+                Ok(Entry { file, start: 0, len })
+            }
+            #[cfg(target_os = "android")]
+            Content::Apk => crate::apk::open(rel).map(|(file, start, len)| Entry { file, start, len }),
+        }
+    }
+
+    pub fn read_text(&self, name: &str) -> Result<String, String> {
+        let mut entry = self.open(Path::new(name)).map_err(|e| e.to_string())?;
+        String::from_utf8(entry.read(0, entry.len).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
+    }
+
+    pub fn manifest(&self) -> Result<Manifest, String> {
+        serde_json::from_str(&self.read_text("manifest.json")?).map_err(|e| e.to_string())
+    }
+}
+
+impl Entry {
+    /// 读文件内 [from, from + size) 这一段
+    fn read(&mut self, from: u64, size: u64) -> std::io::Result<Vec<u8>> {
+        let mut buf = vec![0u8; size as usize];
+        self.file.seek(SeekFrom::Start(self.start + from))?;
+        self.file.read_exact(&mut buf)?;
+        Ok(buf)
+    }
 }
 
 /// 单次响应的最大字节数:视频按 Range 分段取,避免一次读进整个大文件
@@ -57,13 +104,13 @@ fn mime_of(path: &Path) -> &'static str {
 ///   macOS/iOS/Linux: awpkg://localhost/<编码后的 key>
 ///   Windows/Android: http://awpkg.localhost/<编码后的 key>
 /// 两者路径部分都是 "/<编码后的 key>";拒绝 .. 等越界路径。
-fn resolve(dir: &Path, uri_path: &str) -> Option<PathBuf> {
+fn resolve(uri_path: &str) -> Option<PathBuf> {
     let key = percent_decode_str(uri_path.trim_start_matches('/')).decode_utf8().ok()?;
     let rel = Path::new(key.as_ref());
     if rel.components().any(|c| !matches!(c, Component::Normal(_))) {
         return None;
     }
-    Some(dir.join("data").join(rel))
+    Some(Path::new("data").join(rel))
 }
 
 fn plain(status: StatusCode, msg: &str) -> Response<Vec<u8>> {
@@ -93,13 +140,13 @@ fn parse_range(value: &str, len: u64) -> Option<(u64, u64)> {
     (start <= end && start < len).then_some((start, end))
 }
 
-pub fn serve(dir: Option<&Path>, request: &Request<Vec<u8>>) -> Response<Vec<u8>> {
-    let Some(dir) = dir else { return plain(StatusCode::NOT_FOUND, "no work opened") };
-    let Some(path) = resolve(dir, request.uri().path()) else {
+pub fn serve(content: Option<&Content>, request: &Request<Vec<u8>>) -> Response<Vec<u8>> {
+    let Some(content) = content else { return plain(StatusCode::NOT_FOUND, "no work opened") };
+    let Some(path) = resolve(request.uri().path()) else {
         return plain(StatusCode::BAD_REQUEST, "bad path");
     };
-    let Ok(mut file) = File::open(&path) else { return plain(StatusCode::NOT_FOUND, "not found") };
-    let len = file.metadata().map(|m| m.len()).unwrap_or(0);
+    let Ok(mut entry) = content.open(&path) else { return plain(StatusCode::NOT_FOUND, "not found") };
+    let len = entry.len;
     let mime = mime_of(&path);
 
     let range = request.headers().get(header::RANGE).and_then(|v| v.to_str().ok());
@@ -118,10 +165,9 @@ pub fn serve(dir: Option<&Path>, request: &Request<Vec<u8>>) -> Response<Vec<u8>
         None => (StatusCode::OK, 0, len.saturating_sub(1)),
     };
 
-    let mut buf = vec![0u8; if len == 0 { 0 } else { (end - start + 1) as usize }];
-    if file.seek(SeekFrom::Start(start)).is_err() || file.read_exact(&mut buf).is_err() {
+    let Ok(buf) = entry.read(start, if len == 0 { 0 } else { end - start + 1 }) else {
         return plain(StatusCode::INTERNAL_SERVER_ERROR, "read failed");
-    }
+    };
     let mut builder = Response::builder()
         .status(status)
         .header(header::CONTENT_TYPE, mime)
@@ -151,9 +197,40 @@ mod tests {
 
     #[test]
     fn rejects_traversal() {
-        let d = Path::new("/c");
-        assert!(resolve(d, "/..%2Fetc%2Fpasswd").is_none());
-        assert!(resolve(d, "/%2Fabs").is_none());
-        assert_eq!(resolve(d, "/p%2Fa.mp4").unwrap(), Path::new("/c/data/p/a.mp4"));
+        assert!(resolve("/..%2Fetc%2Fpasswd").is_none());
+        assert!(resolve("/%2Fabs").is_none());
+        assert_eq!(resolve("/p%2Fa.mp4").unwrap(), Path::new("data/p/a.mp4"));
+    }
+
+    /// 安装包里的文件是一个大文件中的一段:读的时候要从那一段的起点算,不能读到别的文件里去
+    #[test]
+    fn reads_a_slice_of_a_larger_file() {
+        let path = std::env::temp_dir().join(format!("awpkg-slice-{}", std::process::id()));
+        std::fs::write(&path, b"HEADhello worldTAIL").unwrap();
+        let mut entry = Entry { file: File::open(&path).unwrap(), start: 4, len: 11 };
+        assert_eq!(entry.read(0, 11).unwrap(), b"hello world");
+        assert_eq!(entry.read(6, 5).unwrap(), b"world");
+        std::fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn serves_ranges_from_a_directory() {
+        let dir = std::env::temp_dir().join(format!("awpkg-dir-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("data/p")).unwrap();
+        std::fs::write(dir.join("data/p/a.mp4"), b"0123456789").unwrap();
+        let content = Content::Dir(dir.clone());
+        let get = |range: Option<&str>| {
+            let mut req = Request::builder().uri("http://awpkg.localhost/p%2Fa.mp4");
+            if let Some(r) = range {
+                req = req.header(header::RANGE, r);
+            }
+            serve(Some(&content), &req.body(Vec::new()).unwrap())
+        };
+        assert_eq!(get(None).body(), b"0123456789");
+        let part = get(Some("bytes=2-4"));
+        assert_eq!(part.status(), StatusCode::PARTIAL_CONTENT);
+        assert_eq!(part.body(), b"234");
+        assert_eq!(part.headers()[header::CONTENT_RANGE], "bytes 2-4/10");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

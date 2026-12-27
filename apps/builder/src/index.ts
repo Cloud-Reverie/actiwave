@@ -4,7 +4,7 @@
  *  · 本地(默认):连本机 Postgres + storage,pg-boss 直消费——dev 全链路验证
  *  · 远程(BUILDER_REMOTE_URL):纯出站 HTTP 轮询线上 server 领任务/交产物——
  *    构建机(mac/win/linux)与线上服务解耦,不开端口不连 DB
- * 与 agent(AI 生成域)分治:电脑端导出 = 通用壳(ADR-047,CI 发布)+ 注入作品内容;生产以容器跑在服务器上(ADR-048)。
+ * 与 agent(AI 生成域)分治:应用导出 = 通用壳(ADR-047、ADR-099,CI 发布)+ 注入作品内容;生产以容器跑在服务器上(ADR-048)。
  */
 import { log } from "./log";
 import { hostname } from "node:os";
@@ -13,12 +13,13 @@ import { collectHost, collectProc } from "./heartbeat";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
 import { createDb } from "@actiwave/db/node";
-import { createQueue, exportDesktopAppJob } from "@actiwave/queue";
+import { createQueue, exportAppJob } from "@actiwave/queue";
 import { describeContentGate, waitForContentGate, type ServiceStartState } from "@actiwave/db/content-gate";
 import { createStorage } from "@actiwave/storage";
-import { registerExportDesktopApp } from "./jobs/export-desktop-app";
+import { registerExportApp } from "./jobs/export-app";
 import { runRemoteLoop } from "./remote";
 import { cleanupWorkdirs } from './cleanup';
+import { androidSigningKeyFromEnv, certificateFingerprint } from "./export/android/sign";
 import { checkMacSigningFiles, macSigningFromEnv } from "./export/mac-signing";
 
 // dev 兜底:本地共享 .env 放 apps/server/.env(DATABASE_URL 一处配置);
@@ -35,7 +36,7 @@ function requiredEnv(key: string): string {
   return v;
 }
 
-// 电脑端导出依赖 rcodesign(Mac 包签名)与通用壳(镜像内置,或经 gh 下载);缺失不阻止启动,任务内给出中文失败
+// 应用导出依赖 rcodesign(Mac 包签名)、安卓签名密钥与通用壳(镜像内置,或经 gh 下载);缺失不阻止启动,任务内给出中文失败
 const hasTool = (cmd: string, args: string[]) =>
   new Promise<boolean>((resolve) => {
     const p = spawn(cmd, args, { stdio: "ignore", env: { ...process.env, PATH: `${process.env.PATH ?? ""}:/opt/homebrew/bin:/usr/local/bin` } });
@@ -57,8 +58,14 @@ try {
 } catch (error) {
   log.warn(`[builder] ⚠️ ${String(error instanceof Error ? error.message : error)}`);
 }
+try {
+  const { certificate } = await androidSigningKeyFromEnv();
+  log.info(`[builder] 安卓导出签名证书 SHA-256 ${certificateFingerprint(certificate)}`);
+} catch (error) {
+  log.warn(`[builder] ⚠️ ${error instanceof Error ? error.message : String(error)}`);
+}
 if (!process.env.SHELL_BUNDLED_DIR && !process.env.SHELL_MACOS_APP && !(await hasTool("gh", ["--version"]))) {
-  log.warn("[builder] ⚠️ 未找到 gh CLI 且未内置通用壳:电脑端导出将失败");
+  log.warn("[builder] ⚠️ 未找到 gh CLI 且未内置通用壳:导出将失败");
 }
 
 const remoteUrl = process.env.BUILDER_REMOTE_URL;
@@ -97,7 +104,7 @@ if (remoteUrl) {
 
   await queue.start();
   // v10:未声明的队列 send/消费都不生效;声明在开放之前做,处理函数等开放后再挂
-  await queue.ensure(exportDesktopAppJob);
+  await queue.ensure(exportAppJob);
   let stopping = false;
   // 内容迁移闸门(ADR-079):开放之前不领导出任务,心跳写「等待开放」
   void (async () => {
@@ -111,8 +118,8 @@ if (remoteUrl) {
     });
     if (!opened || stopping) return;
     await setState("open");
-    await registerExportDesktopApp({ db, queue, storage });
-    log.info(`本地模式 · workers 就绪:export.macos-app(Mac / Windows)· storage=${storage.name}`);
+    await registerExportApp({ db, queue, storage });
+    log.info(`本地模式 · workers 就绪:export.macos-app(Mac / Windows / 安卓)· storage=${storage.name}`);
   })().catch((err) => {
     log.error("挂导出处理函数失败,退出", { err: err instanceof Error ? err.message : String(err) });
     process.exit(1);

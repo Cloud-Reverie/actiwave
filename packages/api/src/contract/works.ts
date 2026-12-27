@@ -15,7 +15,7 @@ export const WorkDownloadSchema = z.object({
   target: z.enum(EXPORT_TARGET_VALUES),
   /** 产物下载路径(/api/files 直出) */
   url: z.string(),
-  /** 产物 zip 实际大小(字节;展示下载体积) */
+  /** 产物实际大小(字节;展示下载体积) */
   sizeBytes: z.number().int().nullable(),
   /** 产物对应的发布版本号 */
   version: z.number().int(),

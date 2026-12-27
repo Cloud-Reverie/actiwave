@@ -193,9 +193,15 @@ services:
       APPLE_SIGN_P12_FILE: ${APPLE_SIGN_P12_FILE:-}
       APPLE_SIGN_P12_PASSWORD_FILE: ${APPLE_SIGN_P12_PASSWORD_FILE:-}
       APPLE_NOTARY_API_KEY_FILE: ${APPLE_NOTARY_API_KEY_FILE:-}
+      # 安卓包签名(ADR-099):留空则不能导出安卓版。所有作品共用一把密钥,丢了就没法更新已经装出去的作品。
+      # 文件由 scripts/install-android-signing.sh 生成在宿主 /opt/actiwave/android-signing 并写入 .env
+      ANDROID_SIGN_PEM_FILE: ${ANDROID_SIGN_PEM_FILE:-}
+      # 安卓图标用作品封面,交给工具箱裁(ADR-070、ADR-099)
+      TOOLBOX_URL: ${TOOLBOX_URL:-http://toolbox:8090}
     volumes:
       - storage:/repo/var/storage
       - /opt/actiwave/apple-signing:/run/secrets/apple:ro
+      - /opt/actiwave/android-signing:/run/secrets/android:ro
     healthcheck:
       test:
         - CMD

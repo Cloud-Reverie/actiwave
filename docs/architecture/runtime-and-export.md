@@ -81,30 +81,33 @@ ADR-047。四端共用一套代码，界面就是 `ActiwavePlayer`：
 
 服务端 `ProjectsService.assemblePlayBundle`：全量校验 → 解析设定卡槽位 URL → 每拍取最新一段生成好的视频，没有视频的拍带首帧 `frameUrl`（播放器整幅显示首帧、不叠立绘，ADR-094）→ 选角卡解析 → 封面（`coverAssetId` 优先，否则首个场景定场图）→ 作品主题（`normalizeTheme` 归一）、回廊设置、编辑器排布与分镜首帧缩略图（可选字段，ADR-053）。草稿试玩实时组装；发布时组装结果写入 `c_project_versions`（同时保存可编辑源快照与文件清单，见 [protocols/publication.md](../protocols/publication.md)）。
 
-## 导出（电脑端独立应用）
+## 导出（每部作品一个独立应用）
 
-ADR-034 构建域 + ADR-047 通用壳。
+ADR-034 构建域 + ADR-047 通用壳 + ADR-099 安卓。
 
 ```
-创作端发布页「导出 Mac 应用」/「导出 Windows 应用」
-  → server 写 c_export_jobs(target) + 入队 export.macos-app(Mac 与 Windows 共用此队列名)（同一事务）
+创作端发布页「更多设置 → 导出应用」：导出 Mac 版 / Windows 版 / 安卓版
+  → server 写 c_export_jobs(target) + 入队 export.macos-app(三个平台共用此队列名)（同一事务）
   → builder 容器（本地模式，ADR-048）消费队列，带租约与心跳
   → 从共享存储读指定发布版本的 bundle 与文件，逐个核对 SHA-256 → 组 .awpkg 内容包
   → 取镜像内置的通用壳（构建镜像时从 GitHub Release shell-v<版本> 下载）→ 注入内容
       Mac：复制 .app → Resources/content → 改 Info.plist 名称与 Bundle ID → rcodesign 签名（默认 ad-hoc；配了 Developer ID 则签名 + 公证 + 装订，ADR-069）→ zip（.app.zip）
       Windows：<作品名>/<作品名>.exe（改写版本信息里的名称）+ content/ 便携目录 → zip（.windows.zip）
+      安卓：换清单（包名、名字、版本号、横屏、图标）→ content/ 不压缩放进 assets/ → 工具箱裁的封面换掉占位图标 → 对齐、v2 签名（.apk，ADR-099）
   → 产物写入共享存储 → 消费端「下载 App」对应平台点亮
 （远程模式：外部机器轮询 /api/builder/tasks/next 领取、POST /api/builder/tasks/result 交付，打包代码相同）
 ```
 
 - 每部作品不重新编译，打包耗时约 1 秒（不含下载资产与上传）。
-- 每个作品每个目标同时只有一个进行中任务（`c_export_jobs_one_active` 唯一索引在 `(project_id, target)` 上），Mac 与 Windows 可并行。
-- 通用壳由 `.github/workflows/shell-release.yml` 手动构建发布：macOS 为 universal（Apple 芯片 + Intel），Windows 为 x64 exe。只有 `apps/shell` 改动时需要重新发布；版本号取 `apps/shell/src-tauri/tauri.conf.json`。macOS 默认在自托管 runner（标签 `shell-mac`）上构建，那台机器离线时运行时选 `mac_runner=github-hosted`；`publish` 关掉时只构建不发布，产物留在本次运行里。
+- 每个作品每个目标同时只有一个进行中任务（`c_export_jobs_one_active` 唯一索引在 `(project_id, target)` 上），几个平台可并行。
+- 通用壳由 `.github/workflows/shell-release.yml` 手动构建发布：macOS 为 universal（Apple 芯片 + Intel），Windows 为 x64 exe，安卓为未签名的 APK（arm64 + armv7，在 GitHub 的 Linux 机器上编，发布前出一个样品包用官方工具验签名和对齐）。只有 `apps/shell` 改动时需要重新发布；版本号取 `apps/shell/src-tauri/tauri.conf.json`。macOS 默认在自托管 runner（标签 `shell-mac`）上构建，那台机器离线时运行时选 `mac_runner=github-hosted`；`publish` 关掉时只构建不发布，产物留在本次运行里。
 - `.awpkg`：`content/{manifest.json, bundle.json, data/{key}}`，bundle 内 `/api/files/{key}` 全部改写为 `awpkg://{key}`，manifest 带 sha256 与大小。
 - 构建机鉴权：`BUILDER_TOKEN`；远程模式环境变量 `BUILDER_REMOTE_URL`、`BUILDER_UPLOAD_URL`；通用壳相关见 [operations/deploy.md](../operations/deploy.md) 的"构建机"。
+
+- 安卓单作品 App 从安装包里直接读内容：`src-tauri/src/apk.rs` 向 AssetManager 要文件描述符和偏移，要求 `assets/content/` 里的文件不压缩。`MainActivity` 见到 `assets/content/manifest.json` 就按游戏的样子显示（全屏、常亮），返回键由 `App.tsx` 转成播放器的 `GoBack`。
 
 ### 已知问题
 
 - Mac 默认 ad-hoc 签名：浏览器下载后 macOS 15 起提示「已损坏，无法打开」，右键打开与「仍要打开」都无效，只能清除隔离属性（下载弹层有步骤）。builder 已支持 Developer ID 签名 + 公证（ADR-069），配好三个证书文件即启用。Windows 未签名，SmartScreen 会提示，正式分发需 Windows 代码签名。
-- 所有单作品 App 共用编译时的标识 `ai.actiwave.player` 作为应用数据目录（存档按作品 id 区分，互不覆盖）。
-- Windows 包的 exe 版本信息（FileDescription、ProductName、InternalName、OriginalFilename）由 builder 用 `resedit` 改成作品名（纯 JS，Linux 上即可跑），任务管理器、任务栏与文件属性里显示作品名；公司名与版本号保留通用壳的。两端图标仍是通用壳的图标。接入 Windows 代码签名后，签名必须放在改写之后。
+- 电脑端所有单作品 App 共用编译时的标识 `ai.actiwave.player` 作为应用数据目录（存档按作品 id 区分，互不覆盖）。
+- Windows 包的 exe 版本信息（FileDescription、ProductName、InternalName、OriginalFilename）由 builder 用 `resedit` 改成作品名（纯 JS，Linux 上即可跑），任务管理器、任务栏与文件属性里显示作品名；公司名与版本号保留通用壳的。电脑端两个平台的图标仍是通用壳的图标，安卓用作品封面。接入 Windows 代码签名后，签名必须放在改写之后。

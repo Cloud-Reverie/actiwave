@@ -358,6 +358,7 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
     if (redrawn) setView(viewOf(redrawn.commands));
   }, [bundle, drawnAs, state]);
 
+  const leaveGallery = useCallback(() => setScreen(galleryFrom.current === "gallery" ? "title" : galleryFrom.current), []);
   const openGallery = useCallback(() => {
     galleryFrom.current = screen === "gallery" ? galleryFrom.current : screen;
     if (screen !== "gallery") emit([{ type: "gallery" }]);
@@ -565,12 +566,31 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
     if (audioRef.current) audioRef.current.volume = prefs.bgmVolume * (voiceActive ? 0.25 : 1);
   }, [voiceActive, prefs.bgmVolume]);
 
-  // Esc 打开 / 关闭设置(A8)
+  /** 手机返回键（ADR-099）：上面没有浮层要关时，这一页该退到哪 */
+  const goBack = useRef<() => void>(() => undefined);
+  goBack.current = () => {
+    if (settingsOpen) setSettingsOpen(false);
+    else if (screen === "title") onExit?.();
+    else if (screen === "gallery") leaveGallery();
+    else if (rewatch) endRewatch();
+    else if (screen === "game" && onExit) setExitAsk(true);
+    else setScreen("title");
+  };
+  // Esc 打开 / 关闭设置(A8);返回键先当一次 Esc 发出去,让最上面的浮层自己关(它们截住 Esc),没人截住才轮到 goBack
   useEffect(() => {
+    let back = false;
     const onKey = (e: KeyboardEvent) => {
+      if (e.key === "GoBack") {
+        e.preventDefault();
+        back = true;
+        document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+        back = false;
+        return;
+      }
       if (e.key !== "Escape") return;
       e.preventDefault();
-      setSettingsOpen((o) => !o);
+      if (back) goBack.current();
+      else setSettingsOpen((o) => !o);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -635,7 +655,7 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
       current={state ? { storylineId: state.storylineId, shotId: state.phase === "route" ? undefined : (state.position?.shot ?? state.endingShot), run: state.run } : playing?.run ? { run: playing.run } : undefined}
       canContinue={Boolean((state && state.phase !== "ended" && state.phase !== "select_storyline") || hasSave)}
       portrait={portrait}
-      onBack={() => setScreen(galleryFrom.current === "gallery" ? "title" : galleryFrom.current)}
+      onBack={leaveGallery}
       onContinue={continueFromGallery}
       onRewatch={rewatchShot}
       onReplay={replayFrom}

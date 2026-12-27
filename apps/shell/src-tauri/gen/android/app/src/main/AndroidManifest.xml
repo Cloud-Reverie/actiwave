@@ -10,6 +10,11 @@
         android:label="@string/app_name"
         android:theme="@style/Theme.actiwave_player"
         android:usesCleartextTraffic="${usesCleartextTraffic}">
+        <!-- 单作品安装包的图标(ADR-099):builder 从这里取资源编号,把 application 的图标改指它。作品库不用 -->
+        <meta-data
+            android:name="ai.actiwave.work_icon"
+            android:resource="@mipmap/work_icon" />
+
         <activity
             android:screenOrientation="sensorPortrait"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"

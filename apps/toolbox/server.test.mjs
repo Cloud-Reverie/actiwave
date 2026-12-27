@@ -40,3 +40,35 @@ test("截出首帧 JPEG", { skip: !hasFfmpeg && "本机没有 ffmpeg" }, async (
     server.close();
   }
 });
+
+test("图片裁成方形 PNG,留边的一圈也有画面", { skip: !hasFfmpeg && "本机没有 ffmpeg" }, async () => {
+  const root = mkdtempSync(join(tmpdir(), "toolbox-"));
+  mkdirSync(join(root, "p"));
+  // 横图:左右各四分之一是蓝,中间一半是红。居中裁方形只该剩红的
+  const r = spawnSync("ffmpeg", ["-loglevel", "error", "-f", "lavfi", "-i", "color=blue:s=1600x800:d=0.04",
+    "-vf", "drawbox=x=400:y=0:w=800:h=800:color=red:t=fill", "-frames:v", "1", join(root, "p/cover.png")]);
+  assert.equal(r.status, 0, r.stderr?.toString());
+  const server = createApp({ root }).listen(0);
+  try {
+    const base = `http://127.0.0.1:${server.address().port}/ffmpeg/square`;
+    const pixels = async (query, size) => {
+      const res = await fetch(`${base}?key=p/cover.png&${query}`);
+      assert.equal(res.status, 200);
+      assert.equal(res.headers.get("content-type"), "image/png");
+      const png = Buffer.from(await res.arrayBuffer());
+      const raw = spawnSync("ffmpeg", ["-loglevel", "error", "-f", "png_pipe", "-i", "pipe:0", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"], { input: png }).stdout;
+      assert.equal(raw.length, size * size * 3);
+      return (x, y) => [...raw.subarray((y * size + x) * 3, (y * size + x) * 3 + 3)];
+    };
+    const plain = await pixels("size=192", 192);
+    for (const [x, y] of [[3, 3], [188, 188], [96, 96]]) assert.ok(plain(x, y)[0] > 200 && plain(x, y)[2] < 60, `${plain(x, y)}`);
+    const layer = await pixels("size=432&inset=72", 432);
+    assert.ok(layer(80, 216)[0] > 200, "露出的方形是红的");
+    assert.ok(layer(20, 216)[2] > 200, "左边一圈接着画封面原来的内容");
+    assert.ok(layer(216, 10)[0] > 150, "上边一圈是模糊版,不是黑的");
+    for (const bad of ["size=0", "size=5000", "size=100&inset=50", "size=abc"]) assert.equal((await fetch(`${base}?key=p/cover.png&${bad}`)).status, 400, bad);
+    assert.equal((await fetch(`${base}?key=p/a.mp4&size=100`)).status, 400);
+  } finally {
+    server.close();
+  }
+});

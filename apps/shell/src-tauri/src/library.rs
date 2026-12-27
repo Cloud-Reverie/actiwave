@@ -18,7 +18,7 @@ use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-use crate::awpkg::{read_manifest, Manifest, ManifestFile};
+use crate::awpkg::{Content, Manifest, ManifestFile};
 use crate::CurrentContent;
 
 const FILES_PREFIX: &str = "/api/files/";
@@ -56,7 +56,7 @@ pub fn list_local(app: AppHandle) -> Result<Vec<LocalWork>, String> {
     let mut out = Vec::new();
     for entry in std::fs::read_dir(works_dir(&app)?).map_err(|e| e.to_string())?.flatten() {
         let content = entry.path().join("content");
-        if let Ok(m) = read_manifest(&content) {
+        if let Ok(m) = Content::Dir(content).manifest() {
             out.push(LocalWork {
                 id: entry.file_name().to_string_lossy().into_owned(),
                 title: m.title,
@@ -295,7 +295,7 @@ pub fn delete_work(app: AppHandle, current: State<CurrentContent>, id: String) -
     let root = works_dir(&app)?.join(&id);
     {
         let mut cur = current.0.lock().unwrap();
-        if cur.as_ref().is_some_and(|p| p.starts_with(&root)) {
+        if matches!(cur.as_ref(), Some(Content::Dir(p)) if p.starts_with(&root)) {
             *cur = None;
         }
     }
@@ -311,8 +311,8 @@ pub fn open_work(app: AppHandle, current: State<CurrentContent>, id: String) -> 
     if !valid_id(&id) {
         return Err("非法作品 id".into());
     }
-    let dir = works_dir(&app)?.join(&id).join("content");
-    read_manifest(&dir)?;
-    *current.0.lock().unwrap() = Some(dir);
+    let content = Content::Dir(works_dir(&app)?.join(&id).join("content"));
+    content.manifest()?;
+    *current.0.lock().unwrap() = Some(content);
     Ok(())
 }

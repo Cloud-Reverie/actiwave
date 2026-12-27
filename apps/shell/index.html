@@ -13,6 +13,14 @@
   </head>
   <body>
     <div id="root"></div>
+    <!-- 安卓单作品(ADR-099)用手机自带的 WebView:太旧时下面的模块脚本整个不执行,只剩黑屏。先探一句构建目标(es2022)里最新的语法,不支持就说明白 -->
+    <script>
+      try { new Function("class A{static{}}"); } catch (e) {
+        document.getElementById("root").innerHTML =
+          '<p style="padding:15vh 10vw;line-height:1.8">手机的系统浏览器组件版本太旧，打不开这部作品。请在应用商店更新「Android System WebView」或 Chrome，再重新打开。<br>' +
+          'The system WebView on this device is too old to run this app. Please update Android System WebView or Chrome, then open it again.</p>';
+      }
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

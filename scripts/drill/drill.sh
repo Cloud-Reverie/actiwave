@@ -10,7 +10,7 @@
 #   drill.sh release <40位提交号>        把 archives/<提交号>.tar.gz(git archive)解成 releases/<短号>/{pristine,src},src 按演练改名
 #   drill.sh install <短号>              用这份源码装演练的两条命令(相当于她在生产上做的重装)
 #   drill.sh images-from-prod <短号>     生产正在运行的这一版镜像打上演练的标签,存成 releases/<短号>/images.tar.gz
-#   drill.sh shell-assets <短号> <目录>  目录里没有通用壳的两个 zip 时,从生产 builder 镜像里取出来重新打包
+#   drill.sh shell-assets <短号> <目录>  目录里没有通用壳的发布包时,从生产 builder 镜像里取出来重新打包
 #   drill.sh images-build <短号> <目录>  用 pristine 源码和目录里的通用壳 zip 构建四个镜像,存成 images.tar.gz(和 Deploy 一样两种标签)
 #   drill.sh db-restore [快照目录]       演练库和演练存储卷换成生产备份(默认最新一份)的副本;停掉演练的应用服务
 #   drill.sh reset <上线前的短号>        回到「重装之后、平常 Deploy 之前」:清掉上线记录、正在运行的这一版、演练标签,再 db-restore
@@ -252,6 +252,7 @@ cmd_shell_assets() {
   cid=$(docker create --name actiwave-drill-shellcopy --label actiwave.drill=1 "actiwave-prod-builder:latest")
   docker cp "$cid:/opt/actiwave-shell/macos-app" "$tmp/macos-app"
   docker cp "$cid:/opt/actiwave-shell/windows-app" "$tmp/windows-app"
+  docker cp "$cid:/opt/actiwave-shell/android-app/actiwave-shell-android.apk" "$out/"
   docker rm "$cid" >/dev/null
   python3 -I - "$tmp/macos-app" "$out/actiwave-shell-macos-universal.zip" "$tmp/windows-app" "$out/actiwave-shell-windows-x64.zip" <<'PY'
 import os, stat, sys, zipfile
@@ -279,11 +280,11 @@ PY
 }
 
 cmd_images_build() {
-  local rel short=$1 assets=${2:?用法:drill.sh images-build <短号> <通用壳 zip 所在目录>} svc start log prev=()
+  local rel short=$1 assets=${2:?用法:drill.sh images-build <短号> <通用壳发布包所在目录>} svc start log prev=()
   rel=$(rel_dir "$short")
-  [[ -f "$assets/actiwave-shell-macos-universal.zip" && -f "$assets/actiwave-shell-windows-x64.zip" ]] || die "$assets 里缺通用壳的两个 zip"
+  [[ -f "$assets/actiwave-shell-macos-universal.zip" && -f "$assets/actiwave-shell-windows-x64.zip" && -f "$assets/actiwave-shell-android.apk" ]] || die "$assets 里缺通用壳的发布包(两个 zip、一个 apk)"
   install -d "$rel/pristine/apps/builder/shell-assets"
-  cp "$assets"/actiwave-shell-*.zip "$rel/pristine/apps/builder/shell-assets/"
+  cp "$assets"/actiwave-shell-* "$rel/pristine/apps/builder/shell-assets/"
   log="$LOGS/build-$short-$(date -u +%Y%m%dT%H%M%SZ).log"
   for svc in server agent web builder; do
     step "构建 $svc(日志 $log)"

@@ -213,12 +213,15 @@ drill.sh report; drill.sh status
 
 生产中 builder 是 compose 服务，随 Deploy 一起升级，无需单独运维。镜像构建前需要当前版本的通用壳：Deploy 工作流与 `deploy.sh` 会用 `gh release download shell-v<版本>` 下载到 `apps/builder/shell-assets/`（不进 git；`deploy.sh` 要求本机已登录 gh）。壳里的播放器是发布时编译进去的：改了 `apps/shell`，或改了它依赖的播放器包（`runtime-core`、`runtime-react`、`theme`、`dsl` 等）里面向玩家的行为，都要先提升 `tauri.conf.json` 与 `Cargo.toml` 的版本号、在 Actions 运行 **Shell Release**，再部署，然后重新导出已导出的作品（P-94）。Shell Release 的 macOS 任务默认排给自托管 runner（标签 `shell-mac`），那台机器要开着、联网；离线时任务会一直排队，取消后选 `mac_runner=github-hosted` 重跑。顺序是升版本号、重新构建（`pnpm build` 或 `pnpm --filter @actiwave/shell build`，版本号会编进壳前端产物）、再运行 `pnpm shell:stamp` 写入盖章，CI 的 `pnpm check:shell` 会检查进壳的代码变了而盖章没更新的情况。
 
-发壳之后要用新壳在 Mac、Windows 各导出一部带新功能的作品验收（发布页「导出 Mac 应用」「导出 Windows 应用」，产物在 `/api/files/<作品>/exports/…`，私有作品也能导出）：
+发壳之后要用新壳在 Mac、Windows、安卓各导出一部带新功能的作品验收（发布页「更多设置 → 导出应用」，产物在 `/api/files/<作品>/exports/…`，私有作品也能导出）：
 
 - **Mac**：下载 `.app.zip`，`ditto -x -k` 解开后直接打开（curl 下载不带隔离属性，不会被拦；玩家用浏览器下载会带隔离属性，ad-hoc 包会被提示「已损坏」，见 ADR-069。验收是否能直接双击打开时要用浏览器下载）。先核对 `Contents/Resources/content`：清单里每个文件都在、SHA-256 一致、`bundle.json` 里没有残留的 `/api/files` 或 http 地址。再实际玩一遍。用电脑操控点 App 时，App 窗口要和当前桌面在同一个空间：用户在全屏应用里时，后台空间的 WKWebView 不重绘，截图停在旧画面，点击也不可靠。
 - **Windows**：在 Actions 运行 **Shell (Windows)**，`mode=export`，`export_url` 填 `.windows.zip` 的完整地址，`character` 填主角名，`route` 填依次要点的选项文字片段（逗号分隔）。工作流会先自检媒体，再用 `apps/shell/scripts/play-check.ps1` 经 UI Automation 按按钮名字从标题页玩到结局，看回响、从「去关键选择处」重走一遍，再看结局后的结算与剧情回廊；窗口截图与 `report.json` 在产物 `windows-export-check` 里（约 15 MB）。GitHub 的 Windows 机是英文系统，界面会是英文；没有显卡，视频走软件解码。导出 App 不能用 CDP 远程调试（P-112）。
+- **安卓**：发壳时已经用官方工具验过签名、对齐和清单。真机上装 `.apk`，看桌面图标是不是封面、名字对不对，再玩到有视频和配音的地方，按返回键看浮层一层层关、标题页退出。换新版本验收：重新发布、重新导出，盖着装上去，存档要还在。没有真机时用模拟器（x86-64 的模拟器要自己编一个带 `x86_64` 的壳，本机用 `SHELL_ANDROID_APK` 指给 builder）。
 
 Mac 正式签名与公证（ADR-069，可选）：给 builder 配三个环境变量，值是容器内的文件路径——`APPLE_SIGN_P12_FILE`（Developer ID Application 证书 .p12）、`APPLE_SIGN_P12_PASSWORD_FILE`（.p12 密码，单行文本）、`APPLE_NOTARY_API_KEY_FILE`（App Store Connect API 密钥，用 `rcodesign encode-app-store-connect-api-key -o key.json <issuer-id> <key-id> <AuthKey_xxx.p8>` 生成）。安装用 `scripts/install-apple-signing.sh`：把 .p12 与 `AuthKey_XXXXXXXXXX.p8` scp 到服务器，root 运行 `bash /opt/actiwave/src/scripts/install-apple-signing.sh <证书.p12> <AuthKey.p8>`，按提示输入 .p12 密码、Issuer ID、Key ID。脚本校验证书是 Developer ID Application，在 `/opt/actiwave/apple-signing`（仅 root 可读，compose 以只读卷挂到 builder 的 `/run/secrets/apple`）生成三个文件，写入 `.env`，重建 builder，不打印任何密钥。先部署含这项改动的版本再运行。三个都不配为 ad-hoc；只配一部分时 builder 启动告警、Mac 导出失败。builder 启动日志会写明当前是哪种签名。
+
+安卓签名（ADR-099，导出安卓版必须先配）：部署含这项改动的版本之后，root 运行一次 `bash /opt/actiwave/src/scripts/install-android-signing.sh`。脚本在 `/opt/actiwave/android-signing/signing.pem`（仅 root 可读，compose 以只读卷挂到 builder 的 `/run/secrets/android`）生成私钥和证书，写入 `.env` 的 `ANDROID_SIGN_PEM_FILE`，重建 builder，不打印私钥，最后给出证书指纹。**生成以后马上把这个文件存进密码库**：所有作品共用它，丢了就再也不能更新已经装出去的安卓作品。换服务器时先把备份传上去，运行 `install-android-signing.sh <备份的 PEM>` 恢复，不要生成新的。脚本不会覆盖已有的密钥。builder 启动日志会写明证书指纹；没配时启动告警、安卓版导出失败，其他平台不受影响。
 
 远程模式（备用，例如需要在 macOS 上完成的步骤）：
 
@@ -227,4 +230,4 @@ cd code/apps/builder && pnpm build
 BUILDER_REMOTE_URL=https://actiwave.ai BUILDER_TOKEN=<生产值> node dist/index.js
 ```
 
-远程模式需要 `rcodesign`（或 `RCODESIGN_BIN` 指向它）与已登录的 `gh`（下载通用壳，缓存到 `~/.cache/actiwave-shell`；可用 `SHELL_VERSION`、`SHELL_RELEASE_REPO`、`SHELL_CACHE_DIR` 覆盖，调试时 `SHELL_MACOS_APP` / `SHELL_WINDOWS_EXE` 直接指定本地壳）。不要和容器 builder 混用不同版本。
+远程模式需要 `rcodesign`（或 `RCODESIGN_BIN` 指向它）与已登录的 `gh`（下载通用壳，缓存到 `~/.cache/actiwave-shell`；可用 `SHELL_VERSION`、`SHELL_RELEASE_REPO`、`SHELL_CACHE_DIR` 覆盖，调试时 `SHELL_MACOS_APP` / `SHELL_WINDOWS_EXE` / `SHELL_ANDROID_APK` 直接指定本地壳；安卓版还要 `ANDROID_SIGN_PEM_FILE` 和能读到同一份存储的 `TOOLBOX_URL`）。不要和容器 builder 混用不同版本。

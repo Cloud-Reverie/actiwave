@@ -77,7 +77,7 @@ export async function rewriteExeVersionInfo(path: string, name: string): Promise
 
 export async function packageDesktop(
   target: DesktopTarget,
-  input: { contentDir: string; title: string; projectId: string; workdir: string; zipPath: string },
+  input: { contentDir: string; title: string; projectId: string; workdir: string; outPath: string },
 ): Promise<void> {
   const shell = await resolveShell(target);
   const name = safeName(input.title);
@@ -96,7 +96,7 @@ export async function packageDesktop(
     for (const args of macSignCommands(macSigningFromEnv(), appDir)) {
       await run(process.env.RCODESIGN_BIN ?? "rcodesign", args, input.workdir);
     }
-    await zipDirectory(appDir, appName, input.zipPath);
+    await zipDirectory(appDir, appName, input.outPath);
     return;
   }
   const dir = join(input.workdir, "pkg", name);
@@ -105,10 +105,5 @@ export async function packageDesktop(
   await cp(shell, exePath);
   await rewriteExeVersionInfo(exePath, name);
   await cp(input.contentDir, join(dir, "content"), { recursive: true });
-  await zipDirectory(dir, name, input.zipPath);
-}
-
-/** 产物存储键后缀:Mac 保持 .app.zip(与旧链接一致),Windows 为 .windows.zip */
-export function artifactSuffix(target: DesktopTarget): string {
-  return target === "macos-app" ? ".app.zip" : ".windows.zip";
+  await zipDirectory(dir, name, input.outPath);
 }

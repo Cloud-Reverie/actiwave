@@ -47,7 +47,7 @@ export function MoreSettings({
       <button type="button" className="publish-more-head" aria-expanded={open} aria-controls={panel} onClick={() => setOpen((v) => !v)}>
         <span>
           <b>更多设置</b>
-          {!open && <small>语言和翻译、标题图、播放器主题、剧情回廊、允许别人改编、电脑版应用</small>}
+          {!open && <small>语言和翻译、标题图、播放器主题、剧情回廊、允许别人改编、导出应用</small>}
         </span>
         <IconChevronDown size={16} aria-hidden />
       </button>
@@ -97,9 +97,9 @@ export function MoreSettings({
         </Row>
         <Row
           icon={<IconDownload size={18} />}
-          title="电脑版应用"
-          text={project.publishedVersion ? "把最新发布的一版导成 Mac 或 Windows 应用。" : "先发布一版，再导出 Mac 或 Windows 应用。"}
-          below={more === "export" && <ExportSection id={id} />}
+          title="导出应用"
+          text={project.publishedVersion ? "把最新发布的一版导成 Mac、Windows 或安卓应用。" : "先发布一版，再导出 Mac、Windows 或安卓应用。"}
+          below={more === "export" && <ExportSection id={id} title={project.title} />}
         >
           <button type="button" className="btn btn-secondary btn-sm" disabled={!project.publishedVersion} aria-expanded={more === "export"} onClick={() => toggle("export")}>
             {more === "export" ? "收起" : "导出"}

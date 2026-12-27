@@ -3,20 +3,19 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { and, eq } from "drizzle-orm";
-import { cExportJobs, cProjectVersions } from "@actiwave/db";
+import { EXPORT_ARTIFACT_SUFFIX, cExportJobs, cProjectVersions } from "@actiwave/db";
 import { claimExport, finishExport, heartbeatExport } from "@actiwave/db/jobs";
 import type { ActiwaveDb } from "@actiwave/db/node";
-import { exportDesktopAppJob, type QueueAdapter } from "@actiwave/queue";
+import { exportAppJob, type QueueAdapter } from "@actiwave/queue";
 import type { StorageAdapter } from "@actiwave/storage";
 import { assembleContent } from "../export/content";
-import { artifactSuffix, packageDesktop } from "../export/package-desktop";
-import type { DesktopTarget } from "../export/shell";
+import { packageApp } from "../export/package-app";
 import { log } from "../log";
 
 /**
- * 本地模式的电脑端导出(ADR-034 构建域 + ADR-047 壳层):
- * 发布快照 → content/ → 通用壳注入(Mac .app / Windows 便携目录)→ zip → storage。
- * 远程模式见 export-desktop-app-remote.ts,打包逻辑共用。
+ * 本地模式的应用导出(ADR-034 构建域 + ADR-047 壳层):
+ * 发布快照 → content/ → 通用壳注入(Mac .app / Windows 便携目录 / 安卓 APK)→ storage。
+ * 远程模式见 export-app-remote.ts,打包逻辑共用。
  */
 
 interface Ctx {
@@ -26,8 +25,8 @@ interface Ctx {
 }
 
 /** 只挂处理函数:队列声明(ensure)在入口里、等内容迁移开放之前做(ADR-079) */
-export async function registerExportDesktopApp(ctx: Ctx): Promise<void> {
-  await ctx.queue.on(exportDesktopAppJob, async ({ jobId }) => {
+export async function registerExportApp(ctx: Ctx): Promise<void> {
+  await ctx.queue.on(exportAppJob, async ({ jobId }) => {
     const claimed = await claimExport(ctx.db, jobId);
     if (!claimed) return;
     const token = claimed.leaseToken!;
@@ -60,7 +59,7 @@ async function runJob(ctx: Ctx, jobId: string, token: string): Promise<void> {
   if (row.job.status !== "pending" && row.job.status !== "running") {
     throw new Error(`导出任务状态异常:${row.job.status},仅 pending/running 可执行`);
   }
-  const target = row.job.target as DesktopTarget;
+  const { target } = row.job;
   log.info(`导出开始 ${row.job.projectId} v${row.job.version} → ${target}`);
 
   const workdir = await mkdtemp(join(tmpdir(), "aw-export-"));
@@ -77,20 +76,20 @@ async function runJob(ctx: Ctx, jobId: string, token: string): Promise<void> {
       title,
       open: (key) => storage.readStream(key),
     });
-    const zipPath = join(workdir, "artifact.zip");
-    await packageDesktop(target, { contentDir, title, projectId: row.job.projectId, workdir, zipPath });
+    const outPath = join(workdir, `artifact${EXPORT_ARTIFACT_SUFFIX[target]}`);
+    await packageApp(target, { contentDir, bundle, title, projectId: row.job.projectId, version: row.job.version, workdir, outPath });
 
-    const storageKey = `${row.job.projectId}/exports/${jobId}/${token}${artifactSuffix(target)}`;
-    const zip = await storage.putStream(storageKey, createReadStream(zipPath));
+    const storageKey = `${row.job.projectId}/exports/${jobId}/${token}${EXPORT_ARTIFACT_SUFFIX[target]}`;
+    const file = await storage.putStream(storageKey, createReadStream(outPath));
     const finished = await finishExport(db, jobId, token, {
       status: "done",
       storageKey,
-      file: zip,
+      file,
       fileCount,
-      totalBytes: zip.size, // 产物大小(不是资产合计)
+      totalBytes: file.size, // 产物大小(不是资产合计)
     });
     if (!finished) throw new Error("构建租约已失效,产物未采纳");
-    log.info(`导出完成: ${fileCount} 个资产, zip ${(zip.size / 1048576).toFixed(1)}MB → ${storageKey}`, { jobId, target });
+    log.info(`导出完成: ${fileCount} 个资产, 产物 ${(file.size / 1048576).toFixed(1)}MB → ${storageKey}`, { jobId, target });
   } finally {
     await rm(workdir, { recursive: true, force: true }).catch(() => undefined);
   }
