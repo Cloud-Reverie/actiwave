@@ -1,6 +1,6 @@
 name: Shell Release
 
-# 发布电脑端通用壳(ADR-047):每部作品的 App = 通用壳 + 注入 content/,builder 按版本下载这里的产物。
+# 发布通用壳(电脑端 ADR-047,安卓 ADR-099):每部作品的 App = 通用壳 + 注入 content/,builder 按版本下载这里的产物。
 # 只有 apps/shell 改动时才需要重新发布;版本号取 apps/shell/src-tauri/tauri.conf.json 的 version。
 # macOS 默认在自托管 runner(标签 shell-mac)上构建,省下 GitHub 托管 Mac 的费用;那台机器离线时选 github-hosted。
 on:
@@ -36,6 +36,10 @@ jobs:
           - target: windows
             runner: '"windows-latest"'
             asset: actiwave-shell-windows-x64.zip
+          # 安卓的编译工具只有 x86-64 的 Linux 版,自托管的 Linux 机器是 ARM,用不了
+          - target: android
+            runner: '"ubuntu-latest"'
+            asset: actiwave-shell-android.apk
     runs-on: ${{ fromJSON(matrix.runner) }}
     timeout-minutes: 45
     steps:
@@ -59,7 +63,7 @@ jobs:
           done
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+          targets: ${{ matrix.target == 'macos' && 'aarch64-apple-darwin,x86_64-apple-darwin' || matrix.target == 'android' && 'aarch64-linux-android,armv7-linux-androideabi' || '' }}
       - uses: Swatinem/rust-cache@v2
         if: runner.environment == 'github-hosted'
         with:
@@ -90,6 +94,23 @@ jobs:
           Copy-Item src-tauri/target/release/actiwave-player.exe $dir
           Compress-Archive -Path "$dir/*" -DestinationPath "$env:GITHUB_WORKSPACE/${{ matrix.asset }}"
 
+      # 未签名、没有内容的 APK:64 位和 32 位 ARM 都带上。签名在每次导出时做,密钥只在服务器上
+      - name: 构建安卓通用壳(apk)
+        if: matrix.target == 'android'
+        working-directory: apps/shell
+        run: |
+          export NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          pnpm tauri android build --apk --target aarch64 armv7
+          cp src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk "$GITHUB_WORKSPACE/${{ matrix.asset }}"
+
+      # 出包和签名是自己写的(不带 Java):每个新壳都拿它做一个样品包,用安卓官方工具验一遍
+      - name: 用新壳出一个样品包,验签名、对齐和清单
+        if: matrix.target == 'android'
+        run: |
+          pnpm install --frozen-lockfile --filter "@actiwave/builder..."
+          pnpm --filter "@actiwave/builder^..." run build
+          apps/builder/scripts/check-android-shell.sh "${{ matrix.asset }}"
+
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.asset }}
@@ -116,5 +137,5 @@ jobs:
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" assets/* --clobber
           else
-            gh release create "$tag" assets/* --title "Shell $version" --notes "电脑端通用壳 $version(commit $GITHUB_SHA)。builder 按版本下载,注入作品内容后出包。"
+            gh release create "$tag" assets/* --title "Shell $version" --notes "通用壳 $version(commit $GITHUB_SHA)。builder 按版本下载,注入作品内容后出包。"
           fi
