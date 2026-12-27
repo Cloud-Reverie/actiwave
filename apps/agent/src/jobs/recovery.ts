@@ -4,7 +4,7 @@ import { cAssets, cExportJobs, cGenerationExecutions } from '@actiwave/db';
 import { dispatchGeneration, ensureGenerationExecutions, GENERATION_IN_FLIGHT, queueTransaction, syncGenerationAsset,
   DISPATCH_GRACE_MS, RECOVERY_INTERVAL_MS, type GenerationExecution } from '@actiwave/db/jobs';
 import { markReservation } from '@actiwave/db/budget';
-import { assetGenerateJob, assetVideoJob, exportMacAppJob, type JobSpec, type QueueAdapter, type QueueTransaction } from '@actiwave/queue';
+import { assetGenerateJob, assetVideoJob, exportAppJob, type JobSpec, type QueueAdapter, type QueueTransaction } from '@actiwave/queue';
 import type { ExecutionDeps } from './execution';
 import { log } from '../log';
 
@@ -78,10 +78,10 @@ export async function recoverJobs(deps: Pick<ExecutionDeps, 'db' | 'queue'>): Pr
     const queueDb = queueTransaction(tx);
     if (job.status === 'pending') {
       // 旧任务未保存queueJobId时,首次投递的队列ID即业务ID。
-      const state = await queue.jobState(exportMacAppJob, job.queueJobId ?? job.id, queueDb);
+      const state = await queue.jobState(exportAppJob, job.queueJobId ?? job.id, queueDb);
       if (state === 'created' || state === 'retry' || state === 'active') return;
     }
-    const sent = await queue.send(exportMacAppJob, { jobId: id }, { db: queueDb });
+    const sent = await queue.send(exportAppJob, { jobId: id }, { db: queueDb });
     if (!sent) throw new Error('导出恢复派发失败');
     await tx.update(cExportJobs).set({ status: 'pending', leaseToken: null, leaseExpiresAt: null,
       queueJobId: sent, updatedAt: new Date(), error: null }).where(eq(cExportJobs.id, id));

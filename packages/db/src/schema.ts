@@ -613,7 +613,7 @@ export const cExportJobs = pgTable(
     attempt: integer("attempt").notNull().default(0),
     queueJobId: uuid("queue_job_id"),
     blobId: uuid("blob_id").references(() => cBlobs.id, { onDelete: "restrict" }),
-    /** 产物 storage key(done 后才有;zip 包) */
+    /** 产物 storage key(done 后才有;zip 包或 APK) */
     storageKey: text("storage_key"),
     error: text("error"),
     /** 内容包资产文件数/总字节数(done 后统计,展示用) */
@@ -625,7 +625,7 @@ export const cExportJobs = pgTable(
   },
   (t) => [
     index("c_export_jobs_project_status").on(t.projectId, t.status),
-    // 每个作品每个目标同时只有一个进行中任务(Mac 与 Windows 可并行)
+    // 每个作品每个目标同时只有一个进行中任务(各目标可并行)
     uniqueIndex("c_export_jobs_one_active").on(t.projectId, t.target).where(sql`${t.status} in ('pending', 'running')`),
   ],
 );

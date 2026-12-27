@@ -230,7 +230,7 @@ describe("导出域(e2e,ADR-034)", () => {
     const mine = items.filter((x) => x.kind === "export");
     expect(mine.length).toBeGreaterThanOrEqual(1);
     expect(mine[0].exportJob).not.toBeNull();
-    expect(mine[0].title).toContain("v1");
+    expect(mine[0].title).toBe("导出 Mac 版 v1");
     expect(mine[0].projectTitle).toBe("导出测试");
     expect(mine[0].assetTask).toBeNull();
     // 资产任务同样在列且归一状态(pending 停留态)
@@ -238,15 +238,17 @@ describe("导出域(e2e,ADR-034)", () => {
     if (assetItem) expect(assetItem.exportJob).toBeNull();
   });
 
-  it("Windows 目标(ADR-047):与进行中的 Mac 任务可并行;同目标重复发起 409", async () => {
-    const win = await app.inject({
-      method: "POST",
-      url: `/api/creator/projects/${projectId}/exports`,
-      headers: auth(),
-      payload: { target: "windows-app" },
-    });
-    expect(win.statusCode).toBe(201);
-    expect(win.json().target).toBe("windows-app");
+  it("Windows、安卓目标(ADR-047、ADR-099):与进行中的 Mac 任务可并行;同目标重复发起 409", async () => {
+    for (const target of ["windows-app", "android-app"]) {
+      const res = await app.inject({
+        method: "POST",
+        url: `/api/creator/projects/${projectId}/exports`,
+        headers: auth(),
+        payload: { target },
+      });
+      expect(res.statusCode).toBe(201);
+      expect(res.json().target).toBe(target);
+    }
     const again = await app.inject({
       method: "POST",
       url: `/api/creator/projects/${projectId}/exports`,
@@ -257,6 +259,6 @@ describe("导出域(e2e,ADR-034)", () => {
     const items = (
       await app.inject({ method: "GET", url: `/api/creator/projects/${projectId}/exports`, headers: auth() })
     ).json().items as Array<{ target: string; status: string }>;
-    expect(items.map((j) => j.target).sort()).toEqual(["macos-app", "windows-app"]);
+    expect(items.map((j) => j.target).sort()).toEqual(["android-app", "macos-app", "windows-app"]);
   });
 });

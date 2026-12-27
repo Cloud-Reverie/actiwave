@@ -47,6 +47,7 @@ import type {
   AssistantThreadListQuery,
   AssistantUsageQuery,
   WorkProgressMark,
+  ExportTarget,
 } from "./contract";
 
 export const meQueryKey = ["me"] as const;
@@ -527,7 +528,7 @@ export function useAdminSetSampleWork() {
 export function useCreateProjectExport(id: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (input?: { version?: number; target?: "macos-app" | "windows-app" }) =>
+    mutationFn: (input?: { version?: number; target?: ExportTarget }) =>
       api.projectExportCreate(id, input),
     onSuccess: () => qc.invalidateQueries({ queryKey: [...creatorProjectsQueryRoot, id, "exports"] }),
   });
@@ -539,7 +540,7 @@ export function useProjectExports(id: string, enabled = true) {
     queryKey: [...creatorProjectsQueryRoot, id, "exports"],
     queryFn: () => api.projectExportList(id),
     enabled: enabled && id.length > 0,
-    // 任一平台有进行中任务就轮询(Mac / Windows 可并行导出)
+    // 任一平台有进行中任务就轮询(各平台可并行导出)
     refetchInterval: (q) =>
       q.state.data?.items.some((j) => j.status === "pending" || j.status === "running") ? 3_000 : false,
     staleTime: 0,

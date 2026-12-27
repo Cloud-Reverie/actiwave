@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException, ServiceUnavailableException } from "@nestjs/common";
 import type { ExportJob, ExportTarget } from "@actiwave/api";
-import { exportDesktopAppJob } from "@actiwave/queue";
+import { exportAppJob } from "@actiwave/queue";
 import { cExportJobs, cProjects, cProjectVersions, type CExportJobRow } from "@actiwave/db";
 import { queue } from "../../infra/queue";
 import { db } from "../../infra/db/client";
@@ -40,7 +40,7 @@ export class ExportsService {
       const [created] = await tx.insert(cExportJobs).values({ projectId, version: version!, target: input.target, createdBy: user.id }).returning();
       let jobId: string | null;
       try {
-        jobId = await queue.send(exportDesktopAppJob, { jobId: created!.id }, { id: created!.id, db: queueTransaction(tx) });
+        jobId = await queue.send(exportAppJob, { jobId: created!.id }, { id: created!.id, db: queueTransaction(tx) });
         if (!jobId) throw new Error('queue.send returned null');
       } catch {
         throw new ServiceUnavailableException("导出任务入队失败,已回滚,请稍后重试");

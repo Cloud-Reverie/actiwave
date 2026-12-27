@@ -3,9 +3,9 @@ import { BadRequestException, Body, ConflictException, Controller, Get, HttpCode
 import type { FastifyRequest } from 'fastify';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
-import { cExportJobs, cProjectVersions, serviceHeartbeats } from '@actiwave/db';
+import { EXPORT_ARTIFACT_SUFFIX, cExportJobs, cProjectVersions, serviceHeartbeats } from '@actiwave/db';
 import { claimExport, finishExport, heartbeatExport } from '@actiwave/db/jobs';
-import { exportDesktopAppJob } from '@actiwave/queue';
+import { exportAppJob } from '@actiwave/queue';
 import { db } from '../../infra/db/client';
 import { queue } from '../../infra/queue';
 import { storage } from '../../infra/storage';
@@ -39,11 +39,11 @@ export class BuilderController {
   async claimTask(@Req() req: FastifyRequest): Promise<BuilderTaskClaim> {
     assertBuilderToken(req);
     for (let i = 0; i < 10; i++) {
-      const [job] = await queue.fetch(exportDesktopAppJob, { batchSize: 1 });
+      const [job] = await queue.fetch(exportAppJob, { batchSize: 1 });
       if (!job) return { task: null };
       const [existing] = await db.select().from(cExportJobs).where(eq(cExportJobs.id, job.data.jobId));
       if (!existing || ['done', 'failed'].includes(existing.status) || (existing.queueJobId && existing.queueJobId !== job.id)) {
-        await queue.complete(exportDesktopAppJob, job.id);
+        await queue.complete(exportAppJob, job.id);
         continue;
       }
       const row = await claimExport(db, existing.id, job.id);
@@ -109,13 +109,13 @@ export class BuilderController {
         }
         // 控制字段必须在文件前,先鉴权/校验租约,再开始占用磁盘。
         const { jobId, leaseToken, status } = fields;
-        if (!jobId || !leaseToken || status !== 'done') throw new BadRequestException('jobId/leaseToken/status必须先于zip文件');
+        if (!jobId || !leaseToken || status !== 'done') throw new BadRequestException('jobId/leaseToken/status必须先于产物文件');
         const job = await leasedJob(jobId, leaseToken);
         if (job.status === 'done') { for await (const _chunk of part.file) { /* 幂等回执,消费请求流 */ } continue; }
         await leasedJob(jobId, leaseToken, true);
-        key = `${job.projectId}/exports/${jobId}/${leaseToken}/${randomUUID()}${job.target === 'windows-app' ? '.windows.zip' : '.app.zip'}`;
+        key = `${job.projectId}/exports/${jobId}/${leaseToken}/${randomUUID()}${EXPORT_ARTIFACT_SUFFIX[job.target]}`;
         file = await storage.putStream(key, part.file, { signal: abort.signal, maxBytes: 1024 ** 3 });
-        if (part.file.truncated) throw new PayloadTooLargeException('zip超过1GiB上传上限');
+        if (part.file.truncated) throw new PayloadTooLargeException('产物超过1GiB上传上限');
       }
       const { jobId, leaseToken, status } = fields;
       if (!jobId || !['done', 'failed'].includes(status ?? '')) throw new BadRequestException('缺少或非法jobId/status');
@@ -123,7 +123,7 @@ export class BuilderController {
       if (job.status === 'done' && status === 'done') { await settle(job.queueJobId ?? job.id); return { ok: true, storageKey: job.storageKey! }; }
       if (job.status === 'failed' && status === 'failed') return { ok: true };
       await leasedJob(jobId, leaseToken, true);
-      if (status === 'done' && (!file?.size || !key)) throw new BadRequestException('done必须带zip产物');
+      if (status === 'done' && (!file?.size || !key)) throw new BadRequestException('done必须带产物文件');
       commitAttempted = true;
       const finished = await finishExport(db, jobId, leaseToken!, status === 'done' ? {
         status: 'done', storageKey: key!, file: file!, error: null,
@@ -144,5 +144,5 @@ export class BuilderController {
   }
 }
 async function settle(id: string) {
-  await queue.complete(exportDesktopAppJob, id).catch(error => log.warn('导出队列收尾失败,终态保持不变', { id, error: String(error) }));
+  await queue.complete(exportAppJob, id).catch(error => log.warn('导出队列收尾失败,终态保持不变', { id, error: String(error) }));
 }

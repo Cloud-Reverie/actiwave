@@ -29,7 +29,7 @@ export const BuilderHeartbeatSchema = z.object({
 });
 export type BuilderHeartbeatInput = z.infer<typeof BuilderHeartbeatSchema>;
 
-/** 交产物:done(带 zip buffer,controller 收 multipart)/failed(带 error) */
+/** 交产物:done(带产物文件,controller 收 multipart)/failed(带 error) */
 export const BuilderResultSchema = z.object({
   jobId: z.string().uuid(),
   leaseToken: z.string().uuid(),
@@ -80,7 +80,7 @@ export const builderBundleEndpoint = defineEndpoint({
 export const builderResultEndpoint = defineEndpoint({
   method: "POST",
   path: "/api/builder/tasks/result",
-  summary: "builder 交产物(multipart: file=zip + 元数据字段;done/failed)",
+  summary: "builder 交产物(multipart: file=产物 + 元数据字段;done/failed)",
   tag: "构建",
   auth: false,
   body: z.any(), // multipart 手动解析(同 assets upload)

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { mkdtemp } from "node:fs/promises";
 import type { BuilderTask } from "@actiwave/api";
-import { runJobRemote } from "./jobs/export-desktop-app-remote";
+import { runJobRemote } from "./jobs/export-app-remote";
 import { createPingThrottle } from "./heartbeat";
 
 /**
@@ -64,7 +64,7 @@ async function claimTask(cfg: RemoteConfig): Promise<BuilderTask | null> {
 async function executeTask(cfg: RemoteConfig, task: BuilderTask): Promise<void> {
   if (!task.leaseToken) throw new Error("server 缺少租约协议,请先升级 server");
   const workdir = await mkdtemp(join(tmpdir(), "aw-remote-"));
-  const zipPath = join(workdir, "app.zip");
+  const artifactPath = join(workdir, "artifact");
   const heartbeat = setInterval(() => {
     void heartbeatOnce(cfg, task).catch(error => log.warn("构建心跳失败", { jobId: task.jobId, error: String(error) }));
   }, HEARTBEAT_MS);
@@ -72,7 +72,7 @@ async function executeTask(cfg: RemoteConfig, task: BuilderTask): Promise<void> 
     await heartbeatOnce(cfg, task);
     let result;
     try {
-      result = await runJobRemote(task, zipPath);
+      result = await runJobRemote(task, artifactPath);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       await submitResult(cfg, task, "failed", null, { error: message.slice(0, 2000) });
@@ -80,7 +80,7 @@ async function executeTask(cfg: RemoteConfig, task: BuilderTask): Promise<void> 
       return;
     }
     // 交付失败不能冒充构建失败,尤其不能在成功响应丢失后再发 failed。
-    await deliverResult(cfg, task, zipPath, result);
+    await deliverResult(cfg, task, artifactPath, result);
     await rm(workdir, { recursive: true, force: true });
     log.info(`任务 ${task.jobId} 完成`, { ...result });
   } catch (error) {
@@ -90,10 +90,10 @@ async function executeTask(cfg: RemoteConfig, task: BuilderTask): Promise<void> 
   }
 }
 
-export async function deliverResult(cfg: RemoteConfig, task: BuilderTask, zipPath: string, extra: { fileCount: number; totalBytes: number }): Promise<void> {
+export async function deliverResult(cfg: RemoteConfig, task: BuilderTask, artifactPath: string, extra: { fileCount: number; totalBytes: number }): Promise<void> {
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
-      await submitResult(cfg, task, "done", zipPath, extra);
+      await submitResult(cfg, task, "done", artifactPath, extra);
       return;
     } catch (error) {
       const status = await fetch(`${cfg.baseUrl}/api/builder/tasks/${task.jobId}/status?leaseToken=${encodeURIComponent(task.leaseToken)}`, {
@@ -121,7 +121,7 @@ async function submitResult(
   cfg: RemoteConfig,
   task: BuilderTask,
   status: "done" | "failed",
-  zipPath: string | null,
+  artifactPath: string | null,
   extra: { fileCount?: number; totalBytes?: number; error?: string },
 ): Promise<void> {
   const form = new FormData();
@@ -131,10 +131,10 @@ async function submitResult(
   if (extra.fileCount !== undefined) form.append("fileCount", String(extra.fileCount));
   if (extra.totalBytes !== undefined) form.append("totalBytes", String(extra.totalBytes));
   if (extra.error) form.append("error", extra.error);
-  if (zipPath) {
-    const body = await openAsBlob(zipPath, { type: "application/zip" });
-    form.append("file", body, "app.zip");
-    // zip 大小=产物文件实际字节(totalBytes 语义=产物大小,不是资产合计)
+  if (artifactPath) {
+    const body = await openAsBlob(artifactPath);
+    form.append("file", body, "artifact");
+    // 产物文件实际字节(totalBytes 语义=产物大小,不是资产合计)
     if (extra.totalBytes === undefined) form.append("totalBytes", String(body.size));
   }
   const res = await fetch(`${(cfg.uploadUrl ?? cfg.baseUrl).replace(/\/$/, "")}/api/builder/tasks/result`, {

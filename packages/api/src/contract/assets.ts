@@ -96,13 +96,13 @@ export const TaskQueueItemSchema = z.object({
   id: z.string().uuid(),
   kind: z.enum(["asset", "export"]),
   status: z.enum(["pending", "running", "done", "failed"]),
-  /** 一行标题(如「图片生成·林晚」「Mac 应用导出 v3」) */
+  /** 一行标题(如「图片生成·林晚」「导出 Mac 版 v3」) */
   title: z.string(),
   /** 输入/产物摘要(一行) */
   summary: z.string(),
   projectId: z.string().uuid(),
   projectTitle: z.string(),
-  /** 产物直链(asset 图/视频;export zip 下载) */
+  /** 产物直链(asset 图/视频;export 安装包下载) */
   resultUrl: z.string().nullable(),
   error: z.string().nullable(),
   createdAt: z.string(),

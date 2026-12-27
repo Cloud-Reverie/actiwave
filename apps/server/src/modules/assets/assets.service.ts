@@ -31,7 +31,7 @@ import { z } from "zod";
 import { eq, and, desc, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { cAssetFolders, cAssets, cCodexEntities, cExportJobs, cProjects, cGenerationExecutions, cShots, cStoryboardMaps } from "@actiwave/db";
-import { BackdropGenerateSchema, type BackdropGenerateInput, type BackdropGenerateResult, RouteMapGenerateSchema, type RouteMapGenerateInput, EchoVoiceBatchSchema, RecapVoiceBatchSchema, VoiceBatchSchema, VoicePreviewSchema, type EchoVoiceBatchInput, type RecapVoiceBatchInput, type VoiceBatchInput, type AssetTask, type FrameWall, type FrameWallAsset, type FrameWallFirst, type FrameWallItem, type TaskQueueItem } from "@actiwave/api";
+import { BackdropGenerateSchema, type BackdropGenerateInput, type BackdropGenerateResult, RouteMapGenerateSchema, type RouteMapGenerateInput, EchoVoiceBatchSchema, RecapVoiceBatchSchema, VoiceBatchSchema, VoicePreviewSchema, type EchoVoiceBatchInput, type RecapVoiceBatchInput, type VoiceBatchInput, type AssetTask, type FrameWall, type FrameWallAsset, type FrameWallFirst, type FrameWallItem, type TaskQueueItem, withExportTarget } from "@actiwave/api";
 import { BACKDROP_SIZE, CODEX_IMAGE_SLOTS, EntityCard, Graph, activeRoute, lineShotOrder, routeHops, routePictures, shotLeads, storyShotOrder, voicePreviewText, type AssetRef, type Shot } from "@actiwave/dsl";
 import { beatCharacters, firstImageOf, firstPortOf, type FirstPort, type ShotDoc } from "@actiwave/canvas-model";
 import { assetGenerateJob, assetVideoJob, type JobSpec } from "@actiwave/queue";
@@ -991,13 +991,13 @@ export class AssetsService implements OnModuleInit {
             : exportJob.status === "failed"
               ? (job.error ?? "构建失败").slice(0, 60)
               : exportJob.status === "running"
-                ? "flutter 构建中…"
-                : "排队等待构建机…";
+                ? "正在做安装包…"
+                : "排队中…";
         return {
           id: job.id,
           kind: "export" as const,
           status: job.status,
-          title: `Mac 应用导出 v${job.version}`,
+          title: `${withExportTarget("导出", job.target)} v${job.version}`,
           summary,
           projectId: job.projectId,
           projectTitle,

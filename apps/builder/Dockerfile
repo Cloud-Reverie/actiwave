@@ -1,7 +1,7 @@
 # 构建上下文 = monorepo 根(code/):
 #   docker build -f apps/builder/Dockerfile .
 # 前置:通用壳发布包放在 apps/builder/shell-assets/(Deploy 工作流与 deploy.sh 会用 gh 下载;不进 git)
-#   actiwave-shell-macos-universal.zip、actiwave-shell-windows-x64.zip
+#   actiwave-shell-macos-universal.zip、actiwave-shell-windows-x64.zip、actiwave-shell-android.apk
 # 生产以本地模式运行(ADR-048):直接消费导出队列,读写共享 storage volume,不经公网传输。
 FROM node:22-bookworm-slim AS build
 WORKDIR /repo
@@ -26,11 +26,12 @@ RUN curl -fsSL -o /tmp/rcodesign.tar.gz \
  && tar -xzf /tmp/rcodesign.tar.gz -C /tmp \
  && install -m 755 /tmp/apple-codesign-${RCODESIGN_VERSION}-x86_64-unknown-linux-musl/rcodesign /usr/local/bin/rcodesign
 COPY apps/builder/shell-assets/ /tmp/shell-assets/
-RUN test -f /tmp/shell-assets/actiwave-shell-macos-universal.zip -a -f /tmp/shell-assets/actiwave-shell-windows-x64.zip \
+RUN cd /tmp/shell-assets && test -f actiwave-shell-macos-universal.zip -a -f actiwave-shell-windows-x64.zip -a -f actiwave-shell-android.apk \
       || { echo "缺少通用壳发布包:先 gh release download shell-v<版本> 到 apps/builder/shell-assets/" >&2; exit 1; } \
  && mkdir -p /opt/actiwave-shell/macos-app /opt/actiwave-shell/windows-app \
  && unzip -q /tmp/shell-assets/actiwave-shell-macos-universal.zip -d /opt/actiwave-shell/macos-app \
  && unzip -q /tmp/shell-assets/actiwave-shell-windows-x64.zip -d /opt/actiwave-shell/windows-app \
+ && install -D -m 644 /tmp/shell-assets/actiwave-shell-android.apk /opt/actiwave-shell/android-app/actiwave-shell-android.apk \
  && test -d "/opt/actiwave-shell/macos-app/ActiWave Player.app" -a -f /opt/actiwave-shell/windows-app/actiwave-player.exe
 
 FROM node:22-bookworm-slim

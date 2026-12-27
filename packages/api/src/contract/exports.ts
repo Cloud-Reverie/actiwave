@@ -1,6 +1,6 @@
 /** 导出契约(ADR-034 构建域):server 入队秒回,builder worker 异步构建,前端轮询到终态拿产物 */
 import { z } from "zod";
-import { EXPORT_STATUS_VALUES, EXPORT_TARGET_VALUES } from "@actiwave/db/enums";
+import { EXPORT_ARTIFACT_SUFFIX, EXPORT_STATUS_VALUES, EXPORT_TARGET_VALUES } from "@actiwave/db/enums";
 import { defineEndpoint } from "./common";
 
 export const ExportStatusSchema = z.enum(EXPORT_STATUS_VALUES);
@@ -8,6 +8,21 @@ export type ExportStatus = z.infer<typeof ExportStatusSchema>;
 
 export const ExportTargetSchema = z.enum(EXPORT_TARGET_VALUES);
 export type ExportTarget = z.infer<typeof ExportTargetSchema>;
+
+export const EXPORT_TARGET_LABEL: Record<ExportTarget, string> = {
+  "macos-app": "Mac 版",
+  "windows-app": "Windows 版",
+  "android-app": "安卓版",
+};
+
+/** 「导出 Mac 版」「导出安卓版」:西文开头的前面空一格 */
+export const withExportTarget = (verb: string, target: ExportTarget) => {
+  const label = EXPORT_TARGET_LABEL[target];
+  return /^[A-Za-z]/.test(label) ? `${verb} ${label}` : `${verb}${label}`;
+};
+
+/** 下载到本地的文件名(存储键是任务编号,不适合给人看) */
+export const exportFileName = (title: string, target: ExportTarget) => `${title}${EXPORT_ARTIFACT_SUFFIX[target]}`;
 
 /** 导出任务行(builder 推进状态;done 后 downloadUrl 经 /api/files 直出) */
 export const ExportJobSchema = z.object({
@@ -28,7 +43,7 @@ export const ExportJobSchema = z.object({
 });
 export type ExportJob = z.infer<typeof ExportJobSchema>;
 
-/** 创建导出:version 缺省=最新发布版本;本期 target 固定 macos-app(契约保留扩展位) */
+/** 创建导出:version 缺省=最新发布版本;target 缺省 macos-app */
 export const ExportCreateSchema = z.object({
   version: z.number().int().positive().optional(),
   target: z.enum(EXPORT_TARGET_VALUES).default("macos-app"),
@@ -38,7 +53,7 @@ export type ExportCreateInput = z.input<typeof ExportCreateSchema>;
 export const creatorExportsCreateEndpoint = defineEndpoint({
   method: "POST",
   path: "/api/creator/projects/{id}/exports",
-  summary: "发起导出(入队构建 worker,秒回任务行;产物=Mac 应用 zip)",
+  summary: "发起导出(入队构建 worker,秒回任务行;产物=Mac / Windows 应用 zip 或安卓 APK)",
   tag: "创作端",
   auth: true,
   params: { id: z.uuid() },
