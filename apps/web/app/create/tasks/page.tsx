@@ -12,7 +12,8 @@ import {
   type ExportQueueItem,
   type TaskQueueItem,
 } from "@actiwave/api/react";
-import type { TaskSpend } from "@actiwave/api";
+import { EXPORT_TARGET_LABEL, exportFileName, withExportTarget, type TaskSpend } from "@actiwave/api";
+import { EXPORT_OPEN_NOTE } from "@/lib/export-notes";
 import Link from "next/link";
 import { points } from "@/lib/usage-format";
 import { TERMS } from "@/lib/terms";
@@ -198,7 +199,7 @@ export default function TasksPage() {
       header: "类型",
       render: (t) =>
         t.kind === "export"
-          ? "构建 · Mac 应用"
+          ? `导出${t.exportJob ? ` · ${EXPORT_TARGET_LABEL[t.exportJob.target]}` : ""}`
           : `生成 · ${KIND_LABEL[t.assetTask?.kind ?? "other"]}`,
     },
     { key: "project", header: "项目", render: (t) => t.projectTitle },
@@ -359,7 +360,7 @@ function ExportDetail({ job }: { job: ExportQueueItem }) {
     job.totalBytes != null ? `${(job.totalBytes / 1048576).toFixed(1)}MB` : "—";
   const rows: [string, ReactNode][] = [
     ["项目", job.projectTitle],
-    ["目标", "Mac 应用（.app.zip）"],
+    ["平台", EXPORT_TARGET_LABEL[job.target]],
     ["版本", `v${job.version}`],
     ["状态", <StatusBadge key="s" status={job.status} />],
     ["资产数", `${job.fileCount ?? 0} 个`],
@@ -373,20 +374,18 @@ function ExportDetail({ job }: { job: ExportQueueItem }) {
         <h5>产物</h5>
         {job.status === "done" && job.downloadUrl ? (
           <p>
-            <a href={job.downloadUrl} download>
-              下载 .app.zip({mb})
+            <a href={job.downloadUrl} download={exportFileName(job.projectTitle, job.target)}>
+              {withExportTarget("下载", job.target)}（{mb}）
             </a>
             <span className="hint" style={{ display: "block", marginTop: 6 }}>
-              ad-hoc 签名：首次打开需右键 → 打开（或终端 xattr -cr 清除隔离）
+              {EXPORT_OPEN_NOTE[job.target]}
             </span>
           </p>
         ) : job.status === "failed" ? (
           <p className="form-error">{job.error ?? "构建失败（未记录原因）"}</p>
         ) : (
           <p className="hint">
-            {job.status === "pending"
-              ? "排队等待构建机领取…"
-              : "构建机正在 flutter build…"}
+            {job.status === "pending" ? "排队中…" : "正在做安装包…"}
           </p>
         )}
       </section>

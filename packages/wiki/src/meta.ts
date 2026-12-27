@@ -119,9 +119,9 @@ export const WIKI_INDEX: readonly WikiMeta[] = [
     keywords: "上传失败 传不上去 太大 MB png jpg webp gif mp4 mp3 m4a ogg H.264 HEVC mov 音乐 素材",
   },
   {
-    slug: "publish-and-offline", category: "rules", title: "发布和下线", updated: D,
-    summary: "谁能看到、发布新版本以后玩家看到什么、怎么下线、怎么导出电脑应用。",
-    keywords: "隐藏 撤下 私密 公开 有链接的人 版本 导出 App 安装包 Mac Windows 手机 iOS 安卓 删除作品",
+    slug: "publish-and-offline", category: "rules", title: "发布和下线", updated: "2026-12-27",
+    summary: "谁能看到、发布新版本以后玩家看到什么、怎么下线、怎么导出 Mac、Windows 和安卓应用。",
+    keywords: "隐藏 撤下 私密 公开 有链接的人 版本 导出 App 安装包 Mac Windows 手机 iOS iPhone 安卓 apk 删除作品",
   },
   {
     slug: "remix-rules", category: "rules", title: "允许别人改编", updated: D,

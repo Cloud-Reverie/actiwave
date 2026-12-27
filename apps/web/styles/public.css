@@ -271,7 +271,7 @@
 }
 .dl-row-desc {
   font-size: 12px;
-  color: color-mix(in srgb, var(--night-ink) 50%, transparent);
+  color: var(--ink-dim);
 }
 .dl-row-action {
   font-size: 13px;
