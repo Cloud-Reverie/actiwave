@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | CI(build-test) | 仓库变量 `CI_RUNS_ON` 决定:设了走自托管,没设走 GitHub | 用量最大;切换不用改代码 |
 | Deploy | GitHub 托管 ubuntu-latest | 生产镜像是 amd64,ARM 机器上只能模拟构建,太慢 |
-| Shell Release | macOS 走已有的自托管 Mac(shell-mac),Windows 走 GitHub | 需要对应系统 |
+| Shell Release | macOS 走已有的自托管 Mac(shell-mac),Windows、安卓走 GitHub | 需要对应系统;安卓的编译工具没有 ARM Linux 版 |
 | Shell (Windows)、Check Cloudflare IPs、Verify deploy SSH | GitHub 托管 | 偶尔跑,用量很小 |
 
 ## 机器要求与隔离
