@@ -1,30 +1,32 @@
 //! ActiWave Tauri 2 播放器原型。
 //!
 //! 同一套代码两种模式:
-//! - 单作品(电脑端独立游戏):安装包 Resources 下内嵌 `content/`(.awpkg v1 目录),启动即播。
+//! - 单作品(电脑端独立游戏、安卓 APK):安装包内嵌 `content/`(.awpkg v1 目录;安卓在 assets/ 下),启动即播。
 //! - 作品库(移动端一个 App):从站点公开接口下载作品到应用数据目录,离线播放。
 //!
 //! 媒体经自定义协议 `awpkg` 从当前作品目录读取,支持 Range(视频拖动/分段加载必需)。
 
+#[cfg(target_os = "android")]
+mod apk;
 mod awpkg;
 mod library;
 mod orientation;
 #[cfg(feature = "steam")]
 mod steam;
 
-use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
 /// 进程启动时刻,用于测量启动到前端首次调用的耗时
 static STARTED: OnceLock<Instant> = OnceLock::new();
 
+use awpkg::Content;
 use serde::Serialize;
 use tauri::{Manager, State};
 
-/// 当前打开的作品内容目录(含 manifest.json / bundle.json / data/)
+/// 当前打开的作品内容包
 #[derive(Default)]
-pub struct CurrentContent(pub Mutex<Option<PathBuf>>);
+pub struct CurrentContent(pub Mutex<Option<Content>>);
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -40,9 +42,16 @@ struct AppInfo {
     auto_work: Option<String>,
 }
 
-fn bundled_content(app: &tauri::AppHandle) -> Option<PathBuf> {
+/// 安装包里内嵌的作品;没有就是作品库
+#[cfg(not(target_os = "android"))]
+fn bundled_content(app: &tauri::AppHandle) -> Option<Content> {
     let dir = app.path().resource_dir().ok()?.join("content");
-    dir.join("manifest.json").is_file().then_some(dir)
+    dir.join("manifest.json").is_file().then_some(Content::Dir(dir))
+}
+
+#[cfg(target_os = "android")]
+fn bundled_content(_app: &tauri::AppHandle) -> Option<Content> {
+    Content::Apk.open(std::path::Path::new("manifest.json")).is_ok().then_some(Content::Apk)
 }
 
 #[tauri::command]
@@ -54,9 +63,9 @@ fn app_info(app: tauri::AppHandle, current: State<CurrentContent>) -> AppInfo {
         }
     }
     let single = bundled_content(&app);
-    let title = single.as_ref().and_then(|d| awpkg::read_manifest(d).ok()).map(|m| m.title);
-    if let Some(dir) = single {
-        *current.0.lock().unwrap() = Some(dir);
+    let title = single.as_ref().and_then(|c| c.manifest().ok()).map(|m| m.title);
+    if single.is_some() {
+        *current.0.lock().unwrap() = single;
     }
     // 单作品:窗口标题用作品名(通用壳编译时的标题是 ActiWave Player)
     if let (Some(t), Some(w)) = (&title, app.get_webview_window("main")) {
@@ -84,8 +93,7 @@ fn app_info(app: tauri::AppHandle, current: State<CurrentContent>) -> AppInfo {
 
 #[tauri::command]
 fn current_manifest(current: State<CurrentContent>) -> Result<awpkg::Manifest, String> {
-    let dir = current.0.lock().unwrap().clone().ok_or("尚未打开作品")?;
-    awpkg::read_manifest(&dir)
+    current.0.lock().unwrap().clone().ok_or("尚未打开作品")?.manifest()
 }
 
 /// 自检报告:打到 stdout(桌面/模拟器控制台)并写入应用数据目录 selftest-report.json
@@ -101,8 +109,7 @@ fn report(app: tauri::AppHandle, text: String) {
 /// 读取当前作品的 bundle.json(原样返回,前端负责把 awpkg://{key} 换成本平台的协议地址)
 #[tauri::command]
 fn load_bundle(current: State<CurrentContent>) -> Result<serde_json::Value, String> {
-    let dir = current.0.lock().unwrap().clone().ok_or("尚未打开作品")?;
-    let text = std::fs::read_to_string(dir.join("bundle.json")).map_err(|e| e.to_string())?;
+    let text = current.0.lock().unwrap().clone().ok_or("尚未打开作品")?.read_text("bundle.json")?;
     serde_json::from_str(&text).map_err(|e| e.to_string())
 }
 
@@ -115,8 +122,8 @@ pub fn run() {
         .register_asynchronous_uri_scheme_protocol("awpkg", |ctx, request, responder| {
             let app = ctx.app_handle().clone();
             std::thread::spawn(move || {
-                let dir = app.state::<CurrentContent>().0.lock().unwrap().clone();
-                responder.respond(awpkg::serve(dir.as_deref(), &request));
+                let content = app.state::<CurrentContent>().0.lock().unwrap().clone();
+                responder.respond(awpkg::serve(content.as_ref(), &request));
             });
         })
         .invoke_handler(tauri::generate_handler![

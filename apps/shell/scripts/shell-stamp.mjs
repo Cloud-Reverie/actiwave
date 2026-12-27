@@ -4,7 +4,7 @@
  * 播放器相关改动如果没跟着发新壳,导出的 App 会悄悄停在旧功能上。
  *
  * 指纹 = 壳前端构建产物(apps/shell/dist,已含 runtime-core / runtime-react / theme 等被打进去的代码)
- *      + 壳原生代码(src-tauri/src、capabilities)。只看真正进壳的东西,没打进壳的包改动不算。
+ *      + 壳原生代码(src-tauri/src、capabilities、安卓工程里进了仓库的文件)。只看真正进壳的东西,没打进壳的包改动不算。
  * 盖章记录在 apps/shell/shell-stamp.json:{ version, fingerprint }。
  *
  *   node apps/shell/scripts/shell-stamp.mjs check            CI 用:指纹或版本对不上就失败
@@ -17,6 +17,7 @@
  * 两个命令还会检查壳前端产物里没有服务端的表定义与 drizzle 运行时(P-115):契约运行时只该从 @actiwave/db/enums 取值,
  * 表定义一旦经 @actiwave/api 打进来,导出 App 就带着服务端表结构,只改服务端的表也会让指纹变化。
  */
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
@@ -26,6 +27,14 @@ const shellDir = join(dirname(fileURLToPath(import.meta.url)), "..");
 const stampPath = join(shellDir, "shell-stamp.json");
 const dbSrcDir = join(shellDir, "..", "..", "packages", "db", "src");
 const SOURCES = ["dist", "src-tauri/src", "src-tauri/capabilities"];
+const ANDROID = "src-tauri/gen/android";
+
+/** 安卓工程的目录里混着编译产物,只算进仓库(或准备进仓库)的文件 */
+function androidFiles() {
+  return execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard", ANDROID], { cwd: shellDir, encoding: "utf8" })
+    .split("\0")
+    .filter((f) => f && existsSync(join(shellDir, f)));
+}
 
 function listFiles(dir) {
   if (!existsSync(dir)) return [];
@@ -42,6 +51,7 @@ function fingerprint() {
   const hash = createHash("sha256");
   const files = SOURCES.flatMap((s) => listFiles(join(shellDir, s)))
     .map((f) => relative(shellDir, f).split("\\").join("/"))
+    .concat(androidFiles())
     .sort();
   for (const file of files) {
     hash.update(file + "\0");
