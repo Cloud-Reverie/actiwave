@@ -348,6 +348,7 @@
   margin: 0;
   font-size: 15.5px;
   line-height: 1.8;
+  overflow-wrap: anywhere;
 }
 .wiki-article main section > * + *,
 .wiki-live > * + * {
