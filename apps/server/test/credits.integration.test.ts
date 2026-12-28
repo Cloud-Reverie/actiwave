@@ -175,20 +175,28 @@ it('未交付退还:原额度池已过期时整笔退进常驻补偿池', async 
   expect(moves.map((m) => [m.kind, m.amountMpt, m.poolId === r.poolId])).toEqual(expect.arrayContaining([['hold', -mpt(100), true], ['refund', mpt(100), false]]));
 });
 
-it('套餐池懒发放:同一期并发也只发一份;改周期后已发的到期前不动,到期后按新周期发', async () => {
+// 周一、1 号当天改周期时,新一期和已发的那份从同一刻开始,最容易漏发:日期写死,不跟着跑测试的日子变
+it.each([
+  ['周中改成按周', 'weekly', '2026-12-30T10:00:00Z', '2027-01-04T00:00:00Z'],
+  ['周一改成按周', 'weekly', '2026-12-28T10:00:00Z', '2027-01-04T00:00:00Z'],
+  ['1 号改成按月', 'monthly', '2026-12-01T10:00:00Z', '2027-01-01T00:00:00Z'],
+] as const)('套餐池懒发放:同一期并发也只发一份;改周期后已发的到期前不动,到期后按新周期发(%s)', async (_, period, today, nextEnd) => {
+  const now = new Date(today), tomorrow = new Date(periodWindow('daily', now).end.getTime() + 60_000);
+  const planPools = () => db.select().from(cAiPools).where(and(eq(cAiPools.userId, userId), eq(cAiPools.source, 'plan'))).orderBy(cAiPools.startsAt);
+  const issue = (at: Date) => Promise.all(Array.from({ length: 5 }, () => db.transaction((tx) => ensurePlanPools(tx, userId, at))));
   const plan = await makePlan([{ type: '创作池', points: 1000 }]);
-  await Promise.all(Array.from({ length: 5 }, () => db.transaction((tx) => ensurePlanPools(tx, userId))));
-  let pools = await db.select().from(cAiPools).where(and(eq(cAiPools.userId, userId), eq(cAiPools.source, 'plan')));
-  expect(pools).toHaveLength(1);
-  expect(pools[0]).toMatchObject({ period: 'daily', grantedMpt: 1000, planId: plan, expiresAt: periodWindow('daily').end });
-  await db.update(cAiPlanPools).set({ period: 'weekly', pointsMpt: 5000 }).where(eq(cAiPlanPools.planId, plan));
-  await db.transaction((tx) => ensurePlanPools(tx, userId));
-  expect(await db.select().from(cAiPools).where(and(eq(cAiPools.userId, userId), eq(cAiPools.source, 'plan')))).toHaveLength(1);
-  const tomorrow = new Date(periodWindow('daily').end.getTime() + 60_000);
-  await db.transaction((tx) => ensurePlanPools(tx, userId, tomorrow));
-  pools = await db.select().from(cAiPools).where(and(eq(cAiPools.userId, userId), eq(cAiPools.source, 'plan')));
-  expect(pools.map((p) => [p.period, p.grantedMpt])).toEqual(expect.arrayContaining([['daily', 1000], ['weekly', 5000]]));
-  expect(pools.find((p) => p.period === 'weekly')!.expiresAt).toEqual(periodWindow('weekly', tomorrow).end);
+  await issue(now);
+  const first = await planPools();
+  expect(first).toHaveLength(1);
+  expect(first[0]).toMatchObject({ period: 'daily', grantedMpt: 1000, planId: plan, expiresAt: periodWindow('daily', now).end });
+  await db.update(cAiPlanPools).set({ period, pointsMpt: 5000 }).where(eq(cAiPlanPools.planId, plan));
+  await issue(now);
+  expect(await planPools()).toEqual(first);
+  await issue(tomorrow);
+  const pools = await planPools();
+  expect(pools).toHaveLength(2);
+  expect(pools[0]).toEqual(first[0]);
+  expect(pools[1]).toMatchObject({ period, grantedMpt: 5000, expiresAt: new Date(nextEnd) });
 });
 
 it('跟着技能默认走的生成:第一个模型点数不够时换下一个;创作者点名的模型不换', async () => {
