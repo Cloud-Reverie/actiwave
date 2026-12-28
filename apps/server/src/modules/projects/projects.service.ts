@@ -47,6 +47,8 @@ import type {
 } from "@actiwave/api";
 import type { JobTransaction } from "@actiwave/db/jobs";
 import { posterUrls, schedulePosters } from "../assets/video-poster";
+import { scheduleSpeech, settleSpeech, speechOf } from "../assets/video-speech";
+import { withLineCues } from "./line-cues";
 import { assetFileRows, bindVersionFile, fileUrls, localKeyOf, hydrateAssetFiles, registerBlob } from "@actiwave/db/files";
 import { buildPlayerFont } from "./player-fonts";
 import { env } from "../../config";
@@ -1463,7 +1465,7 @@ export class ProjectsService {
       const route = playRoute(g.route, g.graph, (s) => shotById.get(s), routeUrls);
       return route ? { route } : {};
     };
-    const bundle: PlayBundle = {
+    const silent: PlayBundle = {
       schemaVersion: 1,
       meta: { title: row.title, synopsis: row.synopsis ?? undefined, coverUrl: finalCover, ...(titleImageUrl ? { titleImageUrl } : {}) },
       variables: skeleton.variables,
@@ -1480,6 +1482,9 @@ export class ProjectsService {
       // 章节(ADR-064):没有章节的作品不写,发布包与之前一致
       ...(playChapters ? { chapters: playChapters } : {}),
     };
+    // 视频里在说台词的拍带上每句的开始时间(ADR-101);还没听写的排上,这次先按时间依次展示
+    const speech = await this.speechFor(projectId, silent);
+    const bundle = withLineCues(silent, (url) => speech.get(url)?.speech);
     // 开启条件够不够得到、会不会一章都打不开(ADR-097):把每种走法都算过才知道
     if (opts.publish && bundle.storylines.some((l) => l.route)) {
       const problems = routePlayProblems(bundle, analyzePaths(bundle, { maxRows: 0 }));
@@ -1494,6 +1499,24 @@ export class ProjectsService {
   /** 有要改的地方:说人话,带上每一处点过去改哪里(ADR-094) */
   private refuse(problems: PlayProblem[]): never {
     throw new BadRequestException({ message: problemText(problems), problems });
+  }
+
+  /** 有台词的拍正在用、还没听写的视频 */
+  private async unheardVideos(projectId: string): Promise<string[]> {
+    const beats = (await this.allShotDocs(projectId)).flatMap((s) => s.beats.filter((b) => b.dialogue.length > 0 && b.video !== null).map((b) => ({ shot: s.id, beat: b })));
+    const own = await this.resolveBeatVideoUrls(projectId);
+    const picked = beats.flatMap(({ beat }) => (beat.video ? [beat.video.assetId] : []));
+    const pickedUrls = picked.length ? await this.resolveSingleAssetUrls(projectId, picked) : new Map<string, string>();
+    const urls = beats.flatMap(({ shot, beat }) => (beat.video ? pickedUrls.get(beat.video.assetId) : own.get(`${shot}/${beat.id}`)) ?? []);
+    return [...new Set([...(await speechOf(this.repo.conn, projectId, new Set(urls))).values()].filter((v) => !v.speech).map((v) => v.assetId))];
+  }
+
+  /** 有台词的拍正在用的视频(加上 extra 这些地址)的听写结果;还没听写的排进后台 */
+  private async speechFor(projectId: string, bundle: PlayBundle, extra: Iterable<string> = []) {
+    const beats = Object.values(bundle.shots).flatMap((s) => s.beats).filter((b) => b.videoUrl && b.dialogue.length > 0);
+    const found = await speechOf(this.repo.conn, projectId, new Set([...beats.map((b) => b.videoUrl!), ...extra]));
+    scheduleSpeech([...new Set([...found.values()].filter((v) => !v.speech).map((v) => v.assetId))]);
+    return found;
   }
 
   /**
@@ -1519,7 +1542,10 @@ export class ProjectsService {
     const lite = rows.map(toLite);
     // 译文的配音(ADR-074 第 4 期):同原文配音,只认本作品已采纳、已就绪的音频
     const voiceMedia = await this.resolveVoiceMedia(projectId, lite.flatMap((r) => (r.voice ? [r.voice.asset.assetId] : [])));
-    const layers = buildLanguageLayers({ bundle, units, rows: lite, languages, targets, urlSwaps: await this.mediaUrlSwaps(projectId, lite, targets), voiceMedia });
+    const urlSwaps = await this.mediaUrlSwaps(projectId, lite, targets);
+    const versions = [...urlSwaps.values()].flatMap((s) => [...s.plain.values(), ...s.speech.values()]);
+    const speech = versions.length ? await this.speechFor(projectId, bundle, versions) : new Map();
+    const layers = buildLanguageLayers({ bundle, units, rows: lite, languages, targets, urlSwaps, voiceMedia, speechAt: (url) => speech.get(url)?.speech });
     if (publish) {
       const gaps = targets.filter((l) => layers.missing[l]!.length > 0);
       if (gaps.length > 0) {
@@ -1684,6 +1710,8 @@ export class ProjectsService {
     changelog: string | undefined,
     requestKey: string,
   ): Promise<{ version: number; publishedAt: string }> {
+    // 在事务外先把没听写的视频听完(ADR-101):事务里看不到之后才写进来的结果
+    if (!this.repo.inTransaction && (await this.repo.findOwned(id, user.id))) await settleSpeech(await this.unheardVideos(id));
     if (!this.repo.inTransaction) return repeatableRead(tx => new ProjectsService(new ProjectsRepository(tx as unknown as ProjectsRepository['conn'], true), this.llm).publish(user, id, changelog, requestKey));
     const owned = await this.repo.findOwned(id, user.id);
     if (!owned) throw new NotFoundException("作品不存在(或不属于你)");

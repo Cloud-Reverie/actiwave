@@ -205,7 +205,7 @@ function PreviewPage({ screen, meta, sample, locale }: Pick<PlayerScreenPreviewP
     return (
       <div style={s.layer}>
         {stage}
-        <Subtitle cmd={beat} />
+        <Subtitle cmd={beat} line={0} />
       </div>
     );
   }

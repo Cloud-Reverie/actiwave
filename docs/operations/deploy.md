@@ -68,7 +68,7 @@ cd /tmp/actiwave-release
 
 数据库没起来时，Deploy 在开头的检查就停下（检查要查库），先把数据库恢复再重试。
 
-服务器不再编译应用镜像。例外是工具箱 `toolbox`（ADR-070）：它不进 `images.tar.gz`，`actiwave-deploy-images` 发现 `apps/toolbox/VERSION` 对应的镜像不存在时才在服务器上构建一次（约半分钟，要能连 Alpine 软件源），再打 `actiwave-toolbox:current` 标签；改了 `apps/toolbox` 记得把 VERSION 加一。工具箱在 compose 的 `toolbox` profile 里，部署脚本都带 `--profile toolbox`。首次启用：含工具箱的版本 Deploy 之后，在服务器上执行一次 `sudo bash /opt/actiwave/src/scripts/install-toolbox.sh`（装新版 `actiwave-deploy-images`、构建并启动工具箱）；在那之前旧部署脚本不启动它，部署照常成功，缩略图退回 AI 首帧图。耗时（2026-11-18 实测）：缓存命中时约 1.5 分钟，其中服务器端约 12 秒；缓存冷启动约 6 分钟；改了代码时介于两者之间，取决于改动落在哪层。nginx 配置和维护计划不在这条路径里，改了它们仍要用下面的 `deploy.sh`（它也会同步 `actiwave-deploy-images`）。
+服务器不再编译应用镜像。例外是工具箱 `toolbox`（ADR-070）：它不进 `images.tar.gz`，`actiwave-deploy-images` 发现 `apps/toolbox/VERSION` 对应的镜像不存在时才在服务器上构建一次（两三分钟，要能连 GitHub、npm 和 Debian 软件源，镜像约 1.4 GB；ADR-101 起带听写模型），再打 `actiwave-toolbox:current` 标签；改了 `apps/toolbox` 记得把 VERSION 加一。工具箱在 compose 的 `toolbox` profile 里，部署脚本都带 `--profile toolbox`。首次启用：含工具箱的版本 Deploy 之后，在服务器上执行一次 `sudo bash /opt/actiwave/src/scripts/install-toolbox.sh`（装新版 `actiwave-deploy-images`、构建并启动工具箱）；在那之前旧部署脚本不启动它，部署照常成功，缩略图退回 AI 首帧图。耗时（2026-11-18 实测）：缓存命中时约 1.5 分钟，其中服务器端约 12 秒；缓存冷启动约 6 分钟；改了代码时介于两者之间，取决于改动落在哪层。nginx 配置和维护计划不在这条路径里，改了它们仍要用下面的 `deploy.sh`（它也会同步 `actiwave-deploy-images`）。
 
 正式绑定发布目标时，在本机执行 `./scripts/setup-ci-deploy.sh --server=root@<服务器> [--port=<端口>]`。脚本创建 `deploy` 账号，经 `scripts/install-deploy-commands.sh` 安装 `actiwave-deploy-images` 和只有 root 能执行的 `actiwave-launch`，只开放前者的 sudo，验证密钥登录，再写入仓库 Secrets `DEPLOY_HOST`、`DEPLOY_SSH_KEY`、`DEPLOY_KNOWN_HOSTS` 和 Actions 变量 `DEPLOY_SSH_PORT`。重跑会换钥并更新正式发布目标。
 

@@ -13,6 +13,7 @@ import { SelectScreen } from "./select";
 import { Controls } from "./controls";
 import { afterPaint, Backdrop, BLACK_MS, FadeInImg, FADE_MS } from "./stage";
 import { NewBadge } from "./badge";
+import { cuedLines, readMs, spreadLines, useLineTimeline } from "./beat-lines";
 import { Subtitle } from "./subtitle";
 import { awaitsPlay, EMPTY_STAGE, holdsPlay, playIdOf, servesPlay, slotKey, stageBeat, stageReady, type BeatPlay, type VideoStage } from "./video-stage";
 import { scriptLang } from "../styles/tracking";
@@ -179,45 +180,74 @@ export function GameScreen({
   }, [playId, awaiting]);
   const loadStuck = loadSlow && awaiting;
 
-  // ---- 逐行配音(ADR-058):换拍后按顺序播本拍有配音的行;播完(或失败)才算本拍语音结束 ----
+  // 暂停（空格，A8）：换拍自动解除；设置页开着时同样停下
+  const [paused, setPaused] = useState(false);
+  const pauseKey = beatCmd ? `${beatCmd.shot}#${beatCmd.beatIndex}` : view.kind;
+  useEffect(() => setPaused(false), [pauseKey]);
+  const halted = paused || suspended;
+  const haltedNow = useRef(halted);
+  haltedNow.current = halted;
+
+  // ---- 逐行配音(ADR-058):按顺序一句一句走,念到哪句字幕显示哪句(ADR-101);没配音的句子停留够读完的时间 ----
   const voiceRef = useRef<HTMLAudioElement | null>(null);
-  const voiceQueue = (beatCmd?.voices ?? []).filter((v): v is NonNullable<typeof v> => !!v);
-  const voiceKey = beatCmd ? `${beatCmd.shot}#${beatCmd.beatIndex}#${voiceQueue.map((v) => v.url).join("|")}` : "";
-  const [voiceDone, setVoiceDone] = useState(true);
+  const voices = beatCmd?.voices?.some(Boolean) ? beatCmd.voices : null;
+  // 受限环境拒绝无手势播放:这一拍改按时间走,不卡住
+  const [voiceBlocked, setVoiceBlocked] = useState<number | null>(null);
+  const voiced = !!voices && voiceBlocked !== playId;
+  const [voiceAt, setVoiceAt] = useState<{ play: number | null; line: number; done: boolean }>({ play: null, line: -1, done: false });
   useEffect(() => {
     const el = voiceRef.current;
-    if (!el || voiceQueue.length === 0) {
-      setVoiceDone(true);
-      return;
-    }
-    setVoiceDone(false);
-    let index = 0;
+    if (!el || !voices || !beatCmd) return;
+    const lines = beatCmd.dialogue;
+    let index = -1;
     let dead = false;
-    const finish = () => {
-      if (dead) return;
+    let reading: ReturnType<typeof setInterval> | undefined;
+    /** 没有声音的一句:停留够读完的时间,暂停时不计时 */
+    const read = () => {
       onVoiceActive?.(false);
-      setVoiceDone(true);
+      let left = readMs(lines[index]!.text);
+      clearInterval(reading);
+      reading = setInterval(() => {
+        if (haltedNow.current) return;
+        left -= 100;
+        if (left <= 0) next();
+      }, 100);
     };
-    const playNext = () => {
+    const next = () => {
       if (dead) return;
-      const v = voiceQueue[index++];
-      if (!v) return finish();
+      clearInterval(reading);
+      index++;
+      if (index >= lines.length) {
+        onVoiceActive?.(false);
+        setVoiceAt({ play: playId, line: lines.length - 1, done: true });
+        return;
+      }
+      setVoiceAt({ play: playId, line: index, done: false });
+      const v = voices[index];
+      if (!v) return read();
       el.src = v.url;
       onVoiceActive?.(true);
-      // 受限环境拒绝无手势播放时不卡住:跳过语音,按原节奏推进
-      el.play().catch(finish);
+      el.play().catch((err: unknown) => {
+        // 换拍、暂停打断的(AbortError)和放不出来的(走 onerror)不算被拒绝
+        if (dead || (err as { name?: string } | null)?.name !== "NotAllowedError") return;
+        dead = true;
+        onVoiceActive?.(false);
+        setVoiceBlocked(playId);
+      });
     };
-    el.onended = playNext;
-    el.onerror = playNext;
-    playNext();
+    el.onended = next;
+    el.onerror = () => !dead && read();
+    next();
     return () => {
       dead = true;
+      clearInterval(reading);
       el.onended = null;
       el.onerror = null;
       el.pause();
       onVoiceActive?.(false);
     };
-  }, [voiceKey]); // eslint-disable-line react-hooks/exhaustive-deps -- 换拍或配音变化才重排
+  }, [playId]); // eslint-disable-line react-hooks/exhaustive-deps -- 换拍才重排
+  const voiceNow = voiceAt.play === playId ? voiceAt : { line: 0, done: false };
   useEffect(() => {
     if (voiceRef.current) voiceRef.current.muted = muted;
   }, [muted]);
@@ -225,11 +255,69 @@ export function GameScreen({
     if (voiceRef.current) voiceRef.current.volume = voiceVolume;
   }, [voiceVolume]);
 
-  // 暂停（空格，A8）：换拍自动解除；设置页开着时同样停下
-  const [paused, setPaused] = useState(false);
-  const pauseKey = beatCmd ? `${beatCmd.shot}#${beatCmd.beatIndex}` : view.kind;
-  useEffect(() => setPaused(false), [pauseKey]);
-  const halted = paused || suspended;
+  // ---- 没有配音时按时间换句(ADR-101):跟着视频里的说话声,或把这一拍的时间分给各句 ----
+  const beatDoc = beatCmd ? bundle.shots[beatCmd.shot]?.beats[beatCmd.beatIndex] : undefined;
+  const dialogue = beatCmd?.dialogue ?? [];
+  // 没有视频可跟:这一拍没放视频、放不出来、起播被拒或久载不出
+  const freeRun = !beatVideo || videoFailed || stalled || loadSlow;
+  const timeline = useLineTimeline({
+    playId,
+    enabled: dialogue.length > 0 && !voiced,
+    halted,
+    clock: () => {
+      const el = videoRefs.current[buffer.active];
+      if (el && servesPlay(buffer, buffer.active, current) && !el.ended && el.currentTime > 0) return el.currentTime * 1000;
+      return freeRun || videoDone ? null : 0;
+    },
+    timeline: () => {
+      if (beatCmd?.lineCues && !freeRun) return cuedLines(beatCmd.lineCues);
+      const el = videoRefs.current[buffer.active];
+      const length = el && servesPlay(buffer, buffer.active, current) && Number.isFinite(el.duration) ? el.duration * 1000 : null;
+      return spreadLines(dialogue.map((l) => l.text), length ?? Math.min(beatDoc?.durationMs ?? 3000, 8000));
+    },
+  });
+  const lines = dialogue.length === 0 ? { line: -1, done: true } : voiced ? voiceNow : timeline;
+
+  // ---- 视频自己的声音(ADR-101):起播一律静音(P-49),真的播起来了再打开;跟人声共用一个音量 ----
+  // 这一拍已经有配音、视频里说的又是同样的台词:只留配音,不叠两遍
+  const videoSilent = muted || voiceVolume === 0 || (voiced && !!beatCmd?.lineCues);
+  // 打开声音就被浏览器暂停(iOS 等没有手势不许有声播放):退回静音接着播,玩家下次点画面再试
+  const soundBlocked = useRef(false);
+  const openedAt = useRef<{ el: HTMLVideoElement; at: number } | null>(null);
+  const applyVideoSound = (el: HTMLVideoElement | null) => {
+    if (!el) return;
+    el.volume = voiceVolume;
+    const silent = videoSilent || soundBlocked.current || (typeof navigator !== "undefined" && navigator.userActivation?.hasBeenActive === false);
+    if (el.muted === silent) return;
+    if (!silent) openedAt.current = { el, at: performance.now() };
+    el.muted = silent;
+  };
+  const handleVideoPause = (el: HTMLVideoElement) => {
+    const opened = openedAt.current;
+    if (!opened || opened.el !== el || el.ended || haltedNow.current || performance.now() - opened.at > 500) return;
+    openedAt.current = null;
+    soundBlocked.current = true;
+    el.muted = true;
+    // JS play() 在受限环境也会被拦(P-49),从头静音自动播;刚播了不到半秒,看不出重来
+    el.autoplay = true;
+    el.load();
+  };
+  useEffect(() => {
+    const el = videoRefs.current[buffer.active];
+    if (el && servesPlay(buffer, buffer.active, current) && !el.paused) applyVideoSound(el);
+  }, [videoSilent, voiceVolume]); // eslint-disable-line react-hooks/exhaustive-deps -- 只在声音设置变化时动作
+  // 看过的拍可以中途点过去:新一拍载好之前旧画面还在播,声音先收掉
+  useEffect(() => {
+    const el = videoRefs.current[buffer.active];
+    if (el && !el.muted && !servesPlay(buffer, buffer.active, current)) el.muted = true;
+  });
+  // 视频里在说台词时压低 BGM,同配音
+  const videoTalking = !!beatCmd?.lineCues && !voiced && !videoSilent && !videoDone && !freeRun;
+  useEffect(() => {
+    if (!videoTalking) return;
+    onVoiceActive?.(true);
+    return () => onVoiceActive?.(false);
+  }, [videoTalking, playId]); // eslint-disable-line react-hooks/exhaustive-deps -- 说话的拍开始与结束时各一次
   // 游戏内控件平时只留一个开关钮（ADR-100）；设置、图鉴等盖上来时（含 Esc 打开）收起
   const [controlsOpen, setControlsOpen] = useState(false);
   useEffect(() => {
@@ -244,16 +332,15 @@ export function GameScreen({
       return;
     }
     if (video && servesPlay(buffer, buffer.active, current) && !videoDone && video.paused && video.currentTime > 0) video.play().catch(() => undefined);
-    if (voice && !voiceDone && voice.paused && voice.currentSrc) voice.play().catch(() => undefined);
+    if (voice && voiced && !voiceNow.done && voice.paused && voice.currentSrc && voices?.[voiceNow.line]) voice.play().catch(() => undefined);
   }, [halted]); // eslint-disable-line react-hooks/exhaustive-deps -- 只在暂停状态切换时动作
 
   useEffect(() => {
     if (!autoPlay || !beatCmd || halted) return;
     if (beatVideo && !videoDone) return; // 视频未播完,等 onEnded
-    if (!voiceDone) return; // 配音没念完,等它
-    const beat = bundle.shots[beatCmd.shot]?.beats[beatCmd.beatIndex];
-    // 有配音的拍:念完留 600ms 呼吸;视频拍仅留淡入间隙,衔接靠预载
-    const waitMs = voiceQueue.length > 0 ? 600 : beatVideo && !videoFailed ? 120 : Math.min(beat?.durationMs ?? 3000, 8000);
+    if (!lines.done) return; // 台词没走完(配音没念完、这一拍太短读不完):视频停在最后一帧,等它
+    // 有配音的拍:念完留 600ms 呼吸;视频拍仅留淡入间隙,衔接靠预载;有台词的拍时长已经算在换句里
+    const waitMs = voiced ? 600 : (beatVideo && !videoFailed) || dialogue.length > 0 ? 120 : Math.min(beatDoc?.durationMs ?? 3000, 8000);
     const timer = setTimeout(onAdvance, waitMs);
     return () => clearTimeout(timer);
   }); // 无 deps:每次渲染重排计时,view/state 变化自然重置
@@ -333,17 +420,19 @@ export function GameScreen({
   const { cmd } = view; // beat | choices
   // 看过的拍(离开这一拍时才记进度,所以第一遍看的时候不会被当成看过)
   const seenBefore = !!beatCmd && seenBeats.includes(seenBeatKey(beatCmd.shot, beatCmd.beatIndex));
-  const clickable = view.kind === "beat" && (view.cmd.type !== "RENDER_BEAT" || !view.cmd.videoUrl || videoDone || stalled || loadStuck || seenBefore);
+  // 最后一句已经显示出来才放行点击,不会跳过还没露面的台词(ADR-101)
+  const linesShown = lines.line >= dialogue.length - 1;
+  const clickable = view.kind === "beat" && (view.cmd.type !== "RENDER_BEAT" || seenBefore || (linesShown && (!view.cmd.videoUrl || videoDone || stalled || loadStuck)));
   // 画面统一来源:拍渲染时为当前拍;选择卡等待时沿用刚播完的拍(视频停在最后一帧,不黑屏)
   const visual = beatCmd ?? lastBeatRef.current;
   const visualVideo = visual?.videoUrl;
   keyState.current = { clickable, onAdvance };
-  const hint = paused ? t.paused : stalled || loadStuck ? t.tapToContinue : beatVideo && !videoDone && seenBefore ? t.seenSkip : clickable ? (autoPlay && cmd.type === "RENDER_BEAT" ? t.autoPlaying : t.tapToContinue) : beatVideo ? t.videoPlaying : "";
+  const hint = paused ? t.paused : (stalled || loadStuck) && clickable ? t.tapToContinue : beatVideo && !videoDone && seenBefore ? t.seenSkip : clickable ? (autoPlay && cmd.type === "RENDER_BEAT" ? t.autoPlaying : t.tapToContinue) : beatVideo ? t.videoPlaying : "";
   const chapter = currentChapter(bundle, "shot" in cmd ? cmd.shot : undefined);
   const numbered = lineNumbered(bundle.storylines.find((l) => l.id === engineState?.storylineId));
   return (
     // 操作栏展开着时，点画面只把它收起来，不推进剧情
-    <div style={{ ...s.layer, ...(clickable ? s.clickable : {}) }} onClick={controlsOpen ? () => setControlsOpen(false) : clickable ? onAdvance : undefined}>
+    <div style={{ ...s.layer, ...(clickable ? s.clickable : {}) }} onPointerDown={() => (soundBlocked.current = false)} onClick={controlsOpen ? () => setControlsOpen(false) : clickable ? onAdvance : undefined}>
       <audio ref={voiceRef} playsInline />
       {/* 画面层(背景、视频、立绘)包一层:选择时缓慢推近(A9),不影响字幕、HUD 与选择卡 */}
       <div ref={sceneRef} style={s.scene}>
@@ -373,6 +462,8 @@ export function GameScreen({
                 preload="auto"
                 style={{ ...s.bgVideo, opacity: isActive ? 1 : 0, zIndex: isActive ? 2 : 1 }}
                 onCanPlay={() => handleCanPlay(slotIndex, slot.play)}
+                onPlaying={(e) => isActive && servesPlay(buffer, slotIndex, current) && applyVideoSound(e.currentTarget)}
+                onPause={(e) => handleVideoPause(e.currentTarget)}
                 onEnded={() => {
                   if (servesPlay(buffer, slotIndex, current)) setVideoDone(true);
                 }}
@@ -428,7 +519,7 @@ export function GameScreen({
         </span>
       </div>
       {/* 字幕(旁白与对白) */}
-      {cmd.type === "RENDER_BEAT" ? <Subtitle cmd={cmd} /> : null}
+      {cmd.type === "RENDER_BEAT" ? <Subtitle cmd={cmd} line={lines.line} /> : null}
       {/* 选择卡:当前画面保持可见(视频停最后一帧),沉浸不黑屏 */}
       {cmd.type === "SHOW_CHOICES" ? <Choices cmd={cmd} onSelect={onSelectOption} /> : null}
       <span style={s.brand} lang={scriptLang(bundle.meta.title)}>· {bundle.meta.title} ·</span>

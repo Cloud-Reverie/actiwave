@@ -31,7 +31,7 @@ function render(node: ReactNode, kit: Partial<PlayerKit> = {}, withCodex = true)
 }
 
 const beat = (narration: string, dialogue: { speaker: string; text: string }[] = []) => (
-  <Subtitle cmd={{ type: "RENDER_BEAT", shot: "s1", beatIndex: 0, narration, dialogue, sprites: [], transition: "fade" }} />
+  <Subtitle cmd={{ type: "RENDER_BEAT", shot: "s1", beatIndex: 0, narration, dialogue, sprites: [], transition: "fade" }} line={0} />
 );
 
 describe("文字高亮（ADR-063 C2b）", () => {

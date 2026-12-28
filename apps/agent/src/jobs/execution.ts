@@ -289,7 +289,8 @@ async function advance(run: GenerationExecution, asset: typeof cAssets.$inferSel
       const degraded = degradeVideoRequest({ prompt,
         durationSec: typeof input.durationSec === 'number' ? input.durationSec : undefined,
         resolution: strOf(input.resolution), ratio: strOf(input.ratio),
-        generateAudio: typeof input.generateAudio === 'boolean' ? input.generateAudio : undefined,
+        // 没指明就要声音(ADR-101):模型给不了的不请求
+        generateAudio: typeof input.generateAudio === 'boolean' ? input.generateAudio : caps.audio,
         firstFrameImage: first ?? undefined, lastFrameImage: last ?? undefined, refImages: refs.length ? (refs as string[]) : undefined,
         signal: abort.signal }, caps, { model: context.upstream });
       if (degraded.fatal) throw new Error(degraded.fatal);

@@ -146,11 +146,11 @@ describe("AICloud MiniMax H3", () => {
 });
 
 describe("能力表与工厂", () => {
-  it("Seedance 4–30 秒、三档分辨率、首帧强制 adaptive;H3 4–15 秒、768P/2K、无声;都只收公网链接", () => {
+  it("Seedance 4–30 秒、三档分辨率、首帧强制 adaptive;H3 4–15 秒、768P/2K;都自带声音,只收公网链接", () => {
     const s = videoCapabilitiesOf("aicloud", SEEDANCE)!;
     expect(s).toMatchObject({ durationRange: { min: 4, max: 30 }, resolutions: ["480p", "720p", "1080p"], audio: true, framesForceAdaptiveRatio: true, imageInput: "publicUrl", subjectRefs: 30, refsExcludeFrames: true });
     const h = videoCapabilitiesOf("aicloud", H3)!;
-    expect(h).toMatchObject({ durationRange: { min: 4, max: 15 }, resolutions: ["768P", "2K"], audio: false, imageInput: "publicUrl", subjectRefs: 9 });
+    expect(h).toMatchObject({ durationRange: { min: 4, max: 15 }, resolutions: ["768P", "2K"], audio: true, imageInput: "publicUrl", subjectRefs: 9 });
     expect(videoCapabilitiesOf("aicloud", "vidu-q3")).toBeNull();
     expect(videoCapabilitiesOf("kling", "x")).toBeNull();
   });

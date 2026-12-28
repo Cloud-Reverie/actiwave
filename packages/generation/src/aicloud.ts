@@ -54,8 +54,8 @@ export function aicloudVideoCapabilities(model: string | undefined): VideoCapabi
       durations: [], durationRange: { min: 4, max: 15 },
       resolutions: ["768P", "2K"], defaultResolution: "768P",
       ratios: FIXED_RATIOS, framesForceAdaptiveRatio: false,
-      // 手册没有输出音频开关,按无声处理(不虚报能力)
-      audio: false, maxPromptChars: 7000, imageInput: "publicUrl",
+      // 出片一直带声音(2026-12-28 实测说出了提示词里的台词),网关不收 generate_audio,关不掉
+      audio: true, maxPromptChars: 7000, imageInput: "publicUrl",
     };
   }
   return null;

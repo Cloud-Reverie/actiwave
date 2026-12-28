@@ -233,7 +233,8 @@ services:
     hostname: toolbox
     restart: unless-stopped
     logging: *default-logging
-    mem_limit: 256m
+    # 听写(ADR-101)时另起一个进程载入模型,占四百多 MB,听完就退;平时只有几十 MB
+    mem_limit: 900m
     cpus: 1.0
     environment:
       STORAGE_DIR: /storage
