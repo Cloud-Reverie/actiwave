@@ -230,6 +230,11 @@ export function GameScreen({
   const pauseKey = beatCmd ? `${beatCmd.shot}#${beatCmd.beatIndex}` : view.kind;
   useEffect(() => setPaused(false), [pauseKey]);
   const halted = paused || suspended;
+  // 游戏内控件平时只留一个开关钮（ADR-100）；设置、图鉴等盖上来时（含 Esc 打开）收起
+  const [controlsOpen, setControlsOpen] = useState(false);
+  useEffect(() => {
+    if (suspended) setControlsOpen(false);
+  }, [suspended]);
   useEffect(() => {
     const video = videoRefs.current[buffer.active];
     const voice = voiceRef.current;
@@ -337,7 +342,8 @@ export function GameScreen({
   const chapter = currentChapter(bundle, "shot" in cmd ? cmd.shot : undefined);
   const numbered = lineNumbered(bundle.storylines.find((l) => l.id === engineState?.storylineId));
   return (
-    <div style={{ ...s.layer, ...(clickable ? s.clickable : {}) }} onClick={clickable ? onAdvance : undefined}>
+    // 操作栏展开着时，点画面只把它收起来，不推进剧情
+    <div style={{ ...s.layer, ...(clickable ? s.clickable : {}) }} onClick={controlsOpen ? () => setControlsOpen(false) : clickable ? onAdvance : undefined}>
       <audio ref={voiceRef} playsInline />
       {/* 画面层(背景、视频、立绘)包一层:选择时缓慢推近(A9),不影响字幕、HUD 与选择卡 */}
       <div ref={sceneRef} style={s.scene}>
@@ -418,7 +424,7 @@ export function GameScreen({
         )}
         {/* 控制按钮的点击不能冒泡到画面层,否则被当成「点击继续」跳过一拍 */}
         <span onClick={(e) => e.stopPropagation()}>
-          <Controls autoPlay={autoPlay} onToggleAuto={onToggleAuto} muted={muted} onToggleMute={onToggleMute} onGallery={onGallery} onCodex={onCodex} codexNew={codexNew} onSettings={onSettings} onExit={onExit} />
+          <Controls open={controlsOpen} onOpenChange={setControlsOpen} autoPlay={autoPlay} onToggleAuto={onToggleAuto} muted={muted} onToggleMute={onToggleMute} onGallery={onGallery} onCodex={onCodex} codexNew={codexNew} onSettings={onSettings} onExit={onExit} />
         </span>
       </div>
       {/* 字幕(旁白与对白) */}

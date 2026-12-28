@@ -1,7 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 
 /**
- * 播放器截图矩阵（播放器皮肤执行计划 A0）：主题 × 尺寸 × 语言，每组截标题、旁白、设置、对白、退出确认、选择卡、结局、回廊八个画面，
+ * 播放器截图矩阵（播放器皮肤执行计划 A0）：主题 × 尺寸 × 语言，每组截标题、旁白、设置、对白、展开的操作栏、退出确认、选择卡、结局、回廊九个画面，
  * 另有选角画面（cast=1）、带结局信息的结局画面（ending=info）、图鉴（codex=1：带入口的标题画面与图鉴页）
  * 与出场与收录（codex=live：词条提示、图鉴小卡、人物出场卡与物品提示）、图鉴自定义名称（labels=1，只截中文）、
  * 身份卡（cast=1&codex=live：选角后亮出主角的头衔与一句介绍）、回响（echo=1：结局页的「聆听回响」与回响面板），后六项见 ADR-063；
@@ -25,8 +25,8 @@ const SIZES = [
 const LANGS = ["zh", "en"] as const;
 
 const LABEL = {
-  zh: { start: "开始游戏", gallery: "剧情回廊", exit: "结束游戏", keepPlaying: "继续游戏", codex: "图鉴", claim: "领取身份", echoes: "聆听回响", next: "下一章", cont: "继续", openGallery: "打开剧情回廊" },
-  en: { start: "Start", gallery: "Story Gallery", exit: "Quit", keepPlaying: "Keep playing", codex: "Codex", claim: "Take this role", echoes: "Echoes", next: "Next chapter", cont: "Continue", openGallery: "Open story gallery" },
+  zh: { start: "开始游戏", gallery: "剧情回廊", exit: "结束游戏", keepPlaying: "继续游戏", codex: "图鉴", claim: "领取身份", echoes: "聆听回响", next: "下一章", cont: "继续", openGallery: "打开剧情回廊", controls: "展开操作栏" },
+  en: { start: "Start", gallery: "Story Gallery", exit: "Quit", keepPlaying: "Keep playing", codex: "Codex", claim: "Take this role", echoes: "Echoes", next: "Next chapter", cont: "Continue", openGallery: "Open story gallery", controls: "Show controls" },
 } as const;
 
 /** 推进假时钟，让淡入、过渡和图片解码落定；示例作品每拍 8 秒，不会触发自动播放 */
@@ -96,6 +96,9 @@ for (const theme of THEMES) {
         await settle(page);
         await shoot(page, `${id}-dialogue`, failures);
 
+        // 操作栏平时只有一个开关钮（ADR-100），点开才有结束键
+        await page.getByRole("button", { name: LABEL[lang].controls, exact: true }).click();
+        await shoot(page, `${id}-controls`, failures);
         // 结束键是图标按钮，按无障碍名称找（早先是「✕」字符）
         await page.getByRole("button", { name: LABEL[lang].exit, exact: true }).click();
         await expect(page.getByRole("alertdialog")).toBeVisible();
@@ -283,6 +286,7 @@ for (const theme of THEMES) {
         await expect(page.locator('[data-recap="next"]')).toBeVisible();
         await page.getByRole("button", { name: LABEL[lang].next, exact: true }).click();
         await settle(page);
+        await page.getByRole("button", { name: LABEL[lang].controls, exact: true }).click();
         await page.getByRole("button", { name: LABEL[lang].openGallery, exact: true }).click();
         await expect(page.locator("[data-chapter-list]")).toBeVisible();
         await shoot(page, `${id}-chapter-here`, failures);
@@ -396,8 +400,65 @@ test("player name-card rewatch", async ({ page }) => {
   await expect(card).toContainText("金吾卫中郎将·等信人");
   await page.clock.runFor(5_000);
   await expect(card).toHaveCount(0);
+  await page.getByRole("button", { name: LABEL.zh.controls, exact: true }).click();
   await page.getByRole("button", { name: LABEL.zh.openGallery, exact: true }).click();
   await settle(page);
   await page.getByRole("button", { name: "回看这一幕", exact: true }).click();
   await expect(card).toContainText("金吾卫中郎将·等信人");
 });
+
+// 操作栏收放（ADR-100）：平时只有开关钮；点画面先收起、不推进剧情；自动播放和静音点了不收；没有操作自己收起；
+// Esc 打开设置时一并收起。每种控件版式各跑一遍（tang 是 buttons，nautilus 是 strip）。只验行为，不截图。
+for (const theme of ["tang", "nautilus"]) {
+  test(`player controls collapse ${theme}`, async ({ page }) => {
+    test.setTimeout(60_000);
+    await page.clock.install({ time: new Date("2026-11-27T12:00:00Z") });
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.goto(`${lab}/?theme=${theme}&lang=zh`);
+    await page.getByRole("button", { name: LABEL.zh.start, exact: true }).click();
+    await settle(page);
+    const bar = page.locator("[data-controls]");
+    const buttons = bar.getByRole("button");
+    const toggle = page.locator("[data-controls-toggle]");
+    const auto = bar.getByRole("button", { name: /^自动播放/ });
+    await expect(buttons).toHaveCount(1);
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+
+    // 开关钮展开前后在同一个位置
+    const at = await toggle.boundingBox();
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(await toggle.boundingBox()).toEqual(at);
+
+    // 关掉自动播放（免得下面推进时钟时换拍），操作栏还开着；鼠标停在上面不会自己收
+    await auto.click();
+    await expect(auto).toHaveAttribute("aria-pressed", "false");
+    await page.clock.runFor(8_000);
+    await expect(auto).toBeVisible();
+
+    // 点画面：先收起，台词不变（下面收起之后再点一下才推进）；底板边上也能点开
+    const line = await page.locator("body").innerText();
+    await advance(page);
+    await expect(buttons).toHaveCount(1);
+    const plate = (await bar.boundingBox())!;
+    await page.mouse.click(plate.x + plate.width - 4, plate.y + plate.height / 2);
+    await expect(auto).toBeVisible();
+    expect(await page.locator("body").innerText()).toBe(line);
+
+    // 鼠标移开，没有操作就自己收起
+    await page.mouse.move(400, 200);
+    await page.clock.runFor(4_000);
+    await expect(auto).toBeVisible();
+    await page.clock.runFor(1_500);
+    await expect(buttons).toHaveCount(1);
+    await advance(page);
+    await settle(page);
+    expect(await page.locator("body").innerText()).not.toBe(line);
+
+    // Esc 打开设置：一并收起
+    await toggle.click();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await expect(buttons).toHaveCount(1);
+  });
+}

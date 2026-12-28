@@ -121,6 +121,15 @@ export function CloseIcon() {
   );
 }
 
+/** 游戏内控件的开关图标（ADR-100）：收起时三道横线，展开时一个朝右的尖角（往右收回去）；与关闭叉分得开，不会当成结束游戏 */
+export function ControlsToggleIcon({ open }: { open: boolean }) {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden style={{ display: "block", margin: "auto" }}>
+      <path d={open ? "M6,3.2l4.8,4.8L6,12.8" : "M2.5,4h11M2.5,8h11M2.5,12h11"} style={{ fill: "none", stroke: "currentColor", strokeWidth: 1.4, strokeLinecap: "round", strokeLinejoin: "round" }} />
+    </svg>
+  );
+}
+
 /** 设置图标（HUD，A8）：与回廊图标同规格 */
 export function SettingsIcon() {
   return (
