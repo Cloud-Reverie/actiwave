@@ -6,7 +6,7 @@
  * 先锁 c_ai_control(lockControl)之后做,和受理、结算串行,不会和正在进行的预占打架。
  * 点数一律是千分之一点(mpt),折扣是千分比。
  */
-import { and, asc, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNull, lte, max, or, sql } from 'drizzle-orm';
 import type { JobTransaction } from './jobs';
 import {
   cAiConfigChanges, cAiControl, cAiCreditMoves, cAiPickOrders, cAiPlanPools, cAiPlans, cAiPools, cAiPoolTypes, cAiUserPlans,
@@ -123,12 +123,19 @@ export async function ensurePlanPools(tx: JobTransaction, userId: string, now = 
   const live = await tx.select({ poolTypeId: cAiPools.poolTypeId }).from(cAiPools)
     .where(and(eq(cAiPools.userId, userId), eq(cAiPools.source, 'plan'), activeAt(now)));
   const have = new Set(live.map((r) => r.poolTypeId));
-  const rows = wanted.filter((p) => !have.has(p.poolTypeId)).map((p) => {
+  const missing = wanted.filter((p) => !have.has(p.poolTypeId));
+  if (!missing.length) return;
+  const ended = new Map((await tx.select({ poolTypeId: cAiPools.poolTypeId, at: max(cAiPools.expiresAt) }).from(cAiPools)
+    .where(and(eq(cAiPools.userId, userId), eq(cAiPools.source, 'plan'), isNull(cAiPools.revokedAt), lte(cAiPools.expiresAt, now)))
+    .groupBy(cAiPools.poolTypeId)).map((r) => [r.poolTypeId, r.at]));
+  const rows = missing.map((p) => {
     const w = periodWindow(p.period, now);
+    // 改过周期时,上一份可能就在这一期里到期(周一把按天改成按周):从它到期那一刻接着算,不和它的开始时间撞上唯一索引
+    const last = ended.get(p.poolTypeId);
     return { userId, poolTypeId: p.poolTypeId, source: 'plan' as const, planId: plan.plan.id, period: p.period,
-      grantedMpt: p.pointsMpt, discountPermille: p.discountPermille, startsAt: w.start, expiresAt: w.end };
+      grantedMpt: p.pointsMpt, discountPermille: p.discountPermille, startsAt: last && last > w.start ? last : w.start, expiresAt: w.end };
   });
-  if (rows.length) await tx.insert(cAiPools).values(rows).onConflictDoNothing();
+  await tx.insert(cAiPools).values(rows).onConflictDoNothing();
 }
 
 /** 系统的「常驻补偿池」类型(迁移时建好;测试库没有时补建) */
