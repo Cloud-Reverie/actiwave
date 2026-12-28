@@ -11,6 +11,7 @@ import {
   type ProjectLanguages,
 } from "@actiwave/dsl";
 import { applyBundleLocalization, applyBundleVoices, localeOf, swapUrls, type PlayBundle, type PlayLocale, type PlayVoice } from "@actiwave/runtime-core";
+import { withLineCues, type SpeechTranscript } from "./line-cues";
 
 /** 一句译文的配音(ADR-074 第 4 期,同 ADR-058):text 是生成时的译文,与当前译文不一致就不播 */
 export interface RowVoice {
@@ -114,6 +115,8 @@ export function buildLanguageLayers(input: {
   targets: readonly string[];
   urlSwaps: ReadonlyMap<string, UrlSwaps>;
   voiceMedia?: ReadonlyMap<string, PlayVoice>;
+  /** 视频地址 → 听写结果(ADR-101):语言版本的视频按这种语言的台词对时间 */
+  speechAt?: (videoUrl: string) => SpeechTranscript | null | undefined;
 }): LanguageLayers {
   const locales: Record<string, PlayLocale> = {};
   const missing: Record<string, LocalizationUnit[]> = {};
@@ -123,9 +126,10 @@ export function buildLanguageLayers(input: {
     missing[lang] = input.units.filter((u) => !texts.has(u.key));
     const swaps = input.urlSwaps.get(lang);
     const localized = applyBundleLocalization(input.bundle, (key) => texts.get(key)?.value);
-    const shown = swapUrls(localized, swaps?.plain ?? new Map());
+    const timed = (b: PlayBundle) => withLineCues(b, input.speechAt ?? (() => null), input.bundle);
+    const shown = timed(swapUrls(localized, swaps?.plain ?? new Map()));
     const voiced = applyBundleVoices(shown, (key) => translatedVoice(texts.get(key), media), swaps?.speech ?? new Map());
-    locales[lang] = localeOf(input.bundle, shown, voiced);
+    locales[lang] = localeOf(input.bundle, shown, timed(voiced));
   }
   return { languages: { source: input.languages.source, available: [input.languages.source, ...input.targets] }, locales, missing };
 }

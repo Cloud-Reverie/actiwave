@@ -79,7 +79,7 @@ jobs:
           fi
           echo "code=$code" | tee -a "$GITHUB_OUTPUT"
           # 工具箱(ADR-070)及截帧接入有改动时才装 ffmpeg、构建工具箱镜像
-          if [ "$code" = true ] && grep -qE '^apps/toolbox/|video-poster' <<<"$files"; then toolbox=true; else toolbox=false; fi
+          if [ "$code" = true ] && grep -qE '^apps/toolbox/|video-poster|video-speech|video-derived' <<<"$files"; then toolbox=true; else toolbox=false; fi
           echo "toolbox=$toolbox" | tee -a "$GITHUB_OUTPUT"
       - if: steps.diff.outputs.code == 'true'
         uses: pnpm/action-setup@v4
@@ -128,12 +128,14 @@ jobs:
         env:
           TEST_DATABASE_ADMIN_URL: postgres://actiwave_test:test-only@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/postgres
           TEST_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
-      # 工具箱镜像不随 Deploy 构建(服务器按版本号就地建);改了它才在这里确认 Dockerfile 能建起来、ffmpeg 能用
+      # 工具箱镜像不随 Deploy 构建(服务器按版本号就地建);改了它才在这里确认 Dockerfile 能建起来、ffmpeg 和听写能用
       - name: 工具箱镜像可构建
         if: steps.diff.outputs.code == 'true' && steps.diff.outputs.toolbox == 'true'
         run: |
           docker build -t toolbox-ci apps/toolbox
           docker run --rm --entrypoint ffmpeg toolbox-ci -hide_banner -version | head -1
+          # 听写(ADR-101)的模型能载入:给两秒静音，能出结果就行
+          head -c 64000 /dev/zero | docker run -i --rm --entrypoint node toolbox-ci speech.mjs /opt/speech-model | tee /dev/stderr | grep -q '"tokens"'
       # turbo 不会自己清理本地缓存;存回 GitHub 前删掉 7 天没更新过的条目,免得缓存越存越大、上传下载变慢
       - name: 清理 turbo 缓存
         if: steps.diff.outputs.code == 'true'

@@ -67,6 +67,13 @@ Skill（技能）是一项生成能力的代码定义：技能清单（键、显
 - 挂载：采纳后在对白行（或回响、评语那一条）写 `voice: { asset, text }`，`text` 是生成时的台词。台词改过与 `text` 不一致时，播放数据不下发这一句，配音面板标「需要重新配音」。
 - 译文配音（ADR-074 第 4 期）：`POST /api/creator/projects/:id/localizations/:lang/voices`（`{keys: [条目位置]}`，一次至多 100 句）用这种语言音色表（`c_localizations` 里 `kind=voice` 的 `voice/<实体 id>`、`voice/narrator`）里说话人的音色念当前译文（`@{名字}` 念成这种语言的名字），同一技能、计费与整批受理；资产 `provenance` 记 `lang` 与 `l10nKey`。受理时就在译文行的 `voice` 列写 `{ asset, text }`（`text` 是生成时的译文），生成好后翻译页调 `POST …/localizations/:lang/voices/settle` 把就绪的音频采纳进作品。试听按音色的语言念（`voicePreviewText`）。
 
+## 视频自带的人声（ADR-101）
+
+- 出视频时能带声音的模型（能力表 `audio`）默认带：Seedance 传 `generate_audio: true`，H3 一直带、网关不收这个字段，海螺没有声音。
+- 听写：视频采纳或上传后，server 排队调工具箱 `GET /speech/tokens?key=`，结果 `{ ms, tokens: [[字, 毫秒], …] }` 存成 JSON 挂在资产的 `speech` 槽位（`assets/video-speech.ts`）。没有声音、没人说话也存一份空的。没配 `TOOLBOX_URL` 或工具箱不在时跳过。
+- 对台词：组装播放包时按拼音把听到的字和这一拍的台词对齐（`projects/line-cues.ts`），对得上的拍带 `lineCues`；带人声的语言版本视频用译文另对一次。
+- 重跑听写：删掉资产的 `speech` 槽位，下次打开试玩或发布时会补。
+
 ## 任务、计量与预算
 
 - 受理、租约、恢复和费用身份：[protocols/task.md](../protocols/task.md)。

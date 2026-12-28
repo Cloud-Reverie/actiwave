@@ -362,7 +362,7 @@ describe("supportsRequest:渠道没收下请求时换下一个模型,只换到�
     expect(supportsRequest("video", ...hailuo, { ...base, resolution: "768p", lastFrameAssetId: "a" })).toBe(false); // 没有尾帧
     expect(supportsRequest("video", ...hailuo, { ...base, resolution: "768p", durationSec: 8 })).toBe(false); // 只有 6、10 秒
     expect(supportsRequest("video", ...seedance, { ...base, generateAudio: true })).toBe(true);
-    expect(supportsRequest("video", ...h3, { prompt: "雾巷", durationSec: 6, generateAudio: true })).toBe(false); // H3 不出声音
+    expect(supportsRequest("video", ...h3, { prompt: "雾巷", durationSec: 6, generateAudio: true })).toBe(true);
     expect(supportsRequest("video", ...h3, { prompt: "雾巷", durationSec: 20 })).toBe(false); // 超出 4~15 秒
     expect(supportsRequest("video", ...seedance, { ...base, firstFrameAssetId: "a", refAssets: [{ assetId: "r" }] })).toBe(false); // 帧和参考图二选一
     expect(supportsRequest("video", ...seedance, { ...base, ratio: "2:1" })).toBe(false);

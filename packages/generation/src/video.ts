@@ -26,7 +26,7 @@ export interface VideoSubmitRequest {
   resolution?: string;
   /** 宽高比:"adaptive"(跟随首帧/素材)或固定比例如 "16:9";不传=渠道默认 */
   ratio?: string;
-  /** 请求原生音频;不支持的模型自动降级为静音并记录 */
+  /** 视频自带声音(人声、音效);worker 缺省打开(ADR-101),不支持的模型自动降级为静音并记录 */
   generateAudio?: boolean;
   signal?: AbortSignal;
 }
@@ -89,7 +89,7 @@ export interface VideoCapabilities {
   framesForceAdaptiveRatio?: boolean;
   /** 素材图怎么给渠道:dataUrl=base64 内联(缺省);publicUrl=只收公网 https 直链 */
   imageInput?: "dataUrl" | "publicUrl";
-  /** 原生音频(Seedance 默认开/可灵 native/多数模型无) */
+  /** 出的视频能自带声音(Seedance 有开关,H3 一直带,海螺没有) */
   audio: boolean;
   /** 提示词字符上限 */
   maxPromptChars: number;

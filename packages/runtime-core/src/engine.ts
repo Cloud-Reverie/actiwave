@@ -120,6 +120,11 @@ export type PlayBeat = BundleBeat & {
   frameUrl?: string;
   voices?: (PlayVoice | null)[];
   /**
+   * 视频里有人在说这些台词时,每句从视频的第几毫秒开始(ADR-101),与 dialogue 逐行对齐、不倒退。
+   * 发布时由视频的听写结果和台词对出来;对不上(只有环境声、说的是别的话)、没有视频、旧包都没有
+   */
+  lineCues?: number[];
+  /**
    * 玩家旁白的显示文字(ADR-074,只在语言叠加层里出现):情节描述留作画面推导(@ 引用按原文解析),
    * 换了语言的旁白另放这里,@ 引用已换成当前语言的名字
    */
@@ -394,6 +399,8 @@ export type EngineCommand =
       videoUrl?: string;
       /** 逐行配音(与 dialogue 对齐;无配音的行为 null;整拍没有配音时缺省) */
       voices?: (PlayVoice | null)[];
+      /** 视频里每句台词开始的时间(ADR-101,见 PlayBeat.lineCues) */
+      lineCues?: number[];
       /** 入场过渡(缺省字段归一为 fade) */
       transition: BeatTransition;
     }
@@ -1105,6 +1112,7 @@ function renderBeat(state: EngineState, bundle: PlayBundle, shot: PlayShot, beat
     bgmUrl: shot.bgmUrl,
     videoUrl: beat.videoUrl,
     ...(beat.voices?.some(Boolean) ? { voices: beat.voices } : {}),
+    ...(beat.videoUrl && beat.lineCues?.length === beat.dialogue.length ? { lineCues: beat.lineCues } : {}),
     transition: beat.transition ?? "fade",
   };
 }

@@ -1,5 +1,5 @@
 import { createRoot } from "react-dom/client";
-import { emptyProgress, type PlayProgress, type SaveData } from "@actiwave/runtime-core";
+import { emptyProgress, type PlayBundle, type PlayProgress, type SaveData } from "@actiwave/runtime-core";
 import { PLAYER_SLOTS, freezePlayerSkin, getOrnament, getPreset, markPlayerReady, normalizeTheme, packAssetFiles, type PlayerSlot, type ThemeSpec } from "@actiwave/theme";
 import { ActiwavePlayer, type SaveStorage } from "../src";
 import { EXTREME_THEME, labBundle } from "./fixture";
@@ -36,9 +36,12 @@ import { GraphicsSheet } from "./sheet";
  * - cover=<地址>：换作品封面（如截图脚本拦截的本地图片），看主菜单压在不同封面上的效果
  * - titleimg=<地址>：作品标题图（ADR-073），主菜单画图不写字
  * - keep=1：存档存进 sessionStorage，玩几拍后刷新，主菜单显示「继续」与「上次停在」
+ * - seen=分镜#0,分镜#1：这些拍算看过（可以中途点过去）
  * - progress=some：进度里预先走过 s1 并达成结局 endA（主菜单的探索度、结局菱形与计数有内容）
  * - route=1：换成章节路线的示例作品（ADR-097，fixture-route.ts）：走完一章选下一章；routetitle 换选路页标题，
  *   pics=<目录> 换成那个目录里的图片（对设计稿用）
+ * - bundle=tmp/x.json：换成 lab/tmp 里的发布包（不进仓库；网站 /api/works/<id>/versions/<v>/bundle 的内容，视频地址改成 tmp/ 下的文件），
+ *   看真实作品的画面、声音和台词换句（ADR-101）；theme 不写时用包里自带的主题
  * 存档只放内存，每次打开都是全新开局。
  */
 const params = new URLSearchParams(location.search);
@@ -72,6 +75,8 @@ function memoryStorage(): SaveStorage {
       ? { ...emptyProgress(), seenBeats: ["s1#0", "s1#1", "s2#0"], codexViewed: ["su"] }
       : params.get("progress") === "some"
       ? { ...emptyProgress(), visitedShots: ["s1", "endA"], endings: [{ shot: "endA", at: "2026-12-01T00:00:00Z" }], galleryOpenedAt: "2026-12-02T00:00:00Z" }
+      : params.get("seen")
+      ? { ...emptyProgress(), seenBeats: params.get("seen")!.split(",") }
       : null;
   return {
     load: () => save,
@@ -85,7 +90,8 @@ function memoryStorage(): SaveStorage {
   };
 }
 
-const base = params.get("route") ? labRouteBundle({ theme, pics: params.get("pics") ?? undefined, title: params.get("routetitle") ?? undefined, map: params.get("map") === "1" ? true : (params.get("map") ?? undefined) }) : labBundle({ theme, spoiler, cast: params.get("cast") === "1", endingInfo: params.get("ending") === "info", codex, codexLabels: params.get("labels") === "1", echoes: params.get("echo") === "1", idle: params.get("idle") === "1" ? 1 : params.get("idle") === "2" ? 2 : undefined, lineBackdrop: params.get("backdrop") === "line", chapterBackdrop: params.get("backdrop") === "chapter", recap: params.get("recap") === "voice" ? "voice" : params.get("recap") === "text" ? "text" : undefined, nameCard: params.get("namecard") === "1", video: (["ok", "broken", "hung"] as const).find((v) => v === params.get("video")) });
+const real = params.get("bundle") ? ((await (await fetch(params.get("bundle")!)).json()) as PlayBundle) : null;
+const base = real ? { ...real, ...(theme ? { theme } : {}) } : params.get("route") ? labRouteBundle({ theme, pics: params.get("pics") ?? undefined, title: params.get("routetitle") ?? undefined, map: params.get("map") === "1" ? true : (params.get("map") ?? undefined) }) : labBundle({ theme, spoiler, cast: params.get("cast") === "1", endingInfo: params.get("ending") === "info", codex, codexLabels: params.get("labels") === "1", echoes: params.get("echo") === "1", idle: params.get("idle") === "1" ? 1 : params.get("idle") === "2" ? 2 : undefined, lineBackdrop: params.get("backdrop") === "line", chapterBackdrop: params.get("backdrop") === "chapter", recap: params.get("recap") === "voice" ? "voice" : params.get("recap") === "text" ? "text" : undefined, nameCard: params.get("namecard") === "1", video: (["ok", "broken", "hung"] as const).find((v) => v === params.get("video")) });
 /** 纹样包全景：试衣间把 packages/theme/assets 当静态目录（vite publicDir），地址形如 /<包>/<版本>/<相对路径>；真实发布包里是对象存储地址 */
 function labSkin(spec: ThemeSpec) {
   const normalized = normalizeTheme(spec);
