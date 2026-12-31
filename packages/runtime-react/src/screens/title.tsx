@@ -5,6 +5,7 @@ import type { PlayerGraphics } from "@actiwave/theme";
 import type { Exploration } from "../exploration";
 import { fill, useStrings } from "../i18n";
 import { useLayout } from "../layout";
+import { SYSTEM_STYLES } from "../styles/system";
 import { usePackArt, useS, useSkinInfo } from "../styles-context";
 import { prefersReducedMotion } from "./ambience";
 import { NewBadge } from "./badge";
@@ -38,6 +39,8 @@ export interface TitleScreenProps {
   codexCount?: { collected: number; total: number };
   /** 有新收录、还没看过的条目 */
   codexNew?: boolean;
+  /** 平台标识（网页播放页）：左下角归探索度与入口，各版式自己给它留位置 */
+  branding?: ReactNode;
 }
 
 /**
@@ -123,7 +126,7 @@ function useTitleFit(ref: React.RefObject<HTMLElement | null>, base: CSSProperti
 }
 
 /** panel（现状）：封面 + 半透明面板 + 竖排菜单 */
-function PanelTitle({ meta, hasSave, onStart, onLoad, onGallery, onExit, onSettings, onCodex, codexNew }: TitleScreenProps) {
+function PanelTitle({ meta, hasSave, onStart, onLoad, onGallery, onExit, onSettings, onCodex, codexNew, branding }: TitleScreenProps) {
   const s = useS();
   const t = useStrings();
   return (
@@ -172,6 +175,7 @@ function PanelTitle({ meta, hasSave, onStart, onLoad, onGallery, onExit, onSetti
           </>
         )}
       </PlayerPanel>
+      {branding ? <div style={SYSTEM_STYLES.branding}>{branding}</div> : null}
     </div>
   );
 }
@@ -460,14 +464,17 @@ function ResumeBlock({ hasSave, resume, onStart, onLoad, align, framed }: Pick<T
   );
 }
 
-function SystemBar({ onExit, onSettings, framed }: Pick<TitleScreenProps, "onExit" | "onSettings"> & { framed?: boolean }) {
+/** 右上角一排：平台标识（在按钮左边，同一排里排开，不会压住别的内容）、设置、离开 */
+function SystemBar({ onExit, onSettings, branding, framed }: Pick<TitleScreenProps, "onExit" | "onSettings" | "branding"> & { framed?: boolean }) {
   const s = useS();
   const t = useStrings();
   const round = useRoundArt();
-  if (!onExit && !onSettings) return null;
+  if (!onExit && !onSettings && !branding) return null;
+  const brand = branding ? <div style={SYSTEM_STYLES.brandingInline}>{branding}</div> : null;
   if (framed && round) {
     return (
       <div style={s.menuSys}>
+        {brand}
         {onSettings ? <RoundSysButton bg={round} icon={round.settings} label={t.settings} onClick={onSettings} /> : null}
         {onExit ? <RoundSysButton bg={round} icon={round.quit} label={t.exit} onClick={onExit} /> : null}
       </div>
@@ -476,6 +483,7 @@ function SystemBar({ onExit, onSettings, framed }: Pick<TitleScreenProps, "onExi
   const btn = framed ? { ...s.menuSysBtn, ...s.framedSysBtn } : s.menuSysBtn;
   return (
     <div style={s.menuSys}>
+      {brand}
       {onSettings ? (
         <button type="button" style={btn} onClick={onSettings}>
           <SettingsIcon />
@@ -545,7 +553,7 @@ function MenuTitle(props: TitleScreenProps) {
     <div style={{ ...s.layer, ...s.menuLayer }}>
       <Cover meta={meta} />
       <div style={s.menuFade} />
-      <SystemBar onExit={props.onExit} onSettings={props.onSettings} />
+      <SystemBar onExit={props.onExit} onSettings={props.onSettings} branding={props.branding} />
       <div style={s.menuLeft}>
         <GameTitle meta={meta} style={s.menuTitle!} />
         {info ? <p style={s.menuMeta}>{info}</p> : null}
@@ -578,6 +586,8 @@ function PosterTitle(props: TitleScreenProps) {
       <Cover meta={meta} />
       <div style={s.posterFade} />
       <SystemBar onExit={props.onExit} onSettings={props.onSettings} />
+      {/* 作品名居中：标识放左上角，与右上角的按钮对称 */}
+      {props.branding ? <div style={{ ...SYSTEM_STYLES.branding, ...SYSTEM_STYLES.brandingTop }}>{props.branding}</div> : null}
       <div style={s.posterHead}>
         <GameTitle meta={meta} style={s.posterTitle!} />
         {info ? <p style={s.menuMeta}>{info}</p> : null}
@@ -739,7 +749,7 @@ function FramedTitle(props: TitleScreenProps) {
     <div style={{ ...s.layer, ...s.menuLayer }}>
       <Cover meta={meta} style={s.framedCover} />
       <div style={s.framedFade} />
-      <SystemBar onExit={props.onExit} onSettings={props.onSettings} framed />
+      <SystemBar onExit={props.onExit} onSettings={props.onSettings} branding={props.branding} framed />
       <div style={{ ...s.menuLeft, ...s.framedLeft }}>
         {/* 标题与信息行同宽：信息行两侧饰线伸到标题（文字或标题图）两端 */}
         <div style={s.framedHead}>

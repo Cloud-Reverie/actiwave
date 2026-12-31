@@ -37,12 +37,7 @@ export type PreviewDevice = keyof typeof FRAMES;
 export function PlayerTitlePreview({ meta, theme, locale, branding, className }: PlayerTitlePreviewProps) {
   return (
     <PreviewFrame theme={theme} locale={locale} className={className}>
-      <TitleScreen meta={meta} hasSave={false} onStart={noop} onLoad={noop} onExit={noop} />
-      {branding ? (
-        <div style={SYSTEM_STYLES.branding}>
-          <div style={theme?.mode === "light" ? SYSTEM_STYLES.brandingPlate : undefined}>{branding}</div>
-        </div>
-      ) : null}
+      <TitleScreen meta={meta} hasSave={false} onStart={noop} onLoad={noop} onExit={noop} branding={branding ? <div style={theme?.mode === "light" ? SYSTEM_STYLES.brandingPlate : undefined}>{branding}</div> : undefined} />
     </PreviewFrame>
   );
 }
