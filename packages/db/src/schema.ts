@@ -212,6 +212,9 @@ export const cProjects = pgTable("c_projects", {
   coverAssetId: uuid("cover_asset_id"), // 不 FK assets:互相引用成环,应用层校验
   /** 标题图(作品名的位图字,透明底;ADR-073):主菜单用它代替标题文字;不 FK,理由同封面 */
   titleImageAssetId: uuid("title_image_asset_id"),
+  /** 标题画面的视频与配乐(ADR-102):主菜单用视频代替封面、循环放配乐,两样各放各的;不 FK,理由同封面 */
+  titleVideoAssetId: uuid("title_video_asset_id"),
+  titleMusicAssetId: uuid("title_music_asset_id"),
   premise: text("premise").notNull().default(""),
   stylePrompt: text("style_prompt").notNull().default(""),
   styleRefAssetId: uuid("style_ref_asset_id"),
@@ -519,8 +522,8 @@ export const cAssets = pgTable(
 export const PUBLICATION_SOURCE_FORMAT = 2 as const;
 export interface PublicationSource {
   formatVersion: typeof PUBLICATION_SOURCE_FORMAT;
-  /** titleImageAssetId:标题图(ADR-073 起写入);theme:作品主题(ADR-061 补充六起写入;更早的快照没有,改编出的作品没有主题);codexLabels:图鉴名称(ADR-063 C3 起写入);chapters:章节(ADR-064 起写入);languages:语言设置(ADR-074 起写入) */
-  project: { title: string; synopsis: string | null; premise: string; stylePrompt: string; variables: unknown; selection: unknown; coverAssetId: string | null; titleImageAssetId?: string | null; theme?: unknown; codexLabels?: unknown; chapters?: unknown; languages?: unknown };
+  /** titleImageAssetId:标题图(ADR-073 起写入);titleVideoAssetId、titleMusicAssetId:标题画面的视频与配乐(ADR-102 起写入);theme:作品主题(ADR-061 补充六起写入;更早的快照没有,改编出的作品没有主题);codexLabels:图鉴名称(ADR-063 C3 起写入);chapters:章节(ADR-064 起写入);languages:语言设置(ADR-074 起写入) */
+  project: { title: string; synopsis: string | null; premise: string; stylePrompt: string; variables: unknown; selection: unknown; coverAssetId: string | null; titleImageAssetId?: string | null; titleVideoAssetId?: string | null; titleMusicAssetId?: string | null; theme?: unknown; codexLabels?: unknown; chapters?: unknown; languages?: unknown };
   /** 译文(ADR-074 起写入;没有译文的作品不写) */
   localizations?: PublicationLocalization[];
   codex: Array<{ slug: string; type: 'character' | 'scene' | 'item' | 'custom'; name: string; doc: unknown; revision: number }>;

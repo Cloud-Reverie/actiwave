@@ -48,6 +48,9 @@ export interface ScriptProjectInfo {
   coverAssetId?: string;
   /** 标题图(ADR-073) */
   titleImageAssetId?: string;
+  /** 标题画面的视频与配乐(ADR-102) */
+  titleVideoAssetId?: string;
+  titleMusicAssetId?: string;
   /** 作品主题(ThemeSpec,服务端按主题规则校验) */
   theme?: unknown;
   /** 剧情回廊设置 */
@@ -299,6 +302,8 @@ const Envelope = z.object({
     narratorVoice: z.string().optional(),
     coverAssetId: z.string().optional(),
     titleImageAssetId: z.string().optional(),
+    titleVideoAssetId: z.string().optional(),
+    titleMusicAssetId: z.string().optional(),
     theme: z.unknown().optional(),
     gallery: z.unknown().optional(),
     codexLabels: z.unknown().optional(),
@@ -552,6 +557,8 @@ export function importScript(raw: unknown, opts: ScriptImportOptions = {}): Scri
   delete info.chapters;
   if (info.coverAssetId && !keep({ assetId: info.coverAssetId }, "project.coverAssetId")) delete info.coverAssetId;
   if (info.titleImageAssetId && !keep({ assetId: info.titleImageAssetId }, "project.titleImageAssetId")) delete info.titleImageAssetId;
+  if (info.titleVideoAssetId && !keep({ assetId: info.titleVideoAssetId }, "project.titleVideoAssetId")) delete info.titleVideoAssetId;
+  if (info.titleMusicAssetId && !keep({ assetId: info.titleMusicAssetId }, "project.titleMusicAssetId")) delete info.titleMusicAssetId;
   // 语言设置与译文(ADR-074):语言设置不合规则整段丢掉并警告;素材条目的资产不属于目标作品就去掉
   if (file.project.languages !== undefined) {
     const langs = ProjectLanguages.safeParse(file.project.languages);

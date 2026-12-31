@@ -150,7 +150,8 @@ export class WorksService {
       const { shots, project, checked } = check;
       await tx.insert(cProjects).values({ id: projectId, ownerId: user.id, title: `${source.project.title.slice(0,96)}·${mark}`, synopsis: project.synopsis,
         premise: project.premise, stylePrompt: project.stylePrompt, variables: project.variables, selection: project.selection,
-        coverAssetId: project.coverAssetId, titleImageAssetId: project.titleImageAssetId ?? null, status: 'draft', visibility: 'private', allowRemix: false, theme: remixTheme(source.project.theme),
+        coverAssetId: project.coverAssetId, titleImageAssetId: project.titleImageAssetId ?? null,
+        titleVideoAssetId: project.titleVideoAssetId ?? null, titleMusicAssetId: project.titleMusicAssetId ?? null, status: 'draft', visibility: 'private', allowRemix: false, theme: remixTheme(source.project.theme),
         codexLabels: normalizeCodexLabels(source.project.codexLabels),
         // 章节(ADR-064):id 与评语说话人、条件实体、卷首图与背景、配音资产都已换成新作品的
         chapters: checked.chapters ?? null,

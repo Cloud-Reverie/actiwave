@@ -144,6 +144,8 @@ export class ProjectsRepository {
       selection: unknown;
       coverAssetId: string | null;
       titleImageAssetId: string | null;
+      titleVideoAssetId: string | null;
+      titleMusicAssetId: string | null;
       allowRemix: boolean;
       theme: unknown;
       gallery: unknown;
@@ -714,6 +716,10 @@ function toProjectDetail(row: CProjectRow): ProjectDetail {
     coverAssetId: row.coverAssetId ?? null,
     titleImageAssetId: row.titleImageAssetId ?? null,
     titleImageUrl: null,
+    titleVideoAssetId: row.titleVideoAssetId ?? null,
+    titleVideoUrl: null,
+    titleMusicAssetId: row.titleMusicAssetId ?? null,
+    titleMusicUrl: null,
     // 读出也归一:旧数据、枚举演进后的未知值都回落默认(ADR-053)
     theme: row.theme ? normalizeTheme(row.theme) : null,
     gallery: normalizeGallery(row.gallery),

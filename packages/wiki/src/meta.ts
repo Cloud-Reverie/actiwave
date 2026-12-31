@@ -57,7 +57,7 @@ export const WIKI_INDEX: readonly WikiMeta[] = [
   {
     slug: "publish-work", category: "start", title: "发布给别人玩", updated: D,
     summary: "填好封面、简介和谁能看到就能发布，之后继续改草稿，玩家看到的不会变。",
-    keywords: "上线 分享 链接 公开 作品广场 封面 简介 新版本 更新作品 朋友",
+    keywords: "上线 分享 链接 公开 作品广场 封面 简介 新版本 更新作品 朋友 标题画面 首页 主菜单 动态封面",
   },
   // ---------- 名词解释 ----------
   {
@@ -116,7 +116,7 @@ export const WIKI_INDEX: readonly WikiMeta[] = [
   {
     slug: "upload-limits", category: "rules", title: "上传文件的大小和格式", updated: D,
     summary: "图片最大 10 MB，视频最大 80 MB，音频最大 20 MB。",
-    keywords: "上传失败 传不上去 太大 MB png jpg webp gif mp4 mp3 m4a ogg H.264 HEVC mov 音乐 素材",
+    keywords: "上传失败 传不上去 太大 能传多大 MB png jpg webp gif mp4 mp3 m4a ogg H.264 HEVC mov 音乐 素材",
   },
   {
     slug: "publish-and-offline", category: "rules", title: "发布和下线", updated: "2026-12-28",

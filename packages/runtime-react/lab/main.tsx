@@ -35,6 +35,7 @@ import { GraphicsSheet } from "./sheet";
  * - skin=0：不带皮肤快照（默认像真实发布包一样，有主题就带 freezePlayerSkin 的快照）
  * - cover=<地址>：换作品封面（如截图脚本拦截的本地图片），看主菜单压在不同封面上的效果
  * - titleimg=<地址>：作品标题图（ADR-073），主菜单画图不写字
+ * - titlevideo=<地址>、titlemusic=<地址>：标题画面的视频与配乐（ADR-102），素材放 lab/tmp/
  * - keep=1：存档存进 sessionStorage，玩几拍后刷新，主菜单显示「继续」与「上次停在」
  * - seen=分镜#0,分镜#1：这些拍算看过（可以中途点过去）
  * - progress=some：进度里预先走过 s1 并达成结局 endA（主菜单的探索度、结局菱形与计数有内容）
@@ -110,7 +111,9 @@ function labSkin(spec: ThemeSpec) {
 }
 const cover = params.get("cover");
 const titleImg = params.get("titleimg");
-const withCover = cover || titleImg ? { ...base, meta: { ...base.meta, ...(cover ? { coverUrl: cover } : {}), ...(titleImg ? { titleImageUrl: titleImg } : {}) } } : base;
+const titleVideo = params.get("titlevideo");
+const titleMusic = params.get("titlemusic");
+const withCover = { ...base, meta: { ...base.meta, ...(cover ? { coverUrl: cover } : {}), ...(titleImg ? { titleImageUrl: titleImg } : {}), ...(titleVideo ? { titleVideoUrl: titleVideo } : {}), ...(titleMusic ? { titleMusicUrl: titleMusic } : {}) } };
 const skinned = theme && params.get("skin") !== "0" ? { ...withCover, skin: labSkin(theme) } : withCover;
 const bundle = params.get("content") === "en" ? withLabEnglish(skinned) : skinned;
 const storage = memoryStorage();

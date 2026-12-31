@@ -1,8 +1,8 @@
 "use client";
 
-/** 从作品的图里挑一张,或当场上传一张用上;图多时先露一排,点开看全部 */
+/** 从作品的图(或视频)里挑一个,或当场上传一个用上;多的时候先露一排,点开看全部 */
 import { useState } from "react";
-import { IMAGE_ACCEPT, useAssetUploader } from "@/components/asset-upload";
+import { IMAGE_ACCEPT, VIDEO_ACCEPT, useAssetUploader } from "@/components/asset-upload";
 import { IconPublish } from "@/components/icons";
 
 export interface PickImage {
@@ -19,6 +19,7 @@ export function ImagePicker({
   value,
   none,
   shape = "cover",
+  kind = "image",
   onPick,
   onUploaded,
 }: {
@@ -28,13 +29,15 @@ export function ImagePicker({
   /** 「不用」这一项的叫法;选着图时才出现 */
   none: string;
   shape?: "cover" | "title";
+  /** video:列的是视频,缩略图是视频的第一个画面 */
+  kind?: "image" | "video";
   onPick: (assetId: string | null) => void;
   onUploaded: () => void;
 }) {
   const [all, setAll] = useState(false);
   const upload = useAssetUploader({
     projectId,
-    accept: IMAGE_ACCEPT,
+    accept: kind === "video" ? VIDEO_ACCEPT : IMAGE_ACCEPT,
     multiple: false,
     onUploaded: (files) => {
       onUploaded();
@@ -50,8 +53,12 @@ export function ImagePicker({
       <div className="image-picker-list">
         {shown.map((i) => (
           <button key={i.assetId} type="button" aria-pressed={i.assetId === value} className={i.assetId === value ? "on" : undefined} title={i.name} onClick={() => i.assetId !== value && onPick(i.assetId)}>
-            {/* eslint-disable-next-line @next/next/no-img-element -- 本地存储直出,非 next/image 托管 */}
-            <img src={i.url} alt={i.name} loading="lazy" />
+            {kind === "video" ? (
+              <video src={`${i.url}#t=0.1`} aria-label={i.name} muted playsInline preload="metadata" />
+            ) : (
+              // eslint-disable-next-line @next/next/no-img-element -- 本地存储直出,非 next/image 托管
+              <img src={i.url} alt={i.name} loading="lazy" />
+            )}
           </button>
         ))}
         {upload.button(<><IconPublish size={15} /> 上传</>, "btn btn-secondary btn-sm")}
@@ -60,7 +67,7 @@ export function ImagePicker({
         <div className="image-picker-links">
           {images.length > FIRST && (
             <button type="button" className="text-link" onClick={() => setAll((v) => !v)}>
-              {all ? "收起" : `看全部 ${images.length} 张`}
+              {all ? "收起" : `看全部 ${images.length} ${kind === "video" ? "段" : "张"}`}
             </button>
           )}
           {value && (

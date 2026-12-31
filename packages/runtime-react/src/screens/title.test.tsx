@@ -70,6 +70,20 @@ describe("主菜单（A6）", () => {
     });
   }
 
+  for (const title of ["panel", "menu", "poster", "framed"] as const) {
+    it(`${title}：标题画面视频（ADR-102）静音循环、盖在封面上，播起来之前是透明的；没设时只有封面`, () => {
+      const html = render({ title }, { meta: { title: "上元灯楼", coverUrl: "/c.jpg", titleVideoUrl: "/v.mp4", titleMusicUrl: "/m.mp3" } });
+      const video = html.match(/<video[^>]*>/)?.[0] ?? "";
+      expect(video).toContain('src="/v.mp4"');
+      for (const attr of ["autoPlay", "loop", "muted", "playsInline"]) expect(video.toLowerCase()).toContain(attr.toLowerCase());
+      expect(video).toContain("opacity:0");
+      expect(html.indexOf('src="/c.jpg"')).toBeLessThan(html.indexOf("<video"));
+      // 配乐由播放器放，不在标题画面里
+      expect(html).not.toContain("/m.mp3");
+      expect(render({ title }, { meta: { title: "上元灯楼", coverUrl: "/c.jpg" } })).not.toContain("<video");
+    });
+  }
+
   it("framed（ADR-072）：入口是名牌；探索度下方用菱形作结局图例（结局数在入口上，没开回廊时才写在图例里）；圆角按钮时退回圆角入口", () => {
     const html = render({ title: "framed", button: "tang-cloud" }, { exploration: e, onGallery: noop, onCodex: noop, codexCount: { collected: 3, total: 8 } });
     expect(html).toContain("剧情回廊");

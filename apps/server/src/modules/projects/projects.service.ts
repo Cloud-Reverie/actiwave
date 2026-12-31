@@ -258,15 +258,30 @@ export class ProjectsService {
     if (asset.status !== "ready") throw new BadRequestException(`${label}资产尚未就绪(生成中或已失败)`);
   }
 
-  /** 详情补封面与标题图 URL(单资产解析;未选返回 null) */
-  private async withCoverUrl(projectId: string, row: { coverAssetId: string | null; titleImageAssetId?: string | null }): Promise<ProjectDetail> {
+  /** 标题画面视频、配乐(ADR-102)的校验:属于本作品、种类对、已就绪、在素材库里(已采纳;发布只收采纳过的视频和音频) */
+  private async checkTitleMedia(projectId: string, assetId: string, kind: "video" | "audio", label: string): Promise<void> {
+    const [asset] = await this.repo.conn
+      .select({ kind: cAssets.kind, status: cAssets.status, adopted: cAssets.adopted })
+      .from(cAssets)
+      .where(and(eq(cAssets.id, assetId), eq(cAssets.projectId, projectId)))
+      .limit(1);
+    if (!asset) throw new BadRequestException(`${label}资产不存在(或不属于本作品)`);
+    if (asset.kind !== kind) throw new BadRequestException(`${label}必须是${kind === "video" ? "视频" : "音频"}资产`);
+    if (asset.status !== "ready" || !asset.adopted) throw new BadRequestException(`${label}资产尚未就绪(生成中、已失败或未采纳)`);
+  }
+
+  /** 详情补封面、标题图、标题画面视频与配乐的 URL(单资产解析;未选返回 null) */
+  private async withCoverUrl(projectId: string, row: { coverAssetId: string | null; titleImageAssetId?: string | null; titleVideoAssetId?: string | null; titleMusicAssetId?: string | null }): Promise<ProjectDetail> {
     const detail = ProjectsRepository.toDetail(row as never);
-    const ids = [row.coverAssetId, row.titleImageAssetId].filter((x): x is string => Boolean(x));
+    const ids = [row.coverAssetId, row.titleImageAssetId, row.titleVideoAssetId, row.titleMusicAssetId].filter((x): x is string => Boolean(x));
     if (ids.length) {
       const urls = await this.resolveSingleAssetUrls(projectId, ids);
       if (row.coverAssetId && urls.get(row.coverAssetId)) detail.coverUrl = urls.get(row.coverAssetId)!;
       // 标题图(ADR-073)
       if (row.titleImageAssetId && urls.get(row.titleImageAssetId)) detail.titleImageUrl = urls.get(row.titleImageAssetId)!;
+      // 标题画面的视频与配乐(ADR-102)
+      if (row.titleVideoAssetId) detail.titleVideoUrl = urls.get(row.titleVideoAssetId) ?? null;
+      if (row.titleMusicAssetId) detail.titleMusicUrl = urls.get(row.titleMusicAssetId) ?? null;
     }
     return detail;
   }
@@ -1340,10 +1355,14 @@ export class ProjectsService {
     const singleUrls = await this.resolveSingleAssetUrls(projectId, [
       ...(row.coverAssetId ? [row.coverAssetId] : []),
       ...(row.titleImageAssetId ? [row.titleImageAssetId] : []),
+      ...(row.titleVideoAssetId ? [row.titleVideoAssetId] : []),
+      ...(row.titleMusicAssetId ? [row.titleMusicAssetId] : []),
       ...bgmIds,
     ]);
     const coverUrl = row.coverAssetId ? singleUrls.get(row.coverAssetId) : undefined;
     const titleImageUrl = row.titleImageAssetId ? singleUrls.get(row.titleImageAssetId) : undefined;
+    const titleVideoUrl = row.titleVideoAssetId ? singleUrls.get(row.titleVideoAssetId) : undefined;
+    const titleMusicUrl = row.titleMusicAssetId ? singleUrls.get(row.titleMusicAssetId) : undefined;
 
     const playShots: Record<string, PlayShot> = {};
     const media = await this.shotMedia(projectId, shotDocs, cards);
@@ -1467,7 +1486,7 @@ export class ProjectsService {
     };
     const silent: PlayBundle = {
       schemaVersion: 1,
-      meta: { title: row.title, synopsis: row.synopsis ?? undefined, coverUrl: finalCover, ...(titleImageUrl ? { titleImageUrl } : {}) },
+      meta: { title: row.title, synopsis: row.synopsis ?? undefined, coverUrl: finalCover, ...(titleImageUrl ? { titleImageUrl } : {}), ...(titleVideoUrl ? { titleVideoUrl } : {}), ...(titleMusicUrl ? { titleMusicUrl } : {}) },
       variables: skeleton.variables,
       codex: playEntities,
       ...(selection ? { selection } : {}),
@@ -1626,6 +1645,8 @@ export class ProjectsService {
       const where: string[] = [];
       if (a.id === row.coverAssetId) where.push("封面");
       if (a.id === row.titleImageAssetId) where.push("标题图");
+      if (a.id === row.titleVideoAssetId) where.push("标题画面视频");
+      if (a.id === row.titleMusicAssetId) where.push("标题画面配乐");
       if (typeof p.shotId === "string") where.push(`分镜「${shotTitle.get(p.shotId) ?? p.shotId}」`);
       if (typeof p.entitySlug === "string") where.push(`设定集「${entityName.get(p.entitySlug) ?? p.entitySlug}」`);
       if (typeof p.storylineTitle === "string") where.push(`剧情线「${p.storylineTitle}」画卷`);
@@ -1778,6 +1799,8 @@ export class ProjectsService {
       return [l.storylineSlug, readRoute(l.route, { chapters, ...(g.success ? { graph: g.data, shotOf: (s: string) => shotById.get(s) } : {}) })] as const;
     }));
     codex.forEach(c => scan(c.doc)); shotRows.forEach(s => scan(s.doc)); lines.forEach(l => { scan(l.backdrop); scan(routes.get(l.storylineSlug)); }); scan(chapters); if (owned.coverAssetId) requested.push({ id: owned.coverAssetId }); if (owned.titleImageAssetId) requested.push({ id: owned.titleImageAssetId });
+    // 标题画面的视频与配乐(ADR-102)
+    for (const x of [owned.titleVideoAssetId, owned.titleMusicAssetId]) if (x) requested.push({ id: x });
     for (const ref of boardRequests) requested.push({ id: ref.assetId, ...(ref.variant ? { slot: ref.variant } : {}) });
     const usedIds = new Set<string>();
     for (const request of requested) {
@@ -1827,6 +1850,7 @@ export class ProjectsService {
       });
     const source: PublicationSource = { formatVersion: PUBLICATION_SOURCE_FORMAT,
       project: { title: owned.title, synopsis: owned.synopsis, premise: owned.premise, stylePrompt: owned.stylePrompt, variables: owned.variables, selection: owned.selection, coverAssetId: owned.coverAssetId, ...(owned.titleImageAssetId ? { titleImageAssetId: owned.titleImageAssetId } : {}),
+        ...(owned.titleVideoAssetId ? { titleVideoAssetId: owned.titleVideoAssetId } : {}), ...(owned.titleMusicAssetId ? { titleMusicAssetId: owned.titleMusicAssetId } : {}),
         ...(owned.theme ? { theme: normalizeTheme(owned.theme) } : {}), ...withCodexLabels(owned.codexLabels), ...(chapters ? { chapters } : {}),
         ...(owned.languages ? { languages: readLanguages(owned.languages) } : {}) },
       ...(snapshotLocalizations.length ? { localizations: snapshotLocalizations } : {}),
@@ -1900,6 +1924,14 @@ export class ProjectsService {
     if (patch.titleImageAssetId !== undefined) {
       if (patch.titleImageAssetId) await this.checkImageAsset(id, patch.titleImageAssetId, "标题图");
       fields.titleImageAssetId = patch.titleImageAssetId;
+    }
+    if (patch.titleVideoAssetId !== undefined) {
+      if (patch.titleVideoAssetId) await this.checkTitleMedia(id, patch.titleVideoAssetId, "video", "标题画面视频");
+      fields.titleVideoAssetId = patch.titleVideoAssetId;
+    }
+    if (patch.titleMusicAssetId !== undefined) {
+      if (patch.titleMusicAssetId) await this.checkTitleMedia(id, patch.titleMusicAssetId, "audio", "标题画面配乐");
+      fields.titleMusicAssetId = patch.titleMusicAssetId;
     }
     const row = await this.repo.update(id, fields, patch.baseRevision);
     if (!row) this.editConflict(existing.revision);

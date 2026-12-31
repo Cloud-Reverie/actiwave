@@ -103,6 +103,11 @@ export const ProjectDetailSchema = ProjectSummarySchema.extend({
   titleImageAssetId: z.uuid().nullable().optional(),
   /** 标题图公开 URL(null=未选或资产不可用) */
   titleImageUrl: z.string().nullable().optional(),
+  /** 标题画面的视频与配乐(ADR-102;null=未选,画面用封面、不放音乐);URL 为 null=未选或资产不可用 */
+  titleVideoAssetId: z.uuid().nullable().optional(),
+  titleVideoUrl: z.string().nullable().optional(),
+  titleMusicAssetId: z.uuid().nullable().optional(),
+  titleMusicUrl: z.string().nullable().optional(),
   /** 作品主题(ADR-053):随首个数据请求下发;null=默认「凌波」 */
   theme: ThemeSpecSchema.nullable(),
   gallery: GallerySettingsSchema,
@@ -204,6 +209,9 @@ export const ProjectUpdateSchema = z
     coverAssetId: z.uuid().nullable().optional(),
     /** 标题图(ADR-073):项目内已就绪的图片资产;null=清除 */
     titleImageAssetId: z.uuid().nullable().optional(),
+    /** 标题画面的视频、配乐(ADR-102):项目内已就绪、已采纳的视频资产与音频资产;null=清除 */
+    titleVideoAssetId: z.uuid().nullable().optional(),
+    titleMusicAssetId: z.uuid().nullable().optional(),
     /** 开放改编开关(创作端「我的作品」卡片切换) */
     allowRemix: z.boolean().optional(),
     /** 作品主题:服务端经 normalizeTheme 归一后存储(未知字段丢弃、非法值回落凌波);null=恢复默认 */

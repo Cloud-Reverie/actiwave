@@ -315,8 +315,11 @@ export function normalizeGallery(input: unknown): PlayGallery {
  */
 export interface PlayBundle {
   schemaVersion: 1;
-  /** titleImageUrl:标题图(作品名的位图字,透明底;ADR-073),主菜单用它代替标题文字,title 留作替代文本 */
-  meta: { title: string; synopsis?: string; coverUrl?: string; titleImageUrl?: string };
+  /**
+   * titleImageUrl:标题图(作品名的位图字,透明底;ADR-073),主菜单用它代替标题文字,title 留作替代文本;
+   * titleVideoUrl:主菜单的视频,静音循环,放起来之前和放不了时看到的是封面;titleMusicUrl:主菜单的配乐,自己循环,不和视频对齐(ADR-102)
+   */
+  meta: { title: string; synopsis?: string; coverUrl?: string; titleImageUrl?: string; titleVideoUrl?: string; titleMusicUrl?: string };
   variables: VariableDecl[];
   codex: PlayEntity[];
   selection?: PlaySelection;

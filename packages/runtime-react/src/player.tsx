@@ -167,7 +167,8 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
   const muted = prefs.muted;
   const [autoPlay, setAutoPlay] = useState(true);
   const [banner, setBanner] = useState<string | null>(null);
-  const audioRef = useRef<HTMLAudioElement | null>(null);
+  // 手机竖屏时整个画面不挂载，横过来才有这个元素：放进状态里，挂上时重新起播、重设音量
+  const [audioEl, setAudioEl] = useState<HTMLAudioElement | null>(null);
   const galleryOn = normalizeGallery(bundle.gallery).enabled;
   const [progress, setProgress] = useState<PlayProgress>(emptyProgress);
   const progressRef = useRef<PlayProgress>(progress);
@@ -530,15 +531,16 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
   );
 
   // BGM:只有「拍」决定曲目(该镜没配 BGM 即停);选择卡弹出时沿用当前曲目,不中断;
-  // 离开游戏(标题、剧情回廊)时停。同一曲目跨镜不重新起播。静音由 muted 控制。
+  // 离开游戏(标题、剧情回廊)时换成标题画面的配乐(ADR-102),作品没设就停。同一曲目跨镜、跨页不重新起播。静音由 muted 控制。
+  const titleMusic = bundle.meta.titleMusicUrl ?? null;
   const beatBgm = view?.kind === "beat" ? (view.cmd.bgmUrl ?? null) : undefined;
   const [bgmUrl, setBgmUrl] = useState<string | null>(null);
   useEffect(() => {
-    if (screen === "title" || screen === "gallery") setBgmUrl(null);
+    if (screen === "title" || screen === "gallery") setBgmUrl(titleMusic);
     else if (screen === "game" && beatBgm !== undefined) setBgmUrl(beatBgm);
-  }, [screen, beatBgm]);
+  }, [screen, beatBgm, titleMusic]);
   useEffect(() => {
-    const el = audioRef.current;
+    const el = audioEl;
     if (!el) return;
     if (!bgmUrl) {
       if (el.dataset.url) {
@@ -552,19 +554,40 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
     if (el.dataset.url !== bgmUrl) {
       el.dataset.url = bgmUrl;
       el.src = bgmUrl;
-      el.play().catch(() => undefined); // 自动播放策略拦截时等用户点击后自然触发
+      el.play().catch(() => undefined); // 自动播放策略拦截时等下面的第一次点击
     }
-  }, [bgmUrl]);
+    // 网页上没有手势不让出声:标题画面的配乐等玩家第一次点击或按键再放(导出的 App 里直接就响)
+    const retry = () => {
+      if (el.paused && el.dataset.url && document.visibilityState !== "hidden") el.play().catch(() => undefined);
+    };
+    window.addEventListener("pointerup", retry);
+    window.addEventListener("keydown", retry);
+    return () => {
+      window.removeEventListener("pointerup", retry);
+      window.removeEventListener("keydown", retry);
+    };
+  }, [audioEl, bgmUrl]);
+  // 手机切到后台、网页切走时,标题画面的配乐停下,回来接着放
+  useEffect(() => {
+    const el = audioEl;
+    if (!el || !titleMusic || bgmUrl !== titleMusic) return;
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") el.pause();
+      else el.play().catch(() => undefined);
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, [audioEl, bgmUrl, titleMusic]);
 
   useEffect(() => {
-    if (audioRef.current) audioRef.current.muted = muted;
-  }, [muted]);
+    if (audioEl) audioEl.muted = muted;
+  }, [audioEl, muted]);
   // 配音时压低 BGM(ADR-058 ducking):语音播放期间降到 25%,结束恢复
   const [voiceActive, setVoiceActive] = useState(false);
   useEffect(() => {
     // 压低比例相对玩家设的音乐音量
-    if (audioRef.current) audioRef.current.volume = prefs.bgmVolume * (voiceActive ? 0.25 : 1);
-  }, [voiceActive, prefs.bgmVolume]);
+    if (audioEl) audioEl.volume = prefs.bgmVolume * (voiceActive ? 0.25 : 1);
+  }, [audioEl, voiceActive, prefs.bgmVolume]);
 
   /** 手机返回键（ADR-099）：上面没有浮层要关时，这一页该退到哪 */
   const goBack = useRef<() => void>(() => undefined);
@@ -663,6 +686,7 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
       onResumeRun={resumeRun}
       voiceVolume={prefs.voiceVolume}
       muted={muted}
+      onVoiceActive={setVoiceActive}
     />
   );
 
@@ -716,7 +740,7 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
         </div>
       )}
       {/* 常驻挂载:按 bgmUrl 换源或停,避免选择卡等非拍视图卸载元素导致断曲、回来从头播 */}
-      <audio ref={audioRef} loop autoPlay playsInline />
+      <audio ref={setAudioEl} loop autoPlay playsInline />
       {screen === "title" ? (
         <TitleScreen
           meta={bundle.meta}
