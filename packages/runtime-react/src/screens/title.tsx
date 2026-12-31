@@ -6,6 +6,7 @@ import type { Exploration } from "../exploration";
 import { fill, useStrings } from "../i18n";
 import { useLayout } from "../layout";
 import { usePackArt, useS, useSkinInfo } from "../styles-context";
+import { prefersReducedMotion } from "./ambience";
 import { NewBadge } from "./badge";
 import { PlayerButton, useIsoLayoutEffect } from "./button";
 import { PlayerPanel } from "./panel";
@@ -177,7 +178,48 @@ function PanelTitle({ meta, hasSave, onStart, onLoad, onGallery, onExit, onSetti
 
 function Cover({ meta, style }: { meta: PlayBundle["meta"]; style?: CSSProperties }) {
   const s = useS();
+  if (meta.titleVideoUrl) return <CoverVideo key={meta.titleVideoUrl} meta={meta} url={meta.titleVideoUrl} style={style} />;
   return meta.coverUrl ? <img src={meta.coverUrl} alt={meta.title} style={{ ...s.cover, ...style }} /> : <div style={s.coverFallback} />;
+}
+
+/**
+ * 标题画面的视频（ADR-102）：静音、循环、铺满，压暗与取景同封面。封面垫在下面，真的播起来才把视频淡入，
+ * 载入中、放不了（省电模式、解码失败）时看到的就是封面；系统要求减少动效时只用封面。
+ */
+function CoverVideo({ meta, url, style }: { meta: PlayBundle["meta"]; url: string; style?: CSSProperties }) {
+  const s = useS();
+  const [playing, setPlaying] = useState(false);
+  const [still] = useState(prefersReducedMotion);
+  const frame = { ...s.cover, ...style };
+  // 压暗和调色加在外层：视频盖住封面以后，不会透出下面的封面
+  const fill: CSSProperties = { position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: frame.objectFit, objectPosition: frame.objectPosition };
+  return (
+    <>
+      {meta.coverUrl ? null : <div style={s.coverFallback} />}
+      <div style={frame}>
+        {meta.coverUrl ? <img src={meta.coverUrl} alt={meta.title} style={fill} /> : null}
+        {still ? null : (
+          <video
+            ref={(el) => {
+              el?.setAttribute("muted", ""); // 同拍视频：Chromium 按 attribute 判定静音自动播放（P-49）
+            }}
+            src={url}
+            aria-hidden="true"
+            tabIndex={-1}
+            autoPlay
+            loop
+            muted
+            playsInline
+            disablePictureInPicture
+            preload="auto"
+            onPlaying={() => setPlaying(true)}
+            onError={() => setPlaying(false)}
+            style={{ ...fill, opacity: playing ? 1 : 0, transition: "opacity .6s ease", pointerEvents: "none" }}
+          />
+        )}
+      </div>
+    </>
+  );
 }
 
 // ---------- 平台线性图标（随强调色上色，不属于纹样包） ----------

@@ -1469,13 +1469,15 @@ export class AssetsService implements OnModuleInit {
     }
     const proj = (
       await tx
-        .select({ cover: cProjects.coverAssetId, titleImage: cProjects.titleImageAssetId, styleRef: cProjects.styleRefAssetId, chapters: cProjects.chapters })
+        .select({ cover: cProjects.coverAssetId, titleImage: cProjects.titleImageAssetId, titleVideo: cProjects.titleVideoAssetId, titleMusic: cProjects.titleMusicAssetId, styleRef: cProjects.styleRefAssetId, chapters: cProjects.chapters })
         .from(cProjects)
         .where(eq(cProjects.id, projectId))
         .limit(1)
     )[0];
     if (proj?.cover === assetId) refs.push("作品封面");
     if (proj?.titleImage === assetId) refs.push("作品标题图");
+    if (proj?.titleVideo === assetId) refs.push("标题画面视频");
+    if (proj?.titleMusic === assetId) refs.push("标题画面配乐");
     if (proj?.styleRef === assetId) refs.push("画风参考图");
     // 章节(ADR-064):卷首图、画卷背景、评语配音
     for (const ch of readChapters(proj?.chapters) ?? []) {

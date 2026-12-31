@@ -41,6 +41,8 @@ export interface GalleryScreenProps {
   /** 回看章节结算时的语音音量与静音（玩家偏好） */
   voiceVolume?: number;
   muted?: boolean;
+  /** 结算语音开始与结束：播放器据此压低标题画面的配乐（ADR-102） */
+  onVoiceActive?: (active: boolean) => void;
 }
 
 type NodeView = "seen" | "unseen" | "locked";
@@ -195,7 +197,7 @@ const GALLERY_READABLE_COMPACT = 0.7;
 const noop = () => undefined;
 
 export function GalleryScreen(props: GalleryScreenProps) {
-  const { bundle, progress, styles: s, current, canContinue, portrait, onBack, onContinue, onRewatch, onReplay, onPickAgain = noop, onResumeRun = noop, voiceVolume, muted } = props;
+  const { bundle, progress, styles: s, current, canContinue, portrait, onBack, onContinue, onRewatch, onReplay, onPickAgain = noop, onResumeRun = noop, voiceVolume, muted, onVoiceActive } = props;
   const t = useStrings();
   const { compact } = useLayout();
   const scrollLabels = useMemo(() => ({ ending: t.scrollEnding, endingMissing: t.scrollEndingMissing, start: t.scrollStart }), [t]);
@@ -355,6 +357,7 @@ export function GalleryScreen(props: GalleryScreenProps) {
           echoes={recapEchoes(bundle, recapOf)}
           voiceVolume={voiceVolume}
           muted={muted}
+          onVoiceActive={onVoiceActive}
           onClose={() => setRecapOf(null)}
         />
       ) : null}

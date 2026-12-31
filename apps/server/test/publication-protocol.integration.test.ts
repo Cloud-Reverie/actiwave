@@ -8,7 +8,7 @@ import { createTestApp } from './app';
 import { opsProblems, saveShot, truncateUsers } from './helpers';
 import { ProjectsRepository } from '../src/modules/projects/projects.repository';
 import { storage } from '../src/infra/storage';
-import { backfillFiles, fileUrls } from '@actiwave/db/files';
+import { backfillFiles, ensureAssetFiles, fileUrls } from '@actiwave/db/files';
 const db=createDb(process.env.DATABASE_URL!,5),PNG=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==','base64');
 let app:NestFastifyApplication,auth:Record<string,string>,other:Record<string,string>,id:string,shot:string,entity:string,asset:string;
 beforeAll(async()=>{app=await createTestApp();});
@@ -266,4 +266,30 @@ it('标题图(ADR-073):校验是本作品的图片;详情回 URL;进发布包与
  expect(target!.titleImageAssetId).toBe(copy!.id);expect(target!.coverAssetId).toBe(copy!.id);
  const cleared=await request('PATCH','',{baseRevision:set.json().revision,titleImageAssetId:null});expect(cleared.statusCode).toBe(200);
  expect(cleared.json()).toMatchObject({titleImageAssetId:null,titleImageUrl:null});
+});
+it('标题画面的视频与配乐(ADR-102):校验种类与采纳;详情回 URL;进发布包、文件清单与剧本;删除被拦;改编指向新资产;可清除',async()=>{
+ const add=async(kind:'video'|'audio',ext:string,adopted=true)=>{
+  const assetId=randomUUID(),key=`title/${assetId}.${ext}`,bytes=Buffer.from(`${kind}-${assetId}`);await storage.put(key,bytes);
+  await db.insert(cAssets).values({id:assetId,projectId:id,kind,source:'upload',backend:'local',adopted,status:'ready',storageKey:key,size:bytes.length,mime:kind==='video'?'video/mp4':'audio/mpeg',provenance:{}});
+  const [row]=await db.select().from(cAssets).where(eq(cAssets.id,assetId));await ensureAssetFiles(db,storage,row!);return assetId;
+ };
+ const video=await add('video','mp4'),music=await add('audio','mp3'),loose=await add('video','mp4',false);
+ for (const bad of [{titleVideoAssetId:randomUUID()},{titleVideoAssetId:music},{titleVideoAssetId:asset},{titleMusicAssetId:video},{titleVideoAssetId:loose}])
+  expect((await request('PATCH','',{baseRevision:2,...bad})).statusCode).toBe(400);
+ const set=await request('PATCH','',{baseRevision:2,titleVideoAssetId:video,titleMusicAssetId:music});expect(set.statusCode,set.body).toBe(200);
+ const {titleVideoUrl,titleMusicUrl}=set.json();expect(titleVideoUrl).toContain(video);expect(titleMusicUrl).toContain(music);
+ expect((await request('GET','/playdata')).json().meta).toMatchObject({titleVideoUrl,titleMusicUrl});
+ expect((await publish()).statusCode).toBe(201);
+ const [v]=await db.select().from(cProjectVersions).where(eq(cProjectVersions.projectId,id));
+ expect((v!.bundle as any).meta).toMatchObject({titleVideoUrl,titleMusicUrl});
+ for (const url of [titleVideoUrl,titleMusicUrl]) expect(v!.fileManifest!.some(f=>f.url===url)).toBe(true);
+ expect(v!.sourceSnapshot!.project).toMatchObject({titleVideoAssetId:video,titleMusicAssetId:music});
+ expect((await request('GET','/script')).json().project).toMatchObject({titleVideoAssetId:video,titleMusicAssetId:music});
+ for (const used of [video,music]) expect((await request('DELETE',`/assets/${used}`)).statusCode).toBe(409);
+ const copied=await remix();expect(copied.statusCode,copied.body).toBe(201);
+ const [target]=await db.select().from(cProjects).where(eq(cProjects.id,copied.json().projectId));
+ const copies=await db.select().from(cAssets).where(eq(cAssets.projectId,target!.id));
+ expect(target!.titleVideoAssetId).toBe(copies.find(a=>a.kind==='video')!.id);expect(target!.titleMusicAssetId).toBe(copies.find(a=>a.kind==='audio')!.id);
+ const cleared=await request('PATCH','',{baseRevision:set.json().revision,titleVideoAssetId:null,titleMusicAssetId:null});expect(cleared.statusCode).toBe(200);
+ expect(cleared.json()).toMatchObject({titleVideoAssetId:null,titleVideoUrl:null,titleMusicAssetId:null,titleMusicUrl:null});
 });

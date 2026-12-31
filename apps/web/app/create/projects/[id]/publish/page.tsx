@@ -18,7 +18,7 @@ import { MoreSettings } from "./more-settings";
 import { PublishCheck } from "./publish-check";
 import { ImagePicker, type PickImage } from "./image-picker";
 
-export type ProjectPatch = Partial<Pick<ProjectDetail, "synopsis" | "visibility" | "coverAssetId" | "titleImageAssetId" | "allowRemix" | "gallery" | "languages">>;
+export type ProjectPatch = Partial<Pick<ProjectDetail, "synopsis" | "visibility" | "coverAssetId" | "titleImageAssetId" | "titleVideoAssetId" | "titleMusicAssetId" | "allowRemix" | "gallery" | "languages">>;
 
 const AUDIENCE: Array<{ key: ProjectDetail["visibility"]; title: string; text: string }> = [
   { key: "private", title: "只有自己", text: "先自己玩，随时能改成公开" },

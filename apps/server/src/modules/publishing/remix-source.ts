@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import type { PublicationSource } from '@actiwave/db';
 import { Project, boardForCopy, validateProject, withoutSourceHash, type Shot, type ShotBoard } from '@actiwave/dsl';
 import { parseShotDoc, splitShotDoc } from '@actiwave/canvas-model';
+/** 装着资产 id 的字段 */
+const ASSET_KEYS = new Set(['assetId', 'coverAssetId', 'titleImageAssetId', 'titleVideoAssetId', 'titleMusicAssetId']);
 /** 只重映射有标识符语义的字段,不改slot/variant/变量名或不可变文件URL。 */
 export function remixIdentifiers(source: PublicationSource, assetIds: Map<string,string>) {
   const ids = new Map<string,string>();
@@ -21,7 +23,7 @@ export function remixIdentifiers(source: PublicationSource, assetIds: Map<string
   const keys = new Set(['entry','id','shot','from','to','goto','anchorBeat','character','storyline','entity','shotId','beatId','speaker','hintShot','related','beat','chapter','node','beatEnd','refsRemoved']);
   const rewrite = (value: unknown, field = ''): any => {
     if (typeof value === 'string') {
-      if (field === 'assetId' || field === 'coverAssetId' || field === 'titleImageAssetId') return assetIds.get(value) ?? value;
+      if (ASSET_KEYS.has(field)) return assetIds.get(value) ?? value;
       if (keys.has(field)) return ids.get(value) ?? value;
       return value.replace(/@([A-Za-z_][A-Za-z0-9_-]*)/g, (full, id: string) => ids.has(id) ? `@${ids.get(id)}` : full);
     }
@@ -49,7 +51,7 @@ export function checkRemixSource(
     if (unbound) return;
     if (Array.isArray(value)) value.forEach(checkReferences);
     else if (value && typeof value === 'object') for (const [key, v] of Object.entries(value)) {
-      if ((key === 'assetId' || key === 'coverAssetId' || key === 'titleImageAssetId') && typeof v === 'string' && /^[a-f0-9-]{36}$/i.test(v) && !assets.has(v)) { unbound = true; return; }
+      if (ASSET_KEYS.has(key) && typeof v === 'string' && /^[a-f0-9-]{36}$/i.test(v) && !assets.has(v)) { unbound = true; return; }
       checkReferences(v);
     }
   };
