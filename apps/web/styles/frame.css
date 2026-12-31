@@ -46,6 +46,12 @@ p {
   height: auto;
   flex: none;
 }
+/* 播放器里的平台标识：手机横屏收小，和右上角的按钮排得下（与播放器紧凑排版同一条线，短边不到 500px） */
+@media (max-height: 499px), (max-width: 499px) {
+  [data-aw-root] .brand-lockup {
+    width: 112px;
+  }
+}
 .brand-mark {
   object-fit: contain;
   display: block;

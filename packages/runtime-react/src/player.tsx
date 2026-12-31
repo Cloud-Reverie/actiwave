@@ -639,7 +639,7 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
   const endingItems = useMemo(() => endingsOf(bundle, progress), [bundle, progress]);
   /** 当前结局作者标的关键选择所在分镜（ADR-063） */
   const keyChoice = view?.kind === "end" ? bundle.shots[view.cmd.endingShot]?.ending?.hintShot : undefined;
-  const lightTheme = bundle.theme?.mode === "light";
+  const brand = branding ? <div style={bundle.theme?.mode === "light" ? SYSTEM_STYLES.brandingPlate : undefined}>{branding}</div> : null;
   /** 结算页的数据（ADR-064 E5）；结局之后的标题上方写本局结局（作品只有一个结局时不带序号） */
   const recapCmd = view?.kind === "recap" ? view.cmd : null;
   const endingShot = state?.endingShot;
@@ -734,11 +734,7 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
     <SkinContext.Provider value={skinInfo}>
     <div style={s.root} data-aw-root="" lang={t.lang}>
       <TrackingRules />
-      {branding && screen !== "game" && screen !== "gallery" && screen !== "route" && (
-        <div style={SYSTEM_STYLES.branding}>
-          <div style={lightTheme ? SYSTEM_STYLES.brandingPlate : undefined}>{branding}</div>
-        </div>
-      )}
+      {brand && screen !== "title" && screen !== "game" && screen !== "gallery" && screen !== "route" ? <div style={SYSTEM_STYLES.branding}>{brand}</div> : null}
       {/* 常驻挂载:按 bgmUrl 换源或停,避免选择卡等非拍视图卸载元素导致断曲、回来从头播 */}
       <audio ref={setAudioEl} loop autoPlay playsInline />
       {screen === "title" ? (
@@ -757,6 +753,7 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
           onCodex={codexOn ? () => openCodex() : undefined}
           codexCount={codexOn ? { collected: codex.collected.size, total: codex.entries.length } : undefined}
           codexNew={codexFresh.size > 0}
+          branding={brand}
         />
       ) : null}
       {screen === "gallery" && galleryOn ? gallery(false) : null}

@@ -36,6 +36,7 @@ import { GraphicsSheet } from "./sheet";
  * - cover=<地址>：换作品封面（如截图脚本拦截的本地图片），看主菜单压在不同封面上的效果
  * - titleimg=<地址>：作品标题图（ADR-073），主菜单画图不写字
  * - titlevideo=<地址>、titlemusic=<地址>：标题画面的视频与配乐（ADR-102），素材放 lab/tmp/
+ * - brand=1：带平台标识（网页播放页的样子），看它有没有压住别的内容
  * - keep=1：存档存进 sessionStorage，玩几拍后刷新，主菜单显示「继续」与「上次停在」
  * - seen=分镜#0,分镜#1：这些拍算看过（可以中途点过去）
  * - progress=some：进度里预先走过 s1 并达成结局 endA（主菜单的探索度、结局菱形与计数有内容）
@@ -117,11 +118,13 @@ const withCover = { ...base, meta: { ...base.meta, ...(cover ? { coverUrl: cover
 const skinned = theme && params.get("skin") !== "0" ? { ...withCover, skin: labSkin(theme) } : withCover;
 const bundle = params.get("content") === "en" ? withLabEnglish(skinned) : skinned;
 const storage = memoryStorage();
+const brandLogo = new URL("../../../apps/web/public/brand/brand-horizontal-dark.svg", import.meta.url).href;
+const branding = params.get("brand") === "1" ? <img src={brandLogo} alt="ActiWave · 凌波" style={{ display: "block", width: Math.min(window.innerWidth, window.innerHeight) < 500 ? 112 : 156, height: "auto" }} /> : undefined;
 
 const root = createRoot(document.getElementById("root")!);
 if (params.get("view") === "sheet") root.render(<GraphicsSheet packId={params.get("pack") ?? "tang-palace"} />);
 else root.render(
   <div style={{ position: "fixed", inset: 0 }}>
-    <ActiwavePlayer bundle={bundle} saveStorage={storage} locale={locale} onExit={() => undefined} />
+    <ActiwavePlayer bundle={bundle} saveStorage={storage} locale={locale} branding={branding} onExit={() => undefined} />
   </div>,
 );

@@ -31,6 +31,18 @@ function render(kit: Partial<PlayerKit>, props: Partial<TitleScreenProps>, skin:
 }
 
 describe("主菜单（A6）", () => {
+  it("平台标识：左下角有探索度的版式排在右上角按钮左边，poster 放左上角，panel 留在左下角（P-150）", () => {
+    const branding = <i>LOGO</i>;
+    for (const title of ["menu", "framed"] as const) {
+      const html = render({ title }, { branding, exploration: e, onSettings: noop, onExit: noop });
+      expect(html.split("LOGO").length - 1).toBe(1);
+      expect(html).toMatch(/<div style="[^"]*right:[^"]*display:flex[^"]*"><div style="align-self:center[^"]*"><i>LOGO<\/i><\/div><button/);
+    }
+    expect(render({ title: "poster" }, { branding })).toMatch(/<div style="[^"]*bottom:auto[^"]*"><i>LOGO/);
+    expect(render({ title: "panel" }, { branding })).toMatch(/<div style="[^"]*bottom:calc\([^"]*"><i>LOGO/);
+    expect(render({ title: "menu" }, { exploration: e })).not.toContain("align-self:center");
+  });
+
   for (const title of ["menu", "poster", "framed"] as const) {
     it(`${title}：有存档时主按钮是「继续」，上方写停在哪，另有「重新开始」；探索度与作品信息`, () => {
       const html = render({ title, button: "tang-cloud", badge: "tang-plum" }, { hasSave: true, resume: { storyline: "裴照线", shot: "灯楼之下" }, exploration: e, storylineCount: 3, onGallery: noop, hasNew: true });
