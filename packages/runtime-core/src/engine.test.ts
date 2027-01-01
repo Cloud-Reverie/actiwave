@@ -365,6 +365,29 @@ describe("newGame / 拍推进 / 呈现推导", () => {
   });
 });
 
+describe("一拍的声音(ADR-104)", () => {
+  const first = (patch: object) => {
+    const bundle = singleLineBundle();
+    const shot = bundle.shots.s1!;
+    shot.beats[0] = { ...shot.beats[0]!, dialogue: [{ speaker: "旁白", text: "到了。" }], ...patch };
+    return newGame(bundle).commands.find((c) => c.type === "RENDER_BEAT");
+  };
+
+  it("放了声音的拍带 soundUrl;没放的不带", () => {
+    expect(first({ soundUrl: "/a/paper.mp3" })).toMatchObject({ soundUrl: "/a/paper.mp3" });
+    expect(first({})).not.toHaveProperty("soundUrl");
+  });
+
+  it("关掉视频原声:告诉壳层静音,也不再按视频里的人声换句;没关时照旧", () => {
+    const on = first({ videoUrl: "/v/1.mp4", lineCues: [300] });
+    expect(on).toMatchObject({ lineCues: [300] });
+    expect(on).not.toHaveProperty("videoMuted");
+    const off = first({ videoUrl: "/v/1.mp4", lineCues: [300], videoMuted: true });
+    expect(off).toMatchObject({ videoMuted: true });
+    expect(off).not.toHaveProperty("lineCues");
+  });
+});
+
 describe("选择卡(ADR-023 语义)", () => {
   it("锚定拍播完弹出;选项 effects 按序执行(含实体变量与 min/max 钳制);goto 跳镜", () => {
     const b = singleLineBundle();

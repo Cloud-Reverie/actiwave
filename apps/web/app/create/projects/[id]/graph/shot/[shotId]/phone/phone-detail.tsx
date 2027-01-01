@@ -498,6 +498,10 @@ export function BeatPage({ beatId }: { beatId: string }) {
               <OrConflict target={t} field="sfx" label="音效">
                 <TextButton label="音效" value={beat.sfx} disabled={locked} onClick={() => setText("sfx")} />
               </OrConflict>
+              <p className="shp-note">写给视频模型看的。想放自己的声音文件，用「放一段声音」。</p>
+              <div className="shp-list">
+                <SettingRows bare rows={[...row("videoMuted"), ...row("sound")]} />
+              </div>
             </Sect>
             <PromptSect props={prompt} onEdit={() => setText("prompt")} />
             <Sect title="设置">

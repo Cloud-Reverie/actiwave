@@ -70,6 +70,7 @@ export function usable(row: AssetRow | undefined, use: AssetUse): boolean {
     case "video": return row.kind === "video" && row.adopted;
     case "voice": return row.kind === "audio";
     case "bgm": return (row.kind === "audio" || row.kind === "video") && row.adopted;
+    case "sound": return row.kind === "audio" && row.adopted;
     case "image": return imageUsable(row);
     case "boardVideo": return row.kind === "video";
   }
@@ -79,6 +80,7 @@ const USE_LABEL: Record<AssetUse, string> = {
   video: "需要本作品素材库里已就绪的视频",
   voice: "需要本作品已就绪的配音",
   bgm: "需要本作品素材库里已就绪的音频",
+  sound: "需要本作品素材库里已就绪的音频",
   image: "需要本作品已就绪的图片",
   boardVideo: "需要本作品已就绪的视频",
 };

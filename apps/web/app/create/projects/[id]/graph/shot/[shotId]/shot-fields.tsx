@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * 分镜里几处共用的字段编辑:变量效果列表(选项效果与进镜效果)、本镜配乐、结局基调选项。
+ * 分镜里几处共用的字段编辑:变量效果列表(选项效果与进镜效果)、选音频(本镜配乐、一拍的声音)、结局基调选项。
  * 分镜页的编辑弹层用它们(分镜属性、选择卡)。
  */
 import type { EndingTone, VarEffect, VariableDecl } from "@actiwave/dsl";
@@ -115,16 +115,23 @@ export function EffectListEditor({
 }
 
 /**
- * 分镜 BGM(整改计划 1.1):从素材库的音频里选一首、上传新的、试听、清除。
- * 早期作品用 MP4 封装的配乐不在音频列表里,保留显示为「当前配乐」,可以照常清除或替换。
+ * 选一个音频(本镜配乐,整改计划 1.1;一拍的声音,ADR-104):从素材库的音频里选、上传新的、试听、清除。
+ * 早期作品用 MP4 封装的配乐不在音频列表里,保留显示为「当前的文件」,可以照常清除或替换。
  */
-export function ShotBgmField({
+export function AudioField({
   projectId,
   value,
   onChange,
+  label,
+  none,
+  hint,
 }: {
   projectId: string;
   value: string | null;
+  label: string;
+  /** 不选时下拉里写什么 */
+  none: string;
+  hint: string;
   onChange: (assetId: string | null) => void;
 }) {
   const audio = useCreatorAssetFiles(projectId, "audio");
@@ -141,13 +148,13 @@ export function ShotBgmField({
   });
   return (
     <div className="graph-panel-field">
-      本镜 BGM
+      {label}
       <Select
         value={value ?? ""}
         onChange={(v) => onChange(v || null)}
         options={[
-          { value: "", label: "无（本镜静音）" },
-          ...(value && !current ? [{ value, label: "当前配乐（早期视频封装）" }] : []),
+          { value: "", label: none },
+          ...(value && !current ? [{ value, label: "当前的文件（早期视频封装）" }] : []),
           ...files.map((f) => ({ value: f.assetId, label: f.name })),
         ]}
       />
@@ -157,7 +164,7 @@ export function ShotBgmField({
       <div className="graph-panel-actions">{uploader.button("上传音频", "graph-btn ghost")}</div>
       {uploader.error && <p className="form-error">{uploader.error}</p>}
       <p className="graph-panel-hint dim">
-        支持 MP3、M4A、OGG,20MB 以内。循环播放；下一镜选同一首时不会重新起播，选「无」则进入该镜时停止。
+        {hint}
       </p>
     </div>
   );

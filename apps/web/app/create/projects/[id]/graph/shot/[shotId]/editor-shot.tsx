@@ -11,7 +11,7 @@ import { setOp, type OpTarget } from "@actiwave/canvas-model";
 import { Select } from "@/components/select";
 import { shotOwnUnits } from "@/lib/localization";
 import { ShotEchoPanel } from "./shot-echo-panel";
-import { ENDING_TONE_OPTIONS, EffectListEditor, ShotBgmField } from "./shot-fields";
+import { ENDING_TONE_OPTIONS, EffectListEditor, AudioField } from "./shot-fields";
 import { LowList, type LowRow } from "@/components/editor-modal/parts";
 import { Columns, Field, TextBox, TranslationSection, conflictOf, setField, useBuffer, useEditorEnv, type EditorEnv } from "./editor-kit";
 
@@ -158,8 +158,11 @@ export function shotRows(env: EditorEnv): LowRow[] {
     conflict: clash("bgm"),
     editor: (
       <Field label="配乐" target={SHOT} field="bgm">
-        <ShotBgmField
+        <AudioField
           projectId={env.projectId}
+          label="本镜 BGM"
+          none="无（本镜没有配乐）"
+          hint="支持 MP3、M4A、OGG，20MB 以内。循环播放；下一镜选同一首时不会重新起播，选「无」则进入该镜时停止。"
           value={shot.bgm?.asset?.assetId ?? null}
           onChange={(assetId) => {
             const { asset: _old, ...rest } = shot.bgm ?? {};

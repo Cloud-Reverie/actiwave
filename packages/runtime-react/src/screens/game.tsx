@@ -290,7 +290,8 @@ export function GameScreen({
 
   // ---- 视频自己的声音(ADR-101):起播一律静音(P-49),真的播起来了再打开;跟人声共用一个音量 ----
   // 这一拍已经有配音、视频里说的又是同样的台词:只留配音,不叠两遍
-  const videoSilent = muted || voiceVolume === 0 || (voiced && !!beatCmd?.lineCues);
+  // 创作者关掉了这一拍的视频原声(ADR-104)时也静音
+  const videoSilent = muted || !!beatCmd?.videoMuted || voiceVolume === 0 || (voiced && !!beatCmd?.lineCues);
   // 打开声音就被浏览器暂停(iOS 等没有手势不许有声播放):退回静音接着播,玩家下次点画面再试
   const soundBlocked = useRef(false);
   const openedAt = useRef<{ el: HTMLVideoElement; at: number } | null>(null);
@@ -328,6 +329,30 @@ export function GameScreen({
     onVoiceActive?.(true);
     return () => onVoiceActive?.(false);
   }, [videoTalking, playId]); // eslint-disable-line react-hooks/exhaustive-deps -- 说话的拍开始与结束时各一次
+
+  // ---- 这一拍自己的声音(ADR-104):画面出来时响一遍,不循环;没响完的带进选择卡,换到下一拍才停 ----
+  const soundRef = useRef<HTMLAudioElement | null>(null);
+  const soundUrl = beatCmd?.soundUrl;
+  const soundStarted = useRef<number | null>(null);
+  const pictureShown = !awaiting || loadSlow;
+  useEffect(() => {
+    const el = soundRef.current;
+    if (!el || playId === null) return;
+    if (soundStarted.current !== playId) {
+      el.pause();
+      el.removeAttribute("src");
+    }
+    if (!soundUrl || !pictureShown || soundStarted.current === playId) return;
+    soundStarted.current = playId;
+    el.src = soundUrl;
+    if (!haltedNow.current) el.play().catch(() => undefined);
+  }, [playId, pictureShown]); // eslint-disable-line react-hooks/exhaustive-deps -- 换拍、画面出来时各一次
+  useEffect(() => {
+    const el = soundRef.current;
+    if (!el) return;
+    el.muted = muted;
+    el.volume = voiceVolume;
+  }, [muted, voiceVolume]);
   // 游戏内控件平时只留一个开关钮（ADR-100）；设置、图鉴等盖上来时（含 Esc 打开）收起
   const [controlsOpen, setControlsOpen] = useState(false);
   useEffect(() => {
@@ -336,11 +361,14 @@ export function GameScreen({
   useEffect(() => {
     const video = videoRefs.current[buffer.active];
     const voice = voiceRef.current;
+    const sound = soundRef.current;
     if (halted) {
+      if (sound && !sound.paused) sound.pause();
       if (video && !video.paused) video.pause();
       if (voice && !voice.paused) voice.pause();
       return;
     }
+    if (sound?.hasAttribute("src") && sound.paused && !sound.ended) sound.play().catch(() => undefined);
     if (video && servesPlay(buffer, buffer.active, current) && !videoDone && video.paused && video.currentTime > 0) video.play().catch(() => undefined);
     if (voice && voiced && !voiceNow.done && voice.paused && voice.currentSrc && voices?.[voiceNow.line]) voice.play().catch(() => undefined);
   }, [halted]); // eslint-disable-line react-hooks/exhaustive-deps -- 只在暂停状态切换时动作
@@ -444,6 +472,7 @@ export function GameScreen({
     // 操作栏展开着时，点画面只把它收起来，不推进剧情
     <div style={{ ...s.layer, ...(clickable ? s.clickable : {}) }} onPointerDown={() => (soundBlocked.current = false)} onClick={controlsOpen ? () => setControlsOpen(false) : clickable ? onAdvance : undefined}>
       <audio ref={voiceRef} playsInline />
+      <audio ref={soundRef} playsInline data-beat-sound="" />
       {/* 画面层(背景、视频、立绘)包一层:选择时缓慢推近(A9),不影响字幕、HUD 与选择卡 */}
       <div ref={sceneRef} style={s.scene}>
       {/* 背景层:始终在视频层之下(视频首帧未出时露出背景而非黑屏);换图按拍的过渡方式 */}
