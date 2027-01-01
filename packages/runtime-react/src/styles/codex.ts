@@ -3,7 +3,7 @@
  * 出场与收录（C2b）：人物出场卡（左下）、物品与词条提示（右上）、字幕里的高亮与图鉴小卡。
  */
 import type { CSSProperties } from "react";
-import { safe } from "../layout";
+import { safe, safePadding } from "../layout";
 import type { Styles, StyleKit } from "./kit";
 
 export function codexStyles({ t, veil, glass, hl }: StyleKit): Styles {
@@ -72,9 +72,9 @@ export function codexStyles({ t, veil, glass, hl }: StyleKit): Styles {
   };
   const img: CSSProperties = { width: "100%", display: "block", objectFit: "cover" };
   return {
-    codexOverlay: { position: "absolute", inset: 0, zIndex: 22, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(0,0,0,.55)" },
+    codexOverlay: { position: "absolute", inset: 0, zIndex: 22, display: "flex", alignItems: "center", justifyContent: "center", boxSizing: "border-box", padding: safePadding, background: "rgba(0,0,0,.55)" },
     // 底板分三份交给 PlayerPanel：外层尺寸、glass 底板（用设置页的 settingsGlass）、内容区排版
-    codexPanel: { width: "min(1080px, 94vw)", height: "86%", boxSizing: "border-box", fontFamily: t.font, color: t.ink },
+    codexPanel: { width: "min(1080px, 94%)", height: "86%", boxSizing: "border-box", fontFamily: t.font, color: t.ink },
     // glass 时三份样式合在同一个元素上：内容区不写高度，免得盖掉外层的 86%
     codexBody: { display: "flex", flexDirection: "column", minHeight: 0, boxSizing: "border-box", padding: "22px 26px", gap: 16 },
     codexHead: { display: "flex", alignItems: "center", gap: 16 },
@@ -207,7 +207,7 @@ export function codexStyles({ t, veil, glass, hl }: StyleKit): Styles {
 }
 
 export const codexCompact: Styles = {
-  codexPanel: { width: "96vw", height: "94%" },
+  codexPanel: { width: "96%", height: "94%" },
   codexBody: { padding: "10px 14px", gap: 8 },
   codexTitle: { fontSize: 18, letterSpacing: 4 },
   codexClose: { width: 34, height: 34 },

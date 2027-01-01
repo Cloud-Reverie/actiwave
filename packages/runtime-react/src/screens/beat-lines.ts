@@ -52,6 +52,14 @@ export function cuedLines(cues: readonly number[]): LineTimeline {
   return { starts: cues.map((ms) => Math.max(0, ms - CUE_LEAD_MS)), endMs: 0 };
 }
 
+/** 第 index 句能停留多久：到下一句开始，最后一句到这一拍走完；videoMs 是跟着视频走时视频的长度，还不知道时返回 null */
+export function lineSpan({ starts, endMs }: LineTimeline, index: number, videoMs: number | null): number | null {
+  const start = starts[index];
+  if (start === undefined) return null;
+  const end = starts[index + 1] ?? (endMs > 0 ? endMs : videoMs);
+  return end === null ? null : Math.max(0, end - start);
+}
+
 /** 这一刻显示第几句；还没轮到第一句是 -1 */
 export function lineAt(starts: readonly number[], t: number): number {
   let line = -1;

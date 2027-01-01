@@ -13,7 +13,7 @@ import { DEFAULT_THEME, galleryPanorama, getOrnament, normalizeTheme } from "@ac
 import { chapterExitBox, ScrollBackdrop, ScrollLabelsContext, ScrollThemeScope, StoryMapView, type ScrollNodeStatus } from "./scroll";
 import { chapterPercent, chapterScroll, lineChaptered, lineChapters, lineSummary, scrollBackdrop, type ChapterCard, type ChapterScroll } from "./chapters";
 import { fill, useStrings, type PlayerStrings } from "./i18n";
-import { useLayout } from "./layout";
+import { safe, useLayout } from "./layout";
 import { chapterHeading, chapterNo, lineNumbered, recapQuoteViews } from "./recap";
 import { GalleryRoute, GalleryTabs } from "./screens/gallery-route";
 import { EchoPanel } from "./screens/echoes";
@@ -273,8 +273,8 @@ export function GalleryScreen(props: GalleryScreenProps) {
   ) : null;
 
   const mapInset = portrait
-    ? { top: 118, bottom: 150, left: 0, right: 0 }
-    : { top: 72, bottom: 164, left: 0, right: selectedNode ? 392 : 0 };
+    ? { top: safe.top("118px"), bottom: safe.bottom("150px"), left: 0, right: 0 }
+    : { top: safe.top("72px"), bottom: safe.bottom("164px"), left: 0, right: selectedNode ? safe.right("392px") : 0 };
   const lineName = (l: PlayStoryline) => l.title || (bundle.storylines.length > 1 ? `${t.storyline} ${bundle.storylines.indexOf(l) + 1}` : "");
 
   return (

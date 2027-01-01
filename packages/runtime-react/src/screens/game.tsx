@@ -13,7 +13,7 @@ import { SelectScreen } from "./select";
 import { Controls } from "./controls";
 import { afterPaint, Backdrop, BLACK_MS, FadeInImg, FADE_MS } from "./stage";
 import { NewBadge } from "./badge";
-import { cuedLines, readMs, spreadLines, useLineTimeline } from "./beat-lines";
+import { cuedLines, lineSpan, readMs, spreadLines, useLineTimeline } from "./beat-lines";
 import { Subtitle } from "./subtitle";
 import { awaitsPlay, EMPTY_STAGE, holdsPlay, playIdOf, servesPlay, slotKey, stageBeat, stageReady, type BeatPlay, type VideoStage } from "./video-stage";
 import { scriptLang } from "../styles/tracking";
@@ -260,6 +260,13 @@ export function GameScreen({
   const dialogue = beatCmd?.dialogue ?? [];
   // 没有视频可跟:这一拍没放视频、放不出来、起播被拒或久载不出
   const freeRun = !beatVideo || videoFailed || stalled || loadSlow;
+  const videoMs = () => {
+    const el = videoRefs.current[buffer.active];
+    return el && servesPlay(buffer, buffer.active, current) && Number.isFinite(el.duration) ? el.duration * 1000 : null;
+  };
+  /** 没有台词、没有视频的拍停多久 */
+  const beatMs = Math.min(beatDoc?.durationMs ?? 3000, 8000);
+  const lineTimes = () => (beatCmd?.lineCues && !freeRun ? cuedLines(beatCmd.lineCues) : spreadLines(dialogue.map((l) => l.text), videoMs() ?? beatMs));
   const timeline = useLineTimeline({
     playId,
     enabled: dialogue.length > 0 && !voiced,
@@ -269,14 +276,17 @@ export function GameScreen({
       if (el && servesPlay(buffer, buffer.active, current) && !el.ended && el.currentTime > 0) return el.currentTime * 1000;
       return freeRun || videoDone ? null : 0;
     },
-    timeline: () => {
-      if (beatCmd?.lineCues && !freeRun) return cuedLines(beatCmd.lineCues);
-      const el = videoRefs.current[buffer.active];
-      const length = el && servesPlay(buffer, buffer.active, current) && Number.isFinite(el.duration) ? el.duration * 1000 : null;
-      return spreadLines(dialogue.map((l) => l.text), length ?? Math.min(beatDoc?.durationMs ?? 3000, 8000));
-    },
+    timeline: lineTimes,
   });
   const lines = dialogue.length === 0 ? { line: -1, done: true } : voiced ? voiceNow : timeline;
+  // ---- 一句折成几行时一行一行亮（ADR-103）：现在这句能停留多久，由换句的那一套给 ----
+  const availableMs = () => {
+    if (dialogue.length === 0) return videoMs() ?? beatMs;
+    if (voiced) return voices?.[voiceNow.line]?.ms ?? readMs(dialogue[voiceNow.line]?.text ?? "");
+    return lineSpan(lineTimes(), timeline.line, videoMs());
+  };
+  const rowsKey = `${playId}:${lines.line}`;
+  const [rowsShown, setRowsShown] = useState<string | null>(null);
 
   // ---- 视频自己的声音(ADR-101):起播一律静音(P-49),真的播起来了再打开;跟人声共用一个音量 ----
   // 这一拍已经有配音、视频里说的又是同样的台词:只留配音,不叠两遍
@@ -340,7 +350,7 @@ export function GameScreen({
     if (beatVideo && !videoDone) return; // 视频未播完,等 onEnded
     if (!lines.done) return; // 台词没走完(配音没念完、这一拍太短读不完):视频停在最后一帧,等它
     // 有配音的拍:念完留 600ms 呼吸;视频拍仅留淡入间隙,衔接靠预载;有台词的拍时长已经算在换句里
-    const waitMs = voiced ? 600 : (beatVideo && !videoFailed) || dialogue.length > 0 ? 120 : Math.min(beatDoc?.durationMs ?? 3000, 8000);
+    const waitMs = voiced ? 600 : (beatVideo && !videoFailed) || dialogue.length > 0 ? 120 : beatMs;
     const timer = setTimeout(onAdvance, waitMs);
     return () => clearTimeout(timer);
   }); // 无 deps:每次渲染重排计时,view/state 变化自然重置
@@ -420,8 +430,8 @@ export function GameScreen({
   const { cmd } = view; // beat | choices
   // 看过的拍(离开这一拍时才记进度,所以第一遍看的时候不会被当成看过)
   const seenBefore = !!beatCmd && seenBeats.includes(seenBeatKey(beatCmd.shot, beatCmd.beatIndex));
-  // 最后一句已经显示出来才放行点击,不会跳过还没露面的台词(ADR-101)
-  const linesShown = lines.line >= dialogue.length - 1;
+  // 最后一句的每一行都显示出来才放行点击,不会跳过还没露面的台词(ADR-101、ADR-103)
+  const linesShown = lines.line >= dialogue.length - 1 && (rowsShown === rowsKey || (!beatCmd?.narration && dialogue.length === 0));
   const clickable = view.kind === "beat" && (view.cmd.type !== "RENDER_BEAT" || seenBefore || (linesShown && (!view.cmd.videoUrl || videoDone || stalled || loadStuck)));
   // 画面统一来源:拍渲染时为当前拍;选择卡等待时沿用刚播完的拍(视频停在最后一帧,不黑屏)
   const visual = beatCmd ?? lastBeatRef.current;
@@ -519,7 +529,7 @@ export function GameScreen({
         </span>
       </div>
       {/* 字幕(旁白与对白) */}
-      {cmd.type === "RENDER_BEAT" ? <Subtitle cmd={cmd} line={lines.line} /> : null}
+      {cmd.type === "RENDER_BEAT" ? <Subtitle key={playId} cmd={cmd} line={lines.line} halted={halted} availableMs={availableMs} onShown={() => setRowsShown(rowsKey)} /> : null}
       {/* 选择卡:当前画面保持可见(视频停最后一帧),沉浸不黑屏 */}
       {cmd.type === "SHOW_CHOICES" ? <Choices cmd={cmd} onSelect={onSelectOption} /> : null}
       <span style={s.brand} lang={scriptLang(bundle.meta.title)}>· {bundle.meta.title} ·</span>

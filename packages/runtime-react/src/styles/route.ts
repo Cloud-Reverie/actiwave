@@ -18,7 +18,7 @@ export function routeStyles({ t, glass, hl, veil, overImage }: StyleKit): Styles
     routeNavBtn: { height: 44, padding: "0 18px", borderRadius: 22, border: `1px solid ${hl(0.6)}`, background: veil(0.72), color: t.ink, fontFamily: "inherit", fontSize: 14, letterSpacing: 1, cursor: "pointer" },
 
     // 一排卡片：放得下就居中，放不下横着滑
-    routeCards: { flex: "1 1 auto", minHeight: 0, display: "flex", alignItems: "center", justifyContent: "safe center", gap: 26, padding: "26px 48px", overflowX: "auto", overflowY: "hidden", scrollSnapType: "x proximity" },
+    routeCards: { flex: "1 1 auto", minHeight: 0, display: "flex", alignItems: "center", justifyContent: "safe center", gap: 26, padding: `26px ${safe.right("48px")} 26px ${safe.left("48px")}`, overflowX: "auto", overflowY: "hidden", scrollSnapType: "x proximity" },
     routeSlot: { ...slot, scrollSnapAlign: "center" },
     routeSlotOpen: { cursor: "pointer" },
     routeSlotHot: { boxShadow: `0 0 0 1px ${hl(0.8)}, 0 0 34px ${hl(0.34)}`, transform: "translateY(-3px)" },
@@ -65,7 +65,7 @@ export const routeCompact: Styles = {
   routeTitle: { margin: "1px 0 0", fontSize: 24, letterSpacing: 4, textIndent: 0, ...clampLines(1) },
   routeNav: { top: safe.top("12px"), right: safe.right("40px"), gap: 10 },
   routeNavBtn: { padding: "0 13px", fontSize: 13 },
-  routeCards: { gap: 14, padding: "12px 48px" },
+  routeCards: { gap: 14, padding: `12px ${safe.right("48px")} 12px ${safe.left("48px")}` },
   routeSlot: { flex: "0 0 246px", minWidth: 246, height: "min(262px, 100%)" },
   routeCardBody: { padding: 8 },
   routePicture: { height: "clamp(48px, 25vh, 98px)" },

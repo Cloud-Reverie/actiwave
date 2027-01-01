@@ -37,6 +37,7 @@ import { GraphicsSheet } from "./sheet";
  * - titleimg=<地址>：作品标题图（ADR-073），主菜单画图不写字
  * - titlevideo=<地址>、titlemusic=<地址>：标题画面的视频与配乐（ADR-102），素材放 lab/tmp/
  * - brand=1：带平台标识（网页播放页的样子），看它有没有压住别的内容
+ * - inset=40,0,0,0：假装屏幕四边（上右下左，像素）有摄像头或圆角要让开（ADR-103，同安卓壳写的 --aw-inset-*）
  * - keep=1：存档存进 sessionStorage，玩几拍后刷新，主菜单显示「继续」与「上次停在」
  * - seen=分镜#0,分镜#1：这些拍算看过（可以中途点过去）
  * - progress=some：进度里预先走过 s1 并达成结局 endA（主菜单的探索度、结局菱形与计数有内容）
@@ -47,6 +48,8 @@ import { GraphicsSheet } from "./sheet";
  * 存档只放内存，每次打开都是全新开局。
  */
 const params = new URLSearchParams(location.search);
+const insets = params.get("inset")?.split(",") ?? [];
+["top", "right", "bottom", "left"].forEach((side, i) => insets[i] && document.documentElement.style.setProperty(`--aw-inset-${side}`, `${insets[i]}px`));
 const themeId = params.get("theme") ?? "none";
 const picked: ThemeSpec | undefined =
   themeId === "none" ? undefined : themeId === "extreme" ? EXTREME_THEME : getPreset(themeId)?.theme;
