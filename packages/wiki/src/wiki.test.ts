@@ -85,6 +85,8 @@ describe("搜索", () => {
     ["小秘书能做什么", "assistant"],
     ["怎么配音", "voice-and-music"],
     ["背景音乐怎么加", "voice-and-music"],
+    ["怎么加音效", "voice-and-music"],
+    ["怎么关掉视频的声音", "voice-and-music"],
     ["怎么加英文翻译", "english-version"],
   ])("「%s」先给 %s", (q, slug) => {
     expect(first(q)).toBe(slug);

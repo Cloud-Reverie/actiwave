@@ -509,6 +509,7 @@ export function importScript(raw: unknown, opts: ScriptImportOptions = {}): Scri
     for (const [j, b] of (s.beats as Array<Record<string, unknown>>).entries()) {
       if (!b || typeof b !== "object") continue;
       if (b.video && !keep(b.video, `shots[${i}].beats[${j}].video`)) delete b.video;
+      if (b.sound && !keep(b.sound, `shots[${i}].beats[${j}].sound`)) delete b.sound;
       if (!Array.isArray(b.dialogue)) continue;
       for (const [k, line] of (b.dialogue as Array<Record<string, unknown>>).entries()) {
         const voice = line?.voice as { asset?: unknown } | undefined;

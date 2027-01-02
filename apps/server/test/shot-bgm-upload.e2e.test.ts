@@ -141,4 +141,32 @@ describe("分镜 BGM e2e(整改计划 1.1)", () => {
     const play = await app.inject({ method: "GET", url: `/api/creator/projects/${projectId}/playdata`, headers: auth });
     expect(JSON.stringify(play.json())).not.toContain(bgmUrl);
   });
+
+  it("一拍的声音(ADR-104):他人音频 / 图片被拒;本作品音频和关掉视频原声进试玩数据,不带素材引用;去掉后都没有了", async () => {
+    const url = `/api/creator/projects/${projectId}/shots/${shotSlug}`;
+    const beat = { id: "beat_sound", description: "他翻开报纸", durationMs: 3000 };
+    const save = (extra: Record<string, unknown>, opts?: { strict?: boolean }) => saveShot(app, { url, headers: auth, payload: { beats: [{ ...beat, ...extra }] } }, opts);
+    expect((await save({})).statusCode).toBe(200);
+    for (const assetId of [foreignBgmId, imageId]) {
+      expect(opsProblems(await save({ sound: { assetId } }, { strict: false }))).toEqual([expect.objectContaining({ status: "rejected", rule: "asset" })]);
+    }
+    expect((await save({ sound: { assetId: bgmId }, videoMuted: true })).statusCode).toBe(200);
+    const beatOf = async () => {
+      const play = await app.inject({ method: "GET", url: `/api/creator/projects/${projectId}/playdata`, headers: auth });
+      const find = (v: unknown): Record<string, unknown> | undefined => {
+        if (!v || typeof v !== "object") return undefined;
+        if ((v as { id?: unknown }).id === beat.id) return v as Record<string, unknown>;
+        for (const x of Object.values(v)) { const hit = find(x); if (hit) return hit; }
+        return undefined;
+      };
+      return find(play.json())!;
+    };
+    const on = await beatOf();
+    expect(on).toMatchObject({ soundUrl: bgmUrl, videoMuted: true });
+    expect(on).not.toHaveProperty("sound");
+    expect((await save({ sound: undefined, videoMuted: undefined })).statusCode).toBe(200);
+    const off = await beatOf();
+    expect(off).not.toHaveProperty("soundUrl");
+    expect(off).not.toHaveProperty("videoMuted");
+  });
 });

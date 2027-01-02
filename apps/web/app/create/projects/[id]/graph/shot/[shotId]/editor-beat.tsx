@@ -3,7 +3,7 @@
 /**
  * 节拍编辑器(三栏宽 1200,方案「各节点的编辑器」):
  * - 主体:预览,有视频播视频,没有就显示首帧;
- * - 低频:时长、镜位、运镜(含补充)、过渡、光影、题卡;
+ * - 低频:时长、镜位、运镜(含补充)、过渡、视频原声、放一段声音、光影、题卡;
  * - 高频:情节;对白与旁白逐句列出配音状态(加一句、全部配音);音效。
  * - 视频提示词:就是这次发给视频模型的原文(提示词编辑器,第 2B 期,editor-prompt.tsx)。
  * 页脚的主操作是「生成视频」(页面负责请求和生成前的确认),左边是本拍生成设置的摘要。
@@ -17,6 +17,7 @@ import { BEAT_STATUS_LABEL, type BeatMedia } from "./beat-media";
 import { LowList, Section, type LowRow } from "@/components/editor-modal/parts";
 import { Columns, ConflictBox, Field, FieldIssues, TextBox, TranslationSection, conflictOf, setField, useEditorEnv, type EditorEnv } from "./editor-kit";
 import { PromptEditor, type PromptEditorProps } from "./editor-prompt";
+import { AudioField } from "./shot-fields";
 import { LINE_VOICE_LABEL } from "./use-voice-jobs";
 import { Tabs } from "@/components/tabs";
 
@@ -37,7 +38,7 @@ export function BeatEditor({ beatId }: { beatId: string }) {
 
   return (
     <Columns
-      body={<BeatPreview media={env.media.get(beatId)} />}
+      body={<BeatPreview media={env.media.get(beatId)} muted={beat.videoMuted === true} />}
       low={<LowList rows={beatRows(env, beat)} />}
       translation={env.desk ? <TranslationSection units={units} /> : undefined}
       mid={
@@ -48,6 +49,7 @@ export function BeatEditor({ beatId }: { beatId: string }) {
           <LinesSection beat={beat} />
           <Field label="音效" target={t} field="sfx">
             <TextBox value={beat.sfx} maxLength={500} placeholder="如：雨声、远处的汽笛" onCommit={(v) => setField(env, t, "sfx", v)} />
+            <p className="shc-hint-text">写给视频模型看的。想放自己的声音文件，用左边的「放一段声音」。</p>
           </Field>
           <VideoPromptSection beat={beat} />
         </>
@@ -124,6 +126,46 @@ export function beatRows(env: EditorEnv, beat: Beat): LowRow[] {
       ),
     },
     {
+      key: "videoMuted",
+      label: "视频原声",
+      value: beat.videoMuted ? "关掉" : "播放",
+      conflict: clash("videoMuted"),
+      editor: (
+        <Field label="视频自己的声音" target={t} field="videoMuted">
+          <Tabs
+            className="shc-seg"
+            size="sm"
+            label="视频原声"
+            value={beat.videoMuted ? "off" : "on"}
+            onChange={(v) => setField(env, t, "videoMuted", v === "off" ? true : undefined)}
+            items={[
+              { value: "on", label: "播放" },
+              { value: "off", label: "关掉" },
+            ]}
+          />
+          <p className="shc-hint-text">关掉后，视频里的人声和环境声都不响，台词按时长换句。配音、配乐和「放一段声音」照常。</p>
+        </Field>
+      ),
+    },
+    {
+      key: "sound",
+      label: "放一段声音",
+      value: beat.sound ? "有" : "无",
+      conflict: clash("sound"),
+      editor: (
+        <Field label="播到这一拍时响一遍" target={t} field="sound">
+          <AudioField
+            projectId={env.projectId}
+            value={beat.sound?.assetId ?? null}
+            onChange={(assetId) => setField(env, t, "sound", assetId ? { assetId } : undefined)}
+            label="声音文件"
+            none="无"
+            hint="支持 MP3、M4A、OGG，20MB 以内，如翻纸声、关门声。从这一拍的画面出来时开始，只响一遍；没响完就换到下一拍时会停。"
+          />
+        </Field>
+      ),
+    },
+    {
       key: "lighting",
       label: "光影",
       value: beat.lighting.trim() || "未写",
@@ -182,11 +224,11 @@ export function beatPromptProps(env: EditorEnv, beat: Beat): PromptEditorProps {
   };
 }
 
-function BeatPreview({ media }: { media: BeatMedia | undefined }) {
+function BeatPreview({ media, muted }: { media: BeatMedia | undefined; muted: boolean }) {
   return (
     <div className="shc-preview">
       {media?.videoUrl ? (
-        <video className="shc-preview-media" src={media.videoUrl} controls playsInline preload="metadata" poster={media.frameUrl} />
+        <video className="shc-preview-media" src={media.videoUrl} muted={muted} controls playsInline preload="metadata" poster={media.frameUrl} />
       ) : media?.frameUrl ? (
         // eslint-disable-next-line @next/next/no-img-element -- 素材直出,不走 next/image
         <img className="shc-preview-media" src={media.frameUrl} alt="首帧" />

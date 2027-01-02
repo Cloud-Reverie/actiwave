@@ -49,6 +49,8 @@ export const FIELDS: Record<TargetKind, readonly FieldSpec[]> = {
     { field: "cameraMove", label: "运镜", zone: "low", feeds: "both" },
     { field: "cameraMoveNote", label: "运镜补充", zone: "low", feeds: "both" },
     { field: "transition", label: "过渡", zone: "low" },
+    { field: "videoMuted", label: "视频原声", zone: "low" },
+    { field: "sound", label: "放一段声音", zone: "low" },
     { field: "lighting", label: "光影", zone: "low", feeds: "both" },
     { field: "card", label: "题卡", zone: "low", translatable: true },
     { field: "description", label: "情节", zone: "high", feeds: "both" },

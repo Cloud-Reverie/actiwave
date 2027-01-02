@@ -157,11 +157,11 @@ describe("问题清单(不拦保存)", () => {
 });
 
 describe("分镜里引用素材的位置", () => {
-  it("拍的视频、台词配音、待机片段、回响配音、配乐各按位置报出来;拍引用的待机片段不算素材", () => {
+  it("拍的视频和声音、台词配音、待机片段、回响配音、配乐各按位置报出来;拍引用的待机片段不算素材", () => {
     const shot = Shot.parse({
       id: "s1",
       beats: [
-        { id: "ba", description: "", durationMs: 3000, video: { assetId: "v1" }, dialogue: [{ id: "l1", speaker: "旁白", text: "嗯", voice: { asset: { assetId: "a1" }, text: "嗯" } }] },
+        { id: "ba", description: "", durationMs: 3000, video: { assetId: "v1" }, sound: { assetId: "s9" }, dialogue: [{ id: "l1", speaker: "旁白", text: "嗯", voice: { asset: { assetId: "a1" }, text: "嗯" } }] },
         { id: "bb", description: "", durationMs: 3000, video: null },
       ],
       choices: [{ id: "c1", anchorBeat: "ba", options: [{ id: "o1", label: "左" }, { id: "o2", label: "右" }], idle: { clips: [{ src: { beat: "ba" } }, { src: { asset: { assetId: "v2" } } }] } }],
@@ -170,6 +170,7 @@ describe("分镜里引用素材的位置", () => {
     });
     expect(shotAssetUses(shot)).toEqual([
       { assetId: "v1", use: "video", at: "第 1 拍的视频" },
+      { assetId: "s9", use: "sound", at: "第 1 拍的声音" },
       { assetId: "a1", use: "voice", at: "第 1 拍第 1 句的配音" },
       { assetId: "v2", use: "video", at: "第 1 个选择第 2 段待机片段" },
       { assetId: "a2", use: "voice", at: "第 1 条回响的配音" },

@@ -157,7 +157,7 @@ export const WIKI_INDEX: readonly WikiMeta[] = [
   {
     slug: "voice-and-music", category: "faq", title: "怎么加配音和背景音乐", updated: D,
     summary: "给人物选一个音色，台词就能配音；背景音乐在分镜里选一首自己上传的。",
-    keywords: "声音 语音 朗读 旁白 音色 配乐 BGM 音效 没有声音 静音",
+    keywords: "声音 语音 朗读 旁白 音色 配乐 BGM 音效 没有声音 静音 翻纸声 关门声 视频原声 关掉原声 视频的声音",
   },
   {
     slug: "english-version", category: "faq", title: "怎么加英文版", updated: D,

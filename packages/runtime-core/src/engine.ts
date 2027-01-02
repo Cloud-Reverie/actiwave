@@ -111,14 +111,16 @@ export interface PlayVoice {
  */
 export type PlayDialogueLine = Omit<DialogueLine, "id">;
 
-/** 发布包里的一拍:dsl Beat 去掉只在创作端用的字段(视频提示词),台词按 PlayDialogueLine */
-export type BundleBeat = Omit<Beat, "dialogue" | "videoprompt"> & { dialogue: PlayDialogueLine[] };
+/** 发布包里的一拍:dsl Beat 去掉只在创作端用的字段(视频提示词、声音的素材引用),台词按 PlayDialogueLine */
+export type BundleBeat = Omit<Beat, "dialogue" | "videoprompt" | "sound"> & { dialogue: PlayDialogueLine[] };
 
 export type PlayBeat = BundleBeat & {
   videoUrl?: string;
   /** 没有视频的拍显示的首帧图(ADR-094);有视频的拍不带,旧包没有 */
   frameUrl?: string;
   voices?: (PlayVoice | null)[];
+  /** 这一拍自己的声音(ADR-104):画面开播时响一遍;没放声音、旧包都没有 */
+  soundUrl?: string;
   /**
    * 视频里有人在说这些台词时,每句从视频的第几毫秒开始(ADR-101),与 dialogue 逐行对齐、不倒退。
    * 发布时由视频的听写结果和台词对出来;对不上(只有环境声、说的是别的话)、没有视频、旧包都没有
@@ -404,6 +406,10 @@ export type EngineCommand =
       voices?: (PlayVoice | null)[];
       /** 视频里每句台词开始的时间(ADR-101,见 PlayBeat.lineCues) */
       lineCues?: number[];
+      /** 关掉视频自己的声音(ADR-104);这时不带 lineCues,台词不跟着听不见的人声换句 */
+      videoMuted?: true;
+      /** 这一拍自己的声音,响一遍(ADR-104) */
+      soundUrl?: string;
       /** 入场过渡(缺省字段归一为 fade) */
       transition: BeatTransition;
     }
@@ -1115,7 +1121,9 @@ function renderBeat(state: EngineState, bundle: PlayBundle, shot: PlayShot, beat
     bgmUrl: shot.bgmUrl,
     videoUrl: beat.videoUrl,
     ...(beat.voices?.some(Boolean) ? { voices: beat.voices } : {}),
-    ...(beat.videoUrl && beat.lineCues?.length === beat.dialogue.length ? { lineCues: beat.lineCues } : {}),
+    ...(beat.videoUrl && !beat.videoMuted && beat.lineCues?.length === beat.dialogue.length ? { lineCues: beat.lineCues } : {}),
+    ...(beat.videoUrl && beat.videoMuted ? { videoMuted: true } : {}),
+    ...(beat.soundUrl ? { soundUrl: beat.soundUrl } : {}),
     transition: beat.transition ?? "fade",
   };
 }

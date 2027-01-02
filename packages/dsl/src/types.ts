@@ -354,6 +354,10 @@ export const Beat = z
     transition: BeatTransition.optional(),
     /** 本拍视频(ADR-050):AssetRef=播这个视频资产;null=明确不放视频;缺省=沿用该拍最新已采纳的 AI 视频 */
     video: AssetRef.nullable().optional(),
+    /** 关掉视频自己的声音(ADR-104);缺省=放出来(ADR-101) */
+    videoMuted: z.literal(true).optional(),
+    /** 一拍自己的声音(ADR-104):画面开播时响一遍,不循环,和配乐、视频原声互不影响;音效(sfx)是写给视频模型的文字,和它无关 */
+    sound: AssetRef.optional(),
     /** 人名题卡(ADR-063 C6):这一拍亮这个人物的出场卡(再次登场、换了头衔时);entity 须是人物,title 缺省用图鉴头衔 */
     card: BeatCard.optional(),
   })

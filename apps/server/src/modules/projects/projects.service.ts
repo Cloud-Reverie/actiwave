@@ -1358,6 +1358,7 @@ export class ProjectsService {
       ...(row.titleVideoAssetId ? [row.titleVideoAssetId] : []),
       ...(row.titleMusicAssetId ? [row.titleMusicAssetId] : []),
       ...bgmIds,
+      ...shots.flatMap((s) => s.beats.flatMap((b) => (b.sound ? [b.sound.assetId] : []))),
     ]);
     const coverUrl = row.coverAssetId ? singleUrls.get(row.coverAssetId) : undefined;
     const titleImageUrl = row.titleImageAssetId ? singleUrls.get(row.titleImageAssetId) : undefined;
@@ -1413,7 +1414,8 @@ export class ProjectsService {
           // 没有视频就显示首帧(ADR-094);有视频的不带,免得发布包和导出多装一份图
           const frameUrl = videoUrl ? null : media.get(s.id)?.frameUrls[i];
           const voices = voicesOf(b);
-          return { ...bundleBeat(b), ...(videoUrl ? { videoUrl } : {}), ...(frameUrl ? { frameUrl } : {}), ...(voices ? { voices } : {}) };
+          const soundUrl = b.sound ? singleUrls.get(b.sound.assetId) : undefined;
+          return { ...bundleBeat(b), ...(videoUrl ? { videoUrl } : {}), ...(frameUrl ? { frameUrl } : {}), ...(voices ? { voices } : {}), ...(soundUrl ? { soundUrl } : {}) };
         }),
         // 待机画面另放 idles(解析成地址);选择卡里不再带原始引用
         choices: (s.choices ?? []).map(({ idle: _idle, ...card }) => card),
