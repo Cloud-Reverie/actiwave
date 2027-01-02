@@ -18,7 +18,8 @@ export function stageStyles({ t, veil, glass, hl, overImage, overFootage, plate 
     hint: { fontSize: 13, letterSpacing: 2, ...overFootage },
     /** 顶栏左侧：章名在前、状态提示在后（有章节的作品，ADR-064 E5） */
     hudLeft: { display: "flex", alignItems: "baseline", gap: 16, minWidth: 0 },
-    hudChapter: { fontSize: 20, letterSpacing: 4, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", ...overFootage },
+    // 内边距配负外边距:超长省略要裁切,给描边的柔光留一圈,不然亮画面上裁出一个方块
+    hudChapter: { fontSize: 20, letterSpacing: 4, padding: "6px 12px", margin: "-6px -12px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", ...overFootage },
     /** 画面层容器：只是包住背景、视频、立绘，不改变它们的定位（A9 推近用） */
     scene: { position: "absolute", inset: 0, transformOrigin: "50% 45%" },
     // 控件底板的不透明度由配色推导保证（plate），最坏的画面上图标与字仍读得出

@@ -38,7 +38,7 @@ export function selectStyles({ t, glass, hl }: StyleKit): Styles {
 export const selectCompact: Styles = {
   selectLayer: { justifyContent: "center", gap: 10, paddingTop: safe.top("44px"), paddingBottom: safe.bottom("8px") },
   selectPrompt: { fontSize: 15, letterSpacing: 2, lineHeight: 1.5, padding: "0 64px", textAlign: "center", ...clampLines(2) },
-  candidates: { flexWrap: "nowrap", overflowX: "auto", justifyContent: "safe center", gap: 12, maxWidth: "100%", padding: "4px 16px", scrollSnapType: "x mandatory" },
+  candidates: { flexWrap: "nowrap", overflowX: "auto", justifyContent: "safe center", gap: 12, maxWidth: "100%", boxSizing: "border-box", padding: `4px ${safe.right("16px")} 4px ${safe.left("16px")}`, scrollSnapType: "x mandatory" },
   candidate: { width: 168, flexShrink: 0, scrollSnapAlign: "center" },
   candidateGlass: { borderRadius: 12 },
   candidateBody: { padding: 10, gap: 6 },

@@ -20,11 +20,11 @@ export function galleryStyles({ t, veil, glass, hl }: StyleKit): Styles {
     /** 顶栏上的按钮型胶囊（分章画卷：回看本章结算、全部章节）与说明型胶囊 */
     galPillBtn: { cursor: "pointer", fontFamily: "inherit" },
     galPillMute: { color: t.inkMute },
-    galLegend: { position: "absolute", left: safe.left("16px"), bottom: 176, zIndex: 2, display: "flex", gap: 12, padding: "6px 12px", borderRadius: 10, fontSize: 11, color: t.inkSoft, background: veil(0.6), backdropFilter: "blur(6px)" },
+    galLegend: { position: "absolute", left: safe.left("16px"), bottom: safe.bottom("176px"), zIndex: 2, display: "flex", gap: 12, padding: "6px 12px", borderRadius: 10, fontSize: 11, color: t.inkSoft, background: veil(0.6), backdropFilter: "blur(6px)" },
     galLegendItem: { display: "inline-flex", alignItems: "center", gap: 6 },
 
     // 详情卡与竖屏抽屉走 PlayerPanel（B1）：外层定位、glass 底板、内容区排版三份，glass 时合并即改版前的样子
-    galCard: { position: "absolute", top: safe.top("72px"), right: safe.right("16px"), width: 360, maxHeight: "calc(100% - 72px - 176px)", zIndex: 3 },
+    galCard: { position: "absolute", top: safe.top("72px"), right: safe.right("16px"), width: 360, maxHeight: `calc(100% - ${safe.top("72px")} - ${safe.bottom("176px")})`, zIndex: 3 },
     galCardGlass: { borderRadius: 16, background: veil(0.86), border: `1px solid ${glass(0.16)}`, boxShadow: `0 16px 48px ${t.shadow}`, backdropFilter: "blur(14px)" },
     galCardBody: { overflowY: "auto", padding: 16, display: "flex", flexDirection: "column", gap: 12 },
     galThumbBox: { position: "relative", aspectRatio: "16 / 9", borderRadius: 10, overflow: "hidden", background: glass(0.08), display: "flex", alignItems: "center", justifyContent: "center", color: t.inkMute, fontSize: 32 },

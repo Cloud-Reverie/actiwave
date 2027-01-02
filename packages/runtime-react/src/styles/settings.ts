@@ -1,4 +1,5 @@
 /** 设置页（A8） */
+import { safePadding } from "../layout";
 import type { Styles, StyleKit } from "./kit";
 
 export function settingsStyles({ t, veil, glass, hl }: StyleKit): Styles {
@@ -6,7 +7,7 @@ export function settingsStyles({ t, veil, glass, hl }: StyleKit): Styles {
   // 纹样包小铭牌（ADR-072 补充）：底与框由位图画，按钮本身透明
   const chip: React.CSSProperties = { display: "inline-flex", alignItems: "center", justifyContent: "center", boxSizing: "border-box", padding: "0 20px", fontSize: 14, fontFamily: "inherit", letterSpacing: 1, cursor: "pointer", color: t.ink, background: "none", border: 0 };
   return {
-    settingsOverlay: { position: "absolute", inset: 0, zIndex: 20, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(0,0,0,.45)" },
+    settingsOverlay: { position: "absolute", inset: 0, zIndex: 20, display: "flex", alignItems: "center", justifyContent: "center", boxSizing: "border-box", padding: safePadding, background: "rgba(0,0,0,.45)" },
     // 底板分三份交给 PlayerPanel（B1）：外层尺寸、glass 底板、内容区排版；glass 时三份合并即改版前的样子
     settingsPanel: { width: "min(560px, 90vw)", maxHeight: "88%", boxSizing: "border-box", fontFamily: t.font },
     settingsGlass: { background: veil(0.92), border: `1px solid ${glass(0.18)}`, borderRadius: 16, backdropFilter: "blur(10px)", boxShadow: `0 16px 48px ${t.shadow}`, color: t.ink },

@@ -2,7 +2,7 @@
  * 播放器布局适配(ADR-047 手机横屏):
  * - compact:短边 < 500px(手机横屏、小窗口)→ 紧凑排版,收字号/间距、限行、加大触控尺寸
  * - portraitPhone:触屏且竖屏且短边 < 600px → 提示横过来并暂停游戏(App 内已由系统锁横屏,网页才会出现)
- * 安全区(刘海/圆角/横条)用 env(safe-area-inset-*),宿主页需 viewport-fit=cover;桌面上恒为 0。
+ * 安全区(刘海/挖孔/圆角/横条)见下面的 safeInset,宿主页需 viewport-fit=cover;桌面上恒为 0。
  */
 import { createContext, useContext, useEffect, useState } from "react";
 
@@ -49,13 +49,22 @@ export function useLayout(): PlayerLayout {
   return useContext(LayoutContext);
 }
 
-/** 安全区:base 加上对应方向的 inset */
+/**
+ * 一条边要让开多少:浏览器报的 env(safe-area-inset-*) 与宿主量出来的 --aw-inset-*,取大的(ADR-103)。
+ * 安卓 App 里有的手机网页拿到的 env 是 0(折叠屏内屏右上角的摄像头,P-151),壳层从系统量好写进 --aw-inset-*;网页上没有这个变量。
+ */
+const safeInset = (side: "top" | "right" | "bottom" | "left") => `max(env(safe-area-inset-${side}, 0px), var(--aw-inset-${side}, 0px))`;
+
+/** 安全区:base 加上对应方向的 inset。画面、背景铺满整屏,只有按钮、文字、菜单用它往里缩 */
 export const safe = {
-  top: (base: string) => `calc(${base} + env(safe-area-inset-top, 0px))`,
-  right: (base: string) => `calc(${base} + env(safe-area-inset-right, 0px))`,
-  bottom: (base: string) => `calc(${base} + env(safe-area-inset-bottom, 0px))`,
-  left: (base: string) => `calc(${base} + env(safe-area-inset-left, 0px))`,
+  top: (base: string) => `calc(${base} + ${safeInset("top")})`,
+  right: (base: string) => `calc(${base} + ${safeInset("right")})`,
+  bottom: (base: string) => `calc(${base} + ${safeInset("bottom")})`,
+  left: (base: string) => `calc(${base} + ${safeInset("left")})`,
 };
+
+/** 盖在画面上的整屏浮层(设置、图鉴)四边各让开安全区:里面居中的面板随之缩进,遮罩底色仍铺满 */
+export const safePadding = `${safe.top("0px")} ${safe.right("0px")} ${safe.bottom("0px")} ${safe.left("0px")}`;
 
 /** 多行截断(简介、人物介绍) */
 export const clampLines = (n: number): React.CSSProperties => ({

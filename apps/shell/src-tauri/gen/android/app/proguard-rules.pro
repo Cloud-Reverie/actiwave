@@ -19,3 +19,8 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# 网页按名字调用(MainActivity.kt 的 ScreenBridge)
+-keepclassmembers class ai.actiwave.player.ScreenBridge {
+  @android.webkit.JavascriptInterface public <methods>;
+}

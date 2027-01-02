@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cuedLines, lineAt, MIN_LINE_MS, readMs, spreadLines } from "./beat-lines";
+import { cuedLines, lineAt, lineSpan, MIN_LINE_MS, readMs, spreadLines } from "./beat-lines";
 
 describe("一拍里的台词依次展示(ADR-101)", () => {
   it("读完一句的时间按字数算,标点不算,太短的也停够", () => {
@@ -33,5 +33,14 @@ describe("一拍里的台词依次展示(ADR-101)", () => {
   it("没有台词", () => {
     expect(spreadLines([], 4000)).toEqual({ starts: [], endMs: 4000 });
     expect(lineAt([], 100)).toBe(-1);
+  });
+
+  it("一句能停留多久：到下一句开始；最后一句到这一拍走完，跟着视频时到视频播完", () => {
+    const spread = spreadLines(["一二三四五六七八九十一二", "一二三四五六"], 6000);
+    expect([0, 1].map((i) => lineSpan(spread, i, null))).toEqual([3750, 2250]);
+    const cued = cuedLines([900, 2640]);
+    expect([0, 1].map((i) => lineSpan(cued, i, 5000))).toEqual([1740, 2480]);
+    expect(lineSpan(cued, 1, null)).toBeNull();
+    expect(lineSpan(cued, -1, 5000)).toBeNull();
   });
 });

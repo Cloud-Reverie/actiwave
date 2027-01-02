@@ -51,9 +51,9 @@ export const AI_PLAYER_VALUE_NOTES: Record<(typeof AI_PLAYER_SLOTS)[number], { l
   subtitle: {
     label: "字幕",
     values: {
-      box: "带底的对话框，最稳妥",
-      caption: "无框大字加描边，像电影字幕，适合画面感强的作品",
-      strip: "贴底的通栏字幕条，适合机械、纪实、冷峻的气质",
+      box: "底部居中的正文字号，最稳妥",
+      caption: "居中的大字，像电影字幕，适合画面感强的作品",
+      strip: "贴底靠左，适合机械、纪实、冷峻的气质",
     },
   },
   choices: {
